@@ -1,184 +1,135 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import type { Link } from "@/types";
-import { Sidebar } from "@/components/sidebar";
-import { LinkCard } from "@/components/link-card";
-import { AddLinkModal } from "@/components/add-link-modal";
-import { LinkDetail } from "@/components/link-detail";
-import { SearchIcon, PlusIcon } from "@/components/icons";
+import { useState, useEffect } from "react";
+import { PlusIcon } from "@/components/icons";
+import { CollectionCard } from "@/components/collection-card";
+import type { DisplaySettings } from "@/types";
+
+type SmartCollection = {
+  id: string;
+  name: string;
+  description: string | null;
+  displaySettings: DisplaySettings;
+  layoutPosition: { x: number; y: number; w: number; h: number } | null;
+};
+
+type Settings = {
+  backgroundImage: string | null;
+  backgroundOverlayOpacity: number;
+};
+
+const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
 
 export default function Home() {
-  const [links, setLinks] = useState<Link[]>([]);
+  const [collections, setCollections] = useState<SmartCollection[]>([]);
+  const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 40 });
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [selectedLink, setSelectedLink] = useState<Link | null>(null);
-
-  const fetchLinks = useCallback(async () => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (search) params.set("q", search);
-    const res = await fetch(`/api/links?${params}`);
-    const data = await res.json();
-    setLinks(data.links ?? []);
-    setLoading(false);
-  }, [search]);
 
   useEffect(() => {
-    const debounce = setTimeout(fetchLinks, search ? 250 : 0);
-    return () => clearTimeout(debounce);
-  }, [fetchLinks, search]);
-
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        document.getElementById("search-input")?.focus();
-      }
-      if (e.key === "n" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        setShowAddModal(true);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    Promise.all([
+      fetch("/api/collections").then((r) => r.json()),
+      fetch("/api/settings").then((r) => r.json()),
+    ]).then(([colData, settingsData]) => {
+      setCollections(colData.collections ?? []);
+      setSettings({
+        backgroundImage: settingsData.backgroundImage,
+        backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 40,
+      });
+      setLoading(false);
+    });
   }, []);
 
+  const bgImage = settings.backgroundImage || DEFAULT_BG;
+  const overlayOpacity = (settings.backgroundOverlayOpacity ?? 40) / 100;
+
   return (
-    <div className="flex w-full min-h-screen">
-      <Sidebar />
-
-      <main className="flex-1 min-h-screen noise-bg" style={{ background: "var(--sb-bg-deep)" }}>
-        <div className="relative z-10">
-          {/* Top bar */}
-          <header
-            className="sticky top-0 z-20 flex items-center justify-between px-8 h-14 border-b backdrop-blur-md"
-            style={{
-              borderColor: "var(--sb-border-subtle)",
-              background: "rgba(11, 14, 20, 0.85)",
-            }}
-          >
-            {/* Search */}
-            <div className="flex items-center gap-2 flex-1 max-w-md">
-              <SearchIcon className="w-4 h-4 shrink-0 text-[var(--sb-text-tertiary)]" />
-              <input
-                id="search-input"
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search links..."
-                className="w-full bg-transparent text-[13px] outline-none placeholder:opacity-40"
-                style={{ color: "var(--sb-text-primary)" }}
-              />
-              <kbd
-                className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono border"
-                style={{
-                  borderColor: "var(--sb-border)",
-                  color: "var(--sb-text-tertiary)",
-                  background: "var(--sb-bg-raised)",
-                }}
-              >
-                &#8984;K
-              </kbd>
-            </div>
-
-            {/* Add link button */}
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-semibold transition-all duration-150"
-              style={{
-                background: "var(--sb-accent)",
-                color: "#fff",
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = "var(--sb-accent-muted)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "var(--sb-accent)"; }}
-            >
-              <PlusIcon className="w-3.5 h-3.5" />
-              Add Link
-            </button>
-          </header>
-
-          {/* Content */}
-          <div className="px-8 py-6">
-            {/* Page title */}
-            <div className="mb-6">
-              <h1
-                className="text-[28px] font-semibold tracking-tight"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                {search ? `Results for "${search}"` : "All Links"}
-              </h1>
-              <p className="text-[13px] mt-1" style={{ color: "var(--sb-text-tertiary)" }}>
-                {loading ? "Loading..." : `${links.length} link${links.length !== 1 ? "s" : ""}`}
-              </p>
-            </div>
-
-            {/* Grid */}
-            {!loading && links.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-24">
-                <div
-                  className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
-                  style={{ background: "var(--sb-bg-raised)" }}
-                >
-                  <span className="text-[28px]">&#9875;</span>
-                </div>
-                <p
-                  className="text-[15px] font-medium mb-1"
-                  style={{ color: "var(--sb-text-secondary)" }}
-                >
-                  {search ? "No matches found" : "No links yet"}
-                </p>
-                <p className="text-[13px] mb-4" style={{ color: "var(--sb-text-tertiary)" }}>
-                  {search
-                    ? "Try a different search term"
-                    : "Add your first link to get started"}
-                </p>
-                {!search && (
-                  <button
-                    onClick={() => setShowAddModal(true)}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold transition-colors"
-                    style={{ background: "var(--sb-accent)", color: "#fff" }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = "var(--sb-accent-muted)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = "var(--sb-accent)"; }}
-                  >
-                    <PlusIcon className="w-3.5 h-3.5" />
-                    Add your first link
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 stagger">
-                {links.map((link) => (
-                  <LinkCard
-                    key={link.id}
-                    link={link}
-                    onClick={() => setSelectedLink(link)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </main>
-
-      {/* Modals */}
-      <AddLinkModal
-        open={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        onCreated={fetchLinks}
+    <div className="relative w-full min-h-screen overflow-hidden">
+      {/* Background image */}
+      <div
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: `url(${bgImage})` }}
       />
 
-      {selectedLink && (
-        <LinkDetail
-          link={selectedLink}
-          onClose={() => setSelectedLink(null)}
-          onDeleted={() => {
-            setSelectedLink(null);
-            fetchLinks();
-          }}
-        />
-      )}
+      {/* Dark overlay */}
+      <div
+        className="fixed inset-0"
+        style={{ background: `rgba(0, 0, 0, ${overlayOpacity})` }}
+      />
+
+      {/* Content */}
+      <div className="relative z-10 min-h-screen flex flex-col">
+        {/* Top bar — minimal, just branding */}
+        <header className="flex items-center justify-between px-8 py-5">
+          <span
+            className="text-[22px] font-normal text-white/80 tracking-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Starboard
+          </span>
+          <div className="flex items-center gap-3">
+            <a
+              href="/search"
+              className="glass-button rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
+              title="Add collection"
+            >
+              <PlusIcon className="w-5 h-5" />
+            </a>
+          </div>
+        </header>
+
+        {/* Collection grid */}
+        <main className="flex-1 px-8 pb-8">
+          {loading ? (
+            <div className="flex items-center justify-center h-[60vh]">
+              <span className="text-[14px] text-white/30">Loading...</span>
+            </div>
+          ) : collections.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-[60vh] animate-fade-in">
+              <a
+                href="/search"
+                className="glass-button rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+              >
+                <PlusIcon className="w-8 h-8 text-white/50" />
+              </a>
+              <p className="text-[14px] text-white/40 font-medium">
+                Create your first collection
+              </p>
+              <p className="text-[12px] text-white/25 mt-1">
+                Search your links and save as a collection
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 stagger">
+              {collections.map((col) => (
+                <CollectionCard
+                  key={col.id}
+                  collection={{
+                    id: col.id,
+                    name: col.name,
+                    displaySettings: typeof col.displaySettings === "string"
+                      ? JSON.parse(col.displaySettings as unknown as string)
+                      : col.displaySettings,
+                  }}
+                  onEdit={(id) => {
+                    window.location.href = `/search?edit=${id}`;
+                  }}
+                />
+              ))}
+
+              {/* Add collection card */}
+              <a
+                href="/search"
+                className="glass rounded-2xl flex flex-col items-center justify-center min-h-[160px] hover:bg-white/8 transition-all group"
+              >
+                <PlusIcon className="w-6 h-6 text-white/25 group-hover:text-white/50 transition-colors" />
+                <span className="text-[11px] text-white/20 mt-2 group-hover:text-white/40 transition-colors">
+                  New collection
+                </span>
+              </a>
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
