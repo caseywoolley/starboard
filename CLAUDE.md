@@ -28,10 +28,15 @@ Read this file at the start of every session. Update it as we progress.
 | Search | SQLite FTS5 | Full-text without external service |
 
 ## Active Sprint
-Database schema design and initial setup
+UI foundation — link management interface and facet rating components
 
 ## Completed Milestones
 - [x] Project documentation initialized
+- [x] Database schema (9 tables, all core entities)
+- [x] Drizzle ORM migration and seed data (default value interfaces)
+- [x] CRUD API routes (links, facets, value interfaces, link-facet attachments)
+- [x] FTS5 full-text search with auto-sync triggers
+- [x] TypeScript type exports for all entities
 
 ## Decisions Log
 | Date | Decision | Context |
@@ -45,19 +50,32 @@ Database schema design and initial setup
 ## File Map
 ```
 src/
-  app/              # Next.js app router
-  components/       # Shared UI components
-  lib/              # Database, auth, utilities
-  db/               # Drizzle schema and migrations
-  types/            # Shared TypeScript definitions
-extension/          # Browser extension (Manifest V3)
+  app/
+    api/
+      links/          # CRUD + visit tracking + facet attachments
+      facets/         # Facet definition CRUD
+      value-interfaces/ # Value interface CRUD
+      search/         # FTS5 full-text search
+    page.tsx          # Landing page
+    layout.tsx        # Root layout
+  components/         # Shared UI components
+  lib/
+    db.ts             # Database connection (WAL, FK, FTS init)
+  db/
+    schema.ts         # Drizzle table definitions (9 tables)
+    fts.ts            # FTS5 virtual table + sync triggers
+    seed.ts           # Migration runner + default value interfaces
+    migrations/       # Generated SQL migrations
+  types/
+    index.ts          # Inferred types for all entities
+extension/            # Browser extension (Manifest V3, future)
 docs/
-  adr/              # Architecture Decision Records
-  api/              # API contract specs
-  schema/           # Database schemas
-  brainstorm/       # Raw ideas and research
+  adr/                # Architecture Decision Records
+  api/                # API contract specs
+  schema/             # Database entity documentation
+  brainstorm/         # Design docs, ideas, user stories
 .claude/
-  instructions.md   # Auto-documentation rules
+  instructions.md     # Auto-documentation rules
 ```
 
 ## Available Commands
