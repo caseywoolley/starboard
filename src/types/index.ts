@@ -9,6 +9,7 @@ import type {
   curatedCollections,
   curatedCollectionItems,
   userFollowing,
+  userSettings,
 } from "@/db/schema";
 
 export type Link = InferSelectModel<typeof links>;
@@ -38,6 +39,45 @@ export type NewCuratedCollectionItem = InferInsertModel<typeof curatedCollection
 export type UserFollowing = InferSelectModel<typeof userFollowing>;
 export type NewUserFollowing = InferInsertModel<typeof userFollowing>;
 
+export type UserSettings = InferSelectModel<typeof userSettings>;
+export type NewUserSettings = InferInsertModel<typeof userSettings>;
+
 export type FacetType = "rating" | "tag" | "text" | "rating_text" | "link";
 export type LinkSource = "extension" | "import_twitter" | "import_reddit" | "manual" | "api";
 export type SortBy = "date_captured" | "date_rated" | "visit_count" | "random";
+
+export type DisplaySettings = {
+  viewMode: "icons" | "list" | "cards";
+  showFavicon: boolean;
+  showTitle: boolean;
+  showDescription: boolean;
+  showRating: boolean;
+  showDates: boolean;
+  showVisitCount: boolean;
+  showSource: boolean;
+};
+
+export type FilterRules = {
+  textQuery?: string;
+  tags?: string[];
+  ratingFilters?: { facetName: string; min?: number; max?: number }[];
+  sources?: LinkSource[];
+  dateFilters?: {
+    capturedAfter?: string;
+    capturedBefore?: string;
+    visitedAfter?: string;
+    lastModifiedAfter?: string;
+  };
+  visitCount?: { min?: number; max?: number };
+  sort?: {
+    field: "date_captured" | "last_visited" | "visit_count" | "rating" | "title";
+    direction: "asc" | "desc";
+  };
+};
+
+export type LayoutPosition = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};

@@ -8,6 +8,13 @@
       "when": 1777457058676,
       "tag": "0000_shallow_psylocke",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1777459200000,
+      "tag": "0001_add_display_settings_and_user_settings",
+      "breakpoints": true
     }
   ]
 }

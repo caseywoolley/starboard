@@ -149,11 +149,19 @@ export const smartCollections = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     filterRules: text("filter_rules", { mode: "json" }).notNull(),
-    sortBy: text("sort_by", {
-      enum: ["date_captured", "date_rated", "visit_count", "random"],
-    })
-      .notNull()
-      .default("date_captured"),
+    displaySettings: text("display_settings", { mode: "json" }).notNull().default(
+      JSON.stringify({
+        viewMode: "icons",
+        showFavicon: true,
+        showTitle: true,
+        showDescription: false,
+        showRating: false,
+        showDates: false,
+        showVisitCount: false,
+        showSource: false,
+      })
+    ),
+    layoutPosition: text("layout_position", { mode: "json" }),
     includeFollowing: integer("include_following", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -166,6 +174,29 @@ export const smartCollections = sqliteTable(
       .default(sql`(unixepoch())`),
   },
   (table) => [index("smart_collections_user_id_idx").on(table.userId)]
+);
+
+// ─── User Settings ───────────────────────────────────────────────────────────
+
+export const userSettings = sqliteTable(
+  "user_settings",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id").notNull(),
+    backgroundImage: text("background_image"),
+    backgroundOverlayOpacity: integer("background_overlay_opacity").notNull().default(40),
+    gridColumns: integer("grid_columns").notNull().default(6),
+    theme: text("theme").notNull().default("glass-dark"),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => [uniqueIndex("user_settings_user_id_idx").on(table.userId)]
 );
 
 // ─── Curated Collections ─────────────────────────────────────────────────────

@@ -63,10 +63,21 @@
 - userId: string
 - name: string
 - description?: string
-- filterRules: JSON (supports nested AND/OR/NOT with facet, source, dateRange, text, value range filters)
-- sortBy: 'date_captured' | 'date_rated' | 'visit_count' | 'random'
+- filterRules: JSON (see docs/ui/homepage-design.md for structure — textQuery, tags, ratingFilters, sources, dateFilters, visitCount, sort)
+- displaySettings: JSON (viewMode, showFavicon, showTitle, showDescription, showRating, showDates, showVisitCount, showSource)
+- layoutPosition: JSON (x, y, w, h — position and size on homepage grid)
 - includeFollowing: boolean
 - isPinned: boolean
+- createdAt: Date
+- updatedAt: Date
+
+## UserSettings
+- id: UUID
+- userId: string (unique)
+- backgroundImage?: string (URL or preset name)
+- backgroundOverlayOpacity: number (default 0.4)
+- gridColumns: number (default 6)
+- theme: string (default 'glass-dark')
 - createdAt: Date
 - updatedAt: Date
 
