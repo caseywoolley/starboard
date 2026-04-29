@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { valueInterfaces, valueInterfaceOptions } from "./schema";
+import { initializeFTS } from "./fts";
 
 const SYSTEM_USER_ID = "system";
 
@@ -12,6 +13,7 @@ sqlite.pragma("foreign_keys = ON");
 const db = drizzle(sqlite);
 
 migrate(db, { migrationsFolder: "src/db/migrations" });
+initializeFTS(sqlite);
 
 const defaultInterfaces = [
   {
