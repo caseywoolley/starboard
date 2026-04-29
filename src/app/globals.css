@@ -1,26 +1,126 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --sb-bg-deep: #0b0e14;
+  --sb-bg-surface: #111620;
+  --sb-bg-raised: #171d2a;
+  --sb-bg-hover: #1e2636;
+  --sb-bg-active: #252e3f;
+
+  --sb-border: #1e2636;
+  --sb-border-subtle: #161c28;
+  --sb-border-focus: #3b82f6;
+
+  --sb-text-primary: #e2e8f0;
+  --sb-text-secondary: #8494a7;
+  --sb-text-tertiary: #576170;
+  --sb-text-inverse: #0b0e14;
+
+  --sb-accent: #3b82f6;
+  --sb-accent-muted: #2563eb;
+  --sb-accent-subtle: rgba(59, 130, 246, 0.12);
+
+  --sb-teal: #2dd4bf;
+  --sb-teal-muted: rgba(45, 212, 191, 0.15);
+
+  --sb-amber: #f59e0b;
+  --sb-amber-muted: rgba(245, 158, 11, 0.15);
+
+  --sb-rose: #f43f5e;
+  --sb-rose-muted: rgba(244, 63, 94, 0.12);
+
+  --sb-green: #22c55e;
+  --sb-green-muted: rgba(34, 197, 94, 0.12);
+
+  --sb-radius-sm: 6px;
+  --sb-radius-md: 10px;
+  --sb-radius-lg: 14px;
+
+  --font-display: var(--font-instrument), Georgia, serif;
+  --font-body: var(--font-dm-sans), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--sb-bg-deep);
+  --color-foreground: var(--sb-text-primary);
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--sb-bg-active) transparent;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--sb-bg-deep);
+  color: var(--sb-text-primary);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--sb-accent-subtle);
+  color: var(--sb-accent);
+}
+
+input, textarea, select {
+  font-family: var(--font-body);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+  50% { box-shadow: 0 0 16px 2px rgba(59, 130, 246, 0.15); }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease-out both;
+}
+
+.animate-scale-in {
+  animation: scale-in 0.2s ease-out both;
+}
+
+.stagger > * {
+  animation: fade-in 0.35s ease-out both;
+}
+.stagger > *:nth-child(1) { animation-delay: 0ms; }
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(6) { animation-delay: 200ms; }
+.stagger > *:nth-child(7) { animation-delay: 240ms; }
+.stagger > *:nth-child(8) { animation-delay: 280ms; }
+.stagger > *:nth-child(9) { animation-delay: 320ms; }
+.stagger > *:nth-child(10) { animation-delay: 360ms; }
+.stagger > *:nth-child(n+11) { animation-delay: 400ms; }
+
+.noise-bg {
+  position: relative;
+}
+.noise-bg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 0;
 }
