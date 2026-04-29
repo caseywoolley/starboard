@@ -201,3 +201,28 @@ input, textarea, select {
   background: rgba(255, 255, 255, 0.08);
   color: var(--sb-text-secondary);
 }
+
+/* react-grid-layout overrides */
+.collection-grid .react-grid-item.react-grid-placeholder {
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px dashed rgba(59, 130, 246, 0.4);
+  border-radius: 16px;
+  opacity: 1;
+}
+
+.collection-grid .react-grid-item.react-draggable-dragging {
+  opacity: 0.9;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+
+.collection-grid-item {
+  height: 100%;
+}
+
+.collection-grid .react-grid-item > .react-resizable-handle::after {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.collection-grid .react-grid-item:hover > .react-resizable-handle::after {
+  border-color: rgba(255, 255, 255, 0.4);
+}

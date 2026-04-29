@@ -175,9 +175,9 @@ export function CollectionCard({
     : IconsView;
 
   return (
-    <div className="glass rounded-2xl overflow-hidden animate-scale-in flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
+    <div className="glass rounded-2xl overflow-hidden animate-scale-in flex flex-col h-full">
+      {/* Header — drag handle */}
+      <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/5 cursor-grab active:cursor-grabbing">
         <h3 className="text-[13px] font-semibold text-white/90 truncate">
           {collection.name}
         </h3>

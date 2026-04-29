@@ -1,16 +1,24 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import {
+  Responsive,
+  useContainerWidth,
+  type Layout,
+  type LayoutItem,
+} from "react-grid-layout";
 import { PlusIcon } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
-import type { DisplaySettings } from "@/types";
+import type { DisplaySettings, LayoutPosition } from "@/types";
+
+import "react-grid-layout/css/styles.css";
 
 type SmartCollection = {
   id: string;
   name: string;
   description: string | null;
   displaySettings: DisplaySettings;
-  layoutPosition: { x: number; y: number; w: number; h: number } | null;
+  layoutPosition: LayoutPosition | null;
 };
 
 type Settings = {
@@ -20,10 +28,28 @@ type Settings = {
 
 const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
 
+const COLS: Record<string, number> = { lg: 6, md: 4, sm: 3, xs: 2, xxs: 1 };
+const BREAKPOINTS: Record<string, number> = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
+const ROW_HEIGHT = 80;
+
+function defaultLayoutItem(id: string, index: number): LayoutItem {
+  return {
+    i: id,
+    x: (index * 2) % 6,
+    y: Math.floor((index * 2) / 6) * 2,
+    w: 2,
+    h: 3,
+    minW: 1,
+    minH: 2,
+  };
+}
+
 export default function Home() {
   const [collections, setCollections] = useState<SmartCollection[]>([]);
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 40 });
   const [loading, setLoading] = useState(true);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { width, containerRef, mounted } = useContainerWidth();
 
   useEffect(() => {
     Promise.all([
@@ -38,6 +64,63 @@ export default function Home() {
       setLoading(false);
     });
   }, []);
+
+  const collectionLayouts: LayoutItem[] = collections.map((col, i) => {
+    if (col.layoutPosition) {
+      return {
+        i: col.id,
+        ...col.layoutPosition,
+        minW: 1,
+        minH: 2,
+      };
+    }
+    return defaultLayoutItem(col.id, i);
+  });
+
+  const addButtonLayout: LayoutItem = {
+    i: "__add__",
+    x: (collections.length * 2) % 6,
+    y: Math.floor((collections.length * 2) / 6) * 2,
+    w: 1,
+    h: 2,
+    minW: 1,
+    maxW: 1,
+    minH: 2,
+    maxH: 2,
+    static: true,
+  };
+
+  const allLayouts: Layout = [...collectionLayouts, addButtonLayout];
+
+  const persistLayouts = useCallback(
+    (layout: Layout) => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => {
+        const updates = layout
+          .filter((l) => l.i !== "__add__")
+          .map((l) => ({
+            id: l.i,
+            layoutPosition: { x: l.x, y: l.y, w: l.w, h: l.h },
+          }));
+
+        if (updates.length > 0) {
+          fetch("/api/collections/layout", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ layouts: updates }),
+          });
+        }
+
+        setCollections((prev) =>
+          prev.map((col) => {
+            const updated = updates.find((u) => u.id === col.id);
+            return updated ? { ...col, layoutPosition: updated.layoutPosition } : col;
+          })
+        );
+      }, 500);
+    },
+    []
+  );
 
   const bgImage = settings.backgroundImage || DEFAULT_BG;
   const overlayOpacity = (settings.backgroundOverlayOpacity ?? 40) / 100;
@@ -58,7 +141,7 @@ export default function Home() {
 
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
-        {/* Top bar — minimal, just branding */}
+        {/* Top bar */}
         <header className="flex items-center justify-between px-8 py-5">
           <span
             className="text-[22px] font-normal text-white/80 tracking-tight"
@@ -78,7 +161,7 @@ export default function Home() {
         </header>
 
         {/* Collection grid */}
-        <main className="flex-1 px-8 pb-8">
+        <main className="flex-1 px-8 pb-8" ref={containerRef}>
           {loading ? (
             <div className="flex items-center justify-center h-[60vh]">
               <span className="text-[14px] text-white/30">Loading...</span>
@@ -98,36 +181,52 @@ export default function Home() {
                 Search your links and save as a collection
               </p>
             </div>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 stagger">
+          ) : mounted ? (
+            <Responsive
+              className="collection-grid"
+              width={width}
+              layouts={{ lg: allLayouts }}
+              breakpoints={BREAKPOINTS}
+              cols={COLS}
+              rowHeight={ROW_HEIGHT}
+              margin={[16, 16] as const}
+              containerPadding={[0, 0] as const}
+              onLayoutChange={(layout) => persistLayouts(layout)}
+              dragConfig={{ handle: ".collection-drag-handle" }}
+              resizeConfig={{ handles: ["se"] }}
+            >
               {collections.map((col) => (
-                <CollectionCard
-                  key={col.id}
-                  collection={{
-                    id: col.id,
-                    name: col.name,
-                    displaySettings: typeof col.displaySettings === "string"
-                      ? JSON.parse(col.displaySettings as unknown as string)
-                      : col.displaySettings,
-                  }}
-                  onEdit={(id) => {
-                    window.location.href = `/search?edit=${id}`;
-                  }}
-                />
+                <div key={col.id} className="collection-grid-item">
+                  <CollectionCard
+                    collection={{
+                      id: col.id,
+                      name: col.name,
+                      displaySettings:
+                        typeof col.displaySettings === "string"
+                          ? JSON.parse(col.displaySettings as unknown as string)
+                          : col.displaySettings,
+                    }}
+                    onEdit={(id) => {
+                      window.location.href = `/search?edit=${id}`;
+                    }}
+                  />
+                </div>
               ))}
 
               {/* Add collection card */}
-              <a
-                href="/search"
-                className="glass rounded-2xl flex flex-col items-center justify-center min-h-[160px] hover:bg-white/8 transition-all group"
-              >
-                <PlusIcon className="w-6 h-6 text-white/25 group-hover:text-white/50 transition-colors" />
-                <span className="text-[11px] text-white/20 mt-2 group-hover:text-white/40 transition-colors">
-                  New collection
-                </span>
-              </a>
-            </div>
-          )}
+              <div key="__add__">
+                <a
+                  href="/search"
+                  className="glass rounded-2xl flex flex-col items-center justify-center h-full hover:bg-white/8 transition-all group"
+                >
+                  <PlusIcon className="w-6 h-6 text-white/25 group-hover:text-white/50 transition-colors" />
+                  <span className="text-[11px] text-white/20 mt-2 group-hover:text-white/40 transition-colors">
+                    New collection
+                  </span>
+                </a>
+              </div>
+            </Responsive>
+          ) : null}
         </main>
       </div>
     </div>
