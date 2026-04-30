@@ -113,23 +113,20 @@ export default function Home() {
   const overlayOpacity = (settings.backgroundOverlayOpacity ?? 40) / 100;
 
   return (
-    <div className="relative w-full min-h-screen overflow-hidden">
-      {/* Background image */}
-      <div
-        className="fixed inset-0 bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${bgImage})` }}
-      />
-
+    <div
+      className="relative w-full min-h-screen bg-cover bg-center bg-no-repeat bg-fixed"
+      style={{ backgroundImage: `url(${bgImage})` }}
+    >
       {/* Dark overlay */}
       <div
-        className="fixed inset-0"
+        className="fixed inset-0 pointer-events-none z-0"
         style={{ background: `rgba(0, 0, 0, ${overlayOpacity})` }}
       />
 
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
         {/* Top bar */}
-        <header className="glass flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
+        <header className="glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
           <span
             className="text-[22px] font-normal text-white/80 tracking-tight"
             style={{ fontFamily: "var(--font-display)" }}
@@ -139,14 +136,14 @@ export default function Home() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowBgPicker(true)}
-              className="glass-button rounded-full w-10 h-10 flex items-center justify-center text-white/50 hover:text-white/80 transition-colors"
+              className="glass-button bg-white/10 backdrop-blur-sm rounded-full w-10 h-10 flex items-center justify-center text-white/50 hover:text-white/80 transition-colors"
               title="Change background"
             >
               <ImageIcon className="w-4.5 h-4.5" />
             </button>
             <a
               href="/search"
-              className="glass-button rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
+              className="glass-button bg-white/10 backdrop-blur-sm rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
               title="New collection"
             >
               <PlusIcon className="w-5 h-5" />
@@ -164,7 +161,7 @@ export default function Home() {
             <div className="flex flex-col items-center justify-center h-[60vh] animate-fade-in">
               <a
                 href="/search"
-                className="glass-button rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                className="glass-button bg-white/10 backdrop-blur-sm rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
               >
                 <PlusIcon className="w-8 h-8 text-white/50" />
               </a>

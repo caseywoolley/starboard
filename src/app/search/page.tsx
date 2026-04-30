@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback, Suspense } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
-import type { Link, DisplaySettings, FilterRules, LinkSource } from "@/types";
-import { SearchIcon, XIcon, ListIcon, GridIcon, ChevronRightIcon } from "@/components/icons";
+import { ChevronRightIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
+import type { DisplaySettings, FilterRules, Link, LinkSource } from "@/types";
 import { ExternalLinkIcon, EyeIcon } from "@/components/icons";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -174,21 +174,20 @@ function SearchPageContent() {
   const bg = bgImage || DEFAULT_BG;
 
   return (
-    <div className="relative min-h-screen overflow-hidden">
-      {/* Background */}
+    <div
+      className="relative min-h-screen w-full bg-cover bg-center bg-no-repeat bg-fixed"
+      style={{ backgroundImage: `url(${bg})` }}
+    >
+      {/* Dark overlay */}
       <div
-        className="fixed inset-0 bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url(${bg})` }}
-      />
-      <div
-        className="fixed inset-0"
+        className="fixed inset-0 pointer-events-none z-0"
         style={{ background: `rgba(0, 0, 0, ${bgOpacity / 100})` }}
       />
 
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
         {/* Header */}
-        <header className="glass flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl mb-6">
+        <header className="glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl mb-6">
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push("/")}
@@ -205,7 +204,7 @@ function SearchPageContent() {
 
         <div className="flex gap-6 px-6 pb-6 flex-1">
           {/* Sidebar — filters */}
-          <aside className="glass w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
+          <aside className="glass bg-white/10 backdrop-blur-sm w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
             {/* Search bar */}
             <div className="flex items-center gap-3 rounded-xl px-4 py-3 bg-black/20 border border-white/8">
               <SearchIcon className="w-4 h-4 text-white/30 shrink-0" />
@@ -291,7 +290,7 @@ function SearchPageContent() {
                       },
                     }))
                   }
-                  className="glass-button rounded-lg px-3 py-1.5 text-[12px] text-white/60"
+                  className="glass-button bg-white/10 backdrop-blur-sm rounded-lg px-3 py-1.5 text-[12px] text-white/60"
                 >
                   {filters.sort?.direction === "asc" ? "↑" : "↓"}
                 </button>
@@ -373,7 +372,7 @@ function SearchPageContent() {
 
           {/* Main content — results */}
           <div className="flex-1 min-w-0">
-            <div className="glass rounded-2xl overflow-hidden">
+            <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden">
               {results.length === 0 && !loading ? (
                 <div className="flex flex-col items-center justify-center py-20">
                   <span className="text-[28px] mb-2">&#9875;</span>
@@ -488,7 +487,7 @@ function SearchPageContent() {
             {/* Save bar */}
             <div className="sticky bottom-0 pt-4 pb-6">
               {showSave ? (
-                <div className="glass flex items-center gap-3 p-4 rounded-xl animate-scale-in">
+                <div className="glass bg-white/10 backdrop-blur-sm flex items-center gap-3 p-4 rounded-xl animate-scale-in">
                   <input
                     type="text"
                     value={collectionName}

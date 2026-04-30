@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import type { Link } from "@/types";
-import type { DisplaySettings } from "@/types";
 import { ExternalLinkIcon, EyeIcon } from "./icons";
+import { useEffect, useState } from "react";
+
+import type { DisplaySettings } from "@/types";
+import type { Link } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
 
@@ -192,8 +193,7 @@ export function CollectionCard({
     : IconsView;
 
   return (
-    <div className="glass rounded-2xl overflow-hidden animate-scale-in flex flex-col h-full">
-      {/* Header — drag handle */}
+    <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden animate-scale-in flex flex-col h-full">
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/5 cursor-grab active:cursor-grabbing">
         <h3 className="text-[13px] font-semibold text-white/90 truncate">
           {collection.name}
@@ -209,7 +209,6 @@ export function CollectionCard({
         </div>
       </div>
 
-      {/* Content */}
       <div className="flex-1 overflow-y-auto">
         {links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
