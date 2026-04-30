@@ -128,7 +128,7 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/3 border border-white/5 hover:bg-white/6 hover:border-white/10 transition-all group min-w-[140px] max-w-[200px]"
+          className="p-3 rounded-lg bg-white/3 border border-white/5 hover:bg-white/6 hover:border-white/10 transition-all group shrink-0"
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (

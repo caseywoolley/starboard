@@ -422,7 +422,7 @@ function SearchPageContent() {
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="p-4 rounded-xl border hover:bg-white/3 transition-all group min-w-[180px] max-w-[260px]"
+                      className="p-4 rounded-xl border hover:bg-white/3 transition-all group shrink-0"
                       style={{ background: "var(--sb-bg-raised)", borderColor: "var(--sb-border)" }}
                     >
                       <div className="flex items-center gap-2 mb-2">

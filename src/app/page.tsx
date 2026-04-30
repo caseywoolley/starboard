@@ -7,6 +7,7 @@ import {
   type Layout,
   type LayoutItem,
 } from "react-grid-layout";
+import { absoluteStrategy } from "react-grid-layout/core";
 import { PlusIcon, ImageIcon } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { BackgroundPicker } from "@/components/background-picker";
@@ -187,6 +188,7 @@ export default function Home() {
               onLayoutChange={(layout) => persistLayouts(layout)}
               dragConfig={{ handle: ".collection-drag-handle" }}
               resizeConfig={{ handles: ["se"] }}
+              positionStrategy={absoluteStrategy}
             >
               {collections.map((col) => (
                 <div key={col.id} className="collection-grid-item">
