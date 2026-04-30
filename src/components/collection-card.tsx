@@ -62,9 +62,11 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   );
 }
 
+const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
+const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
+
 function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
-  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
-  const listFavSize = Math.min(sizePx, 24);
+  const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
 
   return (
     <div className="divide-y divide-white/5">
@@ -118,8 +120,7 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 }
 
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
-  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
-  const cardFavSize = Math.min(sizePx, 20);
+  const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
 
   return (
     <div className="flex flex-wrap gap-2 p-3 content-start">
@@ -194,7 +195,7 @@ export function CollectionCard({
 
   return (
     <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden animate-scale-in flex flex-col h-full">
-      <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/5 cursor-grab active:cursor-grabbing">
+      <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/8 cursor-grab active:cursor-grabbing">
         <h3 className="text-[13px] font-semibold text-white/90 truncate">
           {collection.name}
         </h3>
@@ -209,7 +210,7 @@ export function CollectionCard({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto bg-black/10">
         {links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px] text-white/25">No matching links</span>

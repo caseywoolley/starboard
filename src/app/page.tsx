@@ -126,7 +126,7 @@ export default function Home() {
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
         {/* Top bar */}
-        <header className="glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
+        <header className="glass bg-white/5 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
           <span
             className="text-[22px] font-normal text-white/80 tracking-tight"
             style={{ fontFamily: "var(--font-display)" }}
@@ -152,7 +152,7 @@ export default function Home() {
         </header>
 
         {/* Collection grid */}
-        <main className="flex-1 px-8 pb-8" ref={containerRef}>
+        <main className="flex-1 px-8 pt-4 pb-8" ref={containerRef}>
           {loading ? (
             <div className="flex items-center justify-center h-[60vh]">
               <span className="text-[14px] text-white/30">Loading...</span>
