@@ -109,14 +109,20 @@ export default function Home() {
     []
   );
 
-  const bgImage = settings.backgroundImage || DEFAULT_BG;
+  const bgReady = !loading;
+  const bgImage = bgReady ? (settings.backgroundImage || DEFAULT_BG) : null;
   const overlayOpacity = (settings.backgroundOverlayOpacity ?? 40) / 100;
 
   return (
-    <div
-      className="relative w-full min-h-screen bg-cover bg-center bg-no-repeat bg-fixed"
-      style={{ backgroundImage: `url(${bgImage})` }}
-    >
+    <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
+      {/* Background image — fades in after settings load */}
+      <div
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
+        style={{
+          backgroundImage: bgImage ? `url(${bgImage})` : "none",
+          opacity: bgImage ? 1 : 0,
+        }}
+      />
       {/* Dark overlay */}
       <div
         className="fixed inset-0 pointer-events-none z-0"

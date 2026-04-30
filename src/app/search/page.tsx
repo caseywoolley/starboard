@@ -40,7 +40,8 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
   { value: "import_reddit", label: "Reddit" },
 ];
 
-const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
+const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
+const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
@@ -66,6 +67,7 @@ function SearchPageContent() {
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [bgImage, setBgImage] = useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = useState(40);
+  const [bgReady, setBgReady] = useState(false);
 
   useEffect(() => {
     fetch("/api/settings")
@@ -73,6 +75,7 @@ function SearchPageContent() {
       .then((s) => {
         setBgImage(s.backgroundImage);
         setBgOpacity(s.backgroundOverlayOpacity ?? 40);
+        setBgReady(true);
       });
   }, []);
 
@@ -168,16 +171,19 @@ function SearchPageContent() {
     setDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  const favSizePx = FAVICON_SIZES[display.faviconSize ?? "sm"];
-
   const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
-  const bg = bgImage || DEFAULT_BG;
+  const bgUrl = bgReady ? (bgImage || DEFAULT_BG) : null;
 
   return (
-    <div
-      className="relative min-h-screen w-full bg-cover bg-center bg-no-repeat bg-fixed"
-      style={{ backgroundImage: `url(${bg})` }}
-    >
+    <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
+      {/* Background image — fades in after settings load */}
+      <div
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
+        style={{
+          backgroundImage: bgUrl ? `url(${bgUrl})` : "none",
+          opacity: bgUrl ? 1 : 0,
+        }}
+      />
       {/* Dark overlay */}
       <div
         className="fixed inset-0 pointer-events-none z-0"
@@ -386,9 +392,9 @@ function SearchPageContent() {
                     <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
                       {display.showFavicon && (
                         <img
-                          src={getFaviconUrl(link.url, Math.min(favSizePx, 24))}
+                          src={getFaviconUrl(link.url, LIST_FAV_SIZES[display.faviconSize ?? "sm"])}
                           alt=""
-                          style={{ width: Math.min(favSizePx, 24), height: Math.min(favSizePx, 24) }}
+                          style={{ width: LIST_FAV_SIZES[display.faviconSize ?? "sm"], height: LIST_FAV_SIZES[display.faviconSize ?? "sm"] }}
                           className="rounded-sm shrink-0"
                           onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                         />
@@ -447,9 +453,9 @@ function SearchPageContent() {
                       <div className="flex items-center gap-2 mb-2">
                         {display.showFavicon && (
                           <img
-                            src={getFaviconUrl(link.url, favSizePx)}
+                            src={getFaviconUrl(link.url, CARD_FAV_SIZES[display.faviconSize ?? "sm"])}
                             alt=""
-                            style={{ width: favSizePx, height: favSizePx }}
+                            style={{ width: CARD_FAV_SIZES[display.faviconSize ?? "sm"], height: CARD_FAV_SIZES[display.faviconSize ?? "sm"] }}
                             className="rounded-sm"
                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
                           />
