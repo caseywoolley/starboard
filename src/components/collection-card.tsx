@@ -5,10 +5,12 @@ import type { Link } from "@/types";
 import type { DisplaySettings } from "@/types";
 import { ExternalLinkIcon, EyeIcon } from "./icons";
 
-function getFaviconUrl(url: string): string {
+const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
+
+function getFaviconUrl(url: string, size: number = 32): string {
   try {
     const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
+    return `https://www.google.com/s2/favicons?domain=${domain}&sz=${size}`;
   } catch {
     return "";
   }
@@ -20,8 +22,11 @@ function getDomain(url: string): string {
 }
 
 function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
+  const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
+
   return (
-    <div className="flex flex-wrap gap-3 p-3">
+    <div className="flex flex-wrap gap-2 p-3 content-start">
       {links.map((link) => (
         <a
           key={link.id}
@@ -33,16 +38,20 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
         >
           {ds.showFavicon && (
             <img
-              src={getFaviconUrl(link.url)}
+              src={getFaviconUrl(link.url, sizePx)}
               alt=""
-              className="w-8 h-8 rounded-lg"
+              style={{ width: sizePx, height: sizePx }}
+              className="rounded-lg"
               onError={(e) => {
-                (e.target as HTMLImageElement).src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23252e3f'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' fill='%238494a7' font-size='14'%3E%E2%9A%93%3C/text%3E%3C/svg%3E";
+                (e.target as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${sizePx} ${sizePx}'%3E%3Crect width='${sizePx}' height='${sizePx}' rx='6' fill='%23252e3f'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' fill='%238494a7' font-size='${Math.round(sizePx * 0.44)}'%3E%E2%9A%93%3C/text%3E%3C/svg%3E`;
               }}
             />
           )}
           {ds.showTitle && (
-            <span className="text-[10px] text-center text-white/60 max-w-[60px] truncate group-hover:text-white/90 transition-colors">
+            <span
+              className="text-center text-white/60 truncate group-hover:text-white/90 transition-colors"
+              style={{ fontSize: sizePx <= 32 ? 10 : 11, maxWidth: labelWidth }}
+            >
               {link.title.length > 12 ? getDomain(link.url) : link.title}
             </span>
           )}
@@ -53,6 +62,9 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 }
 
 function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
+  const listFavSize = Math.min(sizePx, 24);
+
   return (
     <div className="divide-y divide-white/5">
       {links.map((link) => (
@@ -65,9 +77,10 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
         >
           {ds.showFavicon && (
             <img
-              src={getFaviconUrl(link.url)}
+              src={getFaviconUrl(link.url, listFavSize)}
               alt=""
-              className="w-4 h-4 rounded-sm shrink-0"
+              style={{ width: listFavSize, height: listFavSize }}
+              className="rounded-sm shrink-0"
               onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
             />
           )}
@@ -104,22 +117,26 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 }
 
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
+  const cardFavSize = Math.min(sizePx, 20);
+
   return (
-    <div className="grid grid-cols-2 gap-2 p-3">
+    <div className="flex flex-wrap gap-2 p-3 content-start">
       {links.map((link) => (
         <a
           key={link.id}
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/3 border border-white/5 hover:bg-white/6 hover:border-white/10 transition-all group"
+          className="p-3 rounded-lg bg-white/3 border border-white/5 hover:bg-white/6 hover:border-white/10 transition-all group min-w-[140px] max-w-[200px]"
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
               <img
-                src={getFaviconUrl(link.url)}
+                src={getFaviconUrl(link.url, cardFavSize)}
                 alt=""
-                className="w-4 h-4 rounded-sm"
+                style={{ width: cardFavSize, height: cardFavSize }}
+                className="rounded-sm shrink-0"
                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
               />
             )}
@@ -193,7 +210,7 @@ export function CollectionCard({
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto max-h-[400px]">
+      <div className="flex-1 overflow-y-auto">
         {links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px] text-white/25">No matching links</span>

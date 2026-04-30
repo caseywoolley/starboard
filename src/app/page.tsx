@@ -7,8 +7,9 @@ import {
   type Layout,
   type LayoutItem,
 } from "react-grid-layout";
-import { PlusIcon } from "@/components/icons";
+import { PlusIcon, ImageIcon } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
+import { BackgroundPicker } from "@/components/background-picker";
 import type { DisplaySettings, LayoutPosition } from "@/types";
 
 import "react-grid-layout/css/styles.css";
@@ -48,6 +49,7 @@ export default function Home() {
   const [collections, setCollections] = useState<SmartCollection[]>([]);
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 40 });
   const [loading, setLoading] = useState(true);
+  const [showBgPicker, setShowBgPicker] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef, mounted } = useContainerWidth();
 
@@ -77,27 +79,11 @@ export default function Home() {
     return defaultLayoutItem(col.id, i);
   });
 
-  const addButtonLayout: LayoutItem = {
-    i: "__add__",
-    x: (collections.length * 2) % 6,
-    y: Math.floor((collections.length * 2) / 6) * 2,
-    w: 1,
-    h: 2,
-    minW: 1,
-    maxW: 1,
-    minH: 2,
-    maxH: 2,
-    static: true,
-  };
-
-  const allLayouts: Layout = [...collectionLayouts, addButtonLayout];
-
   const persistLayouts = useCallback(
     (layout: Layout) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
         const updates = layout
-          .filter((l) => l.i !== "__add__")
           .map((l) => ({
             id: l.i,
             layoutPosition: { x: l.x, y: l.y, w: l.w, h: l.h },
@@ -149,11 +135,18 @@ export default function Home() {
           >
             Starboard
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowBgPicker(true)}
+              className="glass-button rounded-full w-10 h-10 flex items-center justify-center text-white/50 hover:text-white/80 transition-colors"
+              title="Change background"
+            >
+              <ImageIcon className="w-4.5 h-4.5" />
+            </button>
             <a
               href="/search"
               className="glass-button rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
-              title="Add collection"
+              title="New collection"
             >
               <PlusIcon className="w-5 h-5" />
             </a>
@@ -185,7 +178,7 @@ export default function Home() {
             <Responsive
               className="collection-grid"
               width={width}
-              layouts={{ lg: allLayouts }}
+              layouts={{ lg: collectionLayouts }}
               breakpoints={BREAKPOINTS}
               cols={COLS}
               rowHeight={ROW_HEIGHT}
@@ -212,23 +205,23 @@ export default function Home() {
                   />
                 </div>
               ))}
-
-              {/* Add collection card */}
-              <div key="__add__">
-                <a
-                  href="/search"
-                  className="glass rounded-2xl flex flex-col items-center justify-center h-full hover:bg-white/8 transition-all group"
-                >
-                  <PlusIcon className="w-6 h-6 text-white/25 group-hover:text-white/50 transition-colors" />
-                  <span className="text-[11px] text-white/20 mt-2 group-hover:text-white/40 transition-colors">
-                    New collection
-                  </span>
-                </a>
-              </div>
             </Responsive>
           ) : null}
         </main>
       </div>
+
+      {/* Background picker modal */}
+      {showBgPicker && (
+        <BackgroundPicker
+          currentImage={settings.backgroundImage}
+          currentOpacity={settings.backgroundOverlayOpacity}
+          onSave={(image, opacity) => {
+            setSettings({ backgroundImage: image, backgroundOverlayOpacity: opacity });
+            setShowBgPicker(false);
+          }}
+          onClose={() => setShowBgPicker(false)}
+        />
+      )}
     </div>
   );
 }

@@ -15,6 +15,7 @@ const defaultDisplay: DisplaySettings = {
   showDates: false,
   showVisitCount: false,
   showSource: false,
+  faviconSize: "sm",
 };
 
 const defaultFilters: FilterRules = {
@@ -39,10 +40,12 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
   { value: "import_reddit", label: "Reddit" },
 ];
 
-function getFaviconUrl(url: string): string {
+const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
+
+function getFaviconUrl(url: string, size: number = 32): string {
   try {
     const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
+    return `https://www.google.com/s2/favicons?domain=${domain}&sz=${size}`;
   } catch {
     return "";
   }
@@ -62,7 +65,6 @@ function SearchPageContent() {
   const [saving, setSaving] = useState(false);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
 
-  // Load tag facet definitions
   useEffect(() => {
     fetch("/api/facets")
       .then((r) => r.json())
@@ -74,7 +76,6 @@ function SearchPageContent() {
       });
   }, []);
 
-  // Load existing collection if editing
   useEffect(() => {
     if (!editId) return;
     fetch(`/api/collections/${editId}`)
@@ -89,7 +90,6 @@ function SearchPageContent() {
       });
   }, [editId]);
 
-  // Run search when filters change
   const runSearch = useCallback(async () => {
     setLoading(true);
     const res = await fetch("/api/collections/preview", {
@@ -153,13 +153,15 @@ function SearchPageContent() {
     }));
   }
 
-  function toggleDisplay(key: keyof Omit<DisplaySettings, "viewMode">) {
+  function toggleDisplay(key: keyof Omit<DisplaySettings, "viewMode" | "faviconSize">) {
     setDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
+  const favSizePx = FAVICON_SIZES[display.faviconSize ?? "sm"];
+
   return (
     <div className="min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
-      <div className="max-w-5xl mx-auto px-6 py-6">
+      <div className="mx-auto px-8 lg:px-12 py-6" style={{ maxWidth: "1600px" }}>
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
@@ -176,319 +178,349 @@ function SearchPageContent() {
           </div>
         </div>
 
-        {/* Search bar */}
-        <div className="flex items-center gap-3 mb-5 rounded-xl px-4 py-3"
-          style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
-        >
-          <SearchIcon className="w-4 h-4 text-white/30 shrink-0" />
-          <input
-            type="text"
-            value={filters.textQuery ?? ""}
-            onChange={(e) => setFilters((f) => ({ ...f, textQuery: e.target.value }))}
-            placeholder="Search links by title, description..."
-            className="flex-1 bg-transparent text-[14px] outline-none text-white/90 placeholder:text-white/25"
-            autoFocus
-          />
-          {filters.textQuery && (
-            <button
-              onClick={() => setFilters((f) => ({ ...f, textQuery: "" }))}
-              className="text-white/30 hover:text-white/60 transition-colors"
+        <div className="flex gap-8">
+          {/* Sidebar — filters */}
+          <aside className="w-64 shrink-0 space-y-5">
+            {/* Search bar */}
+            <div className="flex items-center gap-3 rounded-xl px-4 py-3"
+              style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
             >
-              <XIcon className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Filters row */}
-        <div className="space-y-3 mb-5">
-          {/* Tags */}
-          {availableTags.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold w-14 shrink-0">Tags</span>
-              {availableTags.map((tag) => (
+              <SearchIcon className="w-4 h-4 text-white/30 shrink-0" />
+              <input
+                type="text"
+                value={filters.textQuery ?? ""}
+                onChange={(e) => setFilters((f) => ({ ...f, textQuery: e.target.value }))}
+                placeholder="Search links..."
+                className="flex-1 bg-transparent text-[13px] outline-none text-white/90 placeholder:text-white/25"
+                autoFocus
+              />
+              {filters.textQuery && (
                 <button
-                  key={tag}
-                  onClick={() => toggleTag(tag)}
-                  className={`toggle-chip ${(filters.tags ?? []).includes(tag) ? "toggle-chip-on" : "toggle-chip-off"}`}
+                  onClick={() => setFilters((f) => ({ ...f, textQuery: "" }))}
+                  className="text-white/30 hover:text-white/60 transition-colors"
                 >
-                  {tag}
+                  <XIcon className="w-3.5 h-3.5" />
                 </button>
-              ))}
+              )}
             </div>
-          )}
 
-          {/* Sources */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold w-14 shrink-0">Source</span>
-            {sourceOptions.map((src) => (
-              <button
-                key={src.value}
-                onClick={() => toggleSource(src.value)}
-                className={`toggle-chip ${(filters.sources ?? []).includes(src.value) ? "toggle-chip-on" : "toggle-chip-off"}`}
-              >
-                {src.label}
-              </button>
-            ))}
-          </div>
+            {/* Tags */}
+            {availableTags.length > 0 && (
+              <div>
+                <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">Tags</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {availableTags.map((tag) => (
+                    <button
+                      key={tag}
+                      onClick={() => toggleTag(tag)}
+                      className={`toggle-chip ${(filters.tags ?? []).includes(tag) ? "toggle-chip-on" : "toggle-chip-off"}`}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {/* Sort */}
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold w-14 shrink-0">Sort</span>
-            <select
-              value={filters.sort?.field ?? "date_captured"}
-              onChange={(e) =>
-                setFilters((f) => ({
-                  ...f,
-                  sort: { field: e.target.value as FilterRules["sort"] extends undefined ? never : NonNullable<FilterRules["sort"]>["field"], direction: f.sort?.direction ?? "desc" },
-                }))
-              }
-              className="glass-input rounded-lg px-3 py-1.5 text-[12px]"
-            >
-              {sortOptions.map((opt) => (
-                <option key={opt.value} value={opt.value} style={{ background: "#111620" }}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() =>
-                setFilters((f) => ({
-                  ...f,
-                  sort: {
-                    field: f.sort?.field ?? "date_captured",
-                    direction: f.sort?.direction === "asc" ? "desc" : "asc",
-                  },
-                }))
-              }
-              className="glass-button rounded-lg px-3 py-1.5 text-[12px] text-white/60"
-            >
-              {filters.sort?.direction === "asc" ? "↑ Asc" : "↓ Desc"}
-            </button>
-          </div>
-        </div>
-
-        {/* Display toggles + view mode */}
-        <div className="flex items-center justify-between mb-4 pb-4 border-b"
-          style={{ borderColor: "var(--sb-border-subtle)" }}
-        >
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold mr-1">Show</span>
-            {(
-              [
-                ["showFavicon", "Favicon"],
-                ["showTitle", "Title"],
-                ["showDescription", "Description"],
-                ["showRating", "Rating"],
-                ["showDates", "Dates"],
-                ["showVisitCount", "Visits"],
-                ["showSource", "Source"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                onClick={() => toggleDisplay(key)}
-                className={`toggle-chip ${display[key] ? "toggle-chip-on" : "toggle-chip-off"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1">
-            <button
-              onClick={() => setDisplay((d) => ({ ...d, viewMode: "list" }))}
-              className="p-1.5 rounded-lg transition-colors"
-              style={{
-                background: display.viewMode === "list" ? "var(--sb-bg-active)" : "transparent",
-                color: display.viewMode === "list" ? "var(--sb-text-primary)" : "var(--sb-text-tertiary)",
-              }}
-            >
-              <ListIcon className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setDisplay((d) => ({ ...d, viewMode: "cards" }))}
-              className="p-1.5 rounded-lg transition-colors"
-              style={{
-                background: display.viewMode === "cards" ? "var(--sb-bg-active)" : "transparent",
-                color: display.viewMode === "cards" ? "var(--sb-text-primary)" : "var(--sb-text-tertiary)",
-              }}
-            >
-              <GridIcon className="w-4 h-4" />
-            </button>
-            <span className="text-[12px] text-white/30 ml-2">
-              {loading ? "..." : `${results.length} links`}
-            </span>
-          </div>
-        </div>
-
-        {/* Results */}
-        <div className="mb-6 rounded-xl overflow-hidden border"
-          style={{ background: "var(--sb-bg-surface)", borderColor: "var(--sb-border)" }}
-        >
-          {results.length === 0 && !loading ? (
-            <div className="flex flex-col items-center justify-center py-16">
-              <span className="text-[28px] mb-2">&#9875;</span>
-              <p className="text-[13px] text-white/40">
-                {filters.textQuery ? "No matches found" : "All your links will appear here"}
-              </p>
+            {/* Sources */}
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">Source</span>
+              <div className="flex flex-wrap gap-1.5">
+                {sourceOptions.map((src) => (
+                  <button
+                    key={src.value}
+                    onClick={() => toggleSource(src.value)}
+                    className={`toggle-chip ${(filters.sources ?? []).includes(src.value) ? "toggle-chip-on" : "toggle-chip-off"}`}
+                  >
+                    {src.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          ) : display.viewMode === "list" ? (
-            <div className="divide-y" style={{ borderColor: "var(--sb-border-subtle)" }}>
-              {results.map((link) => (
-                <div key={link.id} className="flex items-center gap-3 px-4 py-3 hover:bg-white/3 transition-colors group">
-                  {display.showFavicon && (
-                    <img
-                      src={getFaviconUrl(link.url)}
-                      alt=""
-                      className="w-5 h-5 rounded-sm shrink-0"
-                      onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                    />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    {display.showTitle && (
-                      <span className="text-[13px] text-white/85 font-medium truncate block">
-                        {link.title}
-                      </span>
-                    )}
-                    {display.showDescription && link.description && (
-                      <span className="text-[11px] text-white/40 truncate block">
-                        {link.description}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-4 shrink-0">
-                    {display.showSource && (
-                      <span className="text-[10px] uppercase text-white/25 font-medium">
-                        {link.source.replace("import_", "")}
-                      </span>
-                    )}
-                    {display.showVisitCount && (
-                      <span className="flex items-center gap-1 text-[11px] text-white/30">
-                        <EyeIcon className="w-3 h-3" />
-                        {link.visitCount}
-                      </span>
-                    )}
-                    {display.showDates && (
-                      <span className="text-[11px] text-white/25">
-                        {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-                      </span>
-                    )}
+
+            {/* Sort */}
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">Sort</span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={filters.sort?.field ?? "date_captured"}
+                  onChange={(e) =>
+                    setFilters((f) => ({
+                      ...f,
+                      sort: { field: e.target.value as FilterRules["sort"] extends undefined ? never : NonNullable<FilterRules["sort"]>["field"], direction: f.sort?.direction ?? "desc" },
+                    }))
+                  }
+                  className="glass-input rounded-lg px-3 py-1.5 text-[12px] flex-1"
+                >
+                  {sortOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value} style={{ background: "#111620" }}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() =>
+                    setFilters((f) => ({
+                      ...f,
+                      sort: {
+                        field: f.sort?.field ?? "date_captured",
+                        direction: f.sort?.direction === "asc" ? "desc" : "asc",
+                      },
+                    }))
+                  }
+                  className="glass-button rounded-lg px-3 py-1.5 text-[12px] text-white/60"
+                >
+                  {filters.sort?.direction === "asc" ? "↑" : "↓"}
+                </button>
+              </div>
+            </div>
+
+            {/* Display toggles */}
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">Display</span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ["showFavicon", "Favicon"],
+                    ["showTitle", "Title"],
+                    ["showDescription", "Desc"],
+                    ["showRating", "Rating"],
+                    ["showDates", "Dates"],
+                    ["showVisitCount", "Visits"],
+                    ["showSource", "Source"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => toggleDisplay(key)}
+                    className={`toggle-chip ${display[key] ? "toggle-chip-on" : "toggle-chip-off"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Favicon size */}
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">Icon Size</span>
+              <div className="flex gap-1.5">
+                {(["sm", "md", "lg"] as const).map((size) => (
+                  <button
+                    key={size}
+                    onClick={() => setDisplay((d) => ({ ...d, faviconSize: size }))}
+                    className={`toggle-chip ${(display.faviconSize ?? "sm") === size ? "toggle-chip-on" : "toggle-chip-off"}`}
+                  >
+                    {size === "sm" ? "S" : size === "md" ? "M" : "L"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* View mode */}
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">View</span>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setDisplay((d) => ({ ...d, viewMode: "list" }))}
+                  className="p-1.5 rounded-lg transition-colors"
+                  style={{
+                    background: display.viewMode === "list" ? "var(--sb-bg-active)" : "transparent",
+                    color: display.viewMode === "list" ? "var(--sb-text-primary)" : "var(--sb-text-tertiary)",
+                  }}
+                >
+                  <ListIcon className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setDisplay((d) => ({ ...d, viewMode: "cards" }))}
+                  className="p-1.5 rounded-lg transition-colors"
+                  style={{
+                    background: display.viewMode === "cards" ? "var(--sb-bg-active)" : "transparent",
+                    color: display.viewMode === "cards" ? "var(--sb-text-primary)" : "var(--sb-text-tertiary)",
+                  }}
+                >
+                  <GridIcon className="w-4 h-4" />
+                </button>
+                <span className="text-[12px] text-white/30 ml-2">
+                  {loading ? "..." : `${results.length} links`}
+                </span>
+              </div>
+            </div>
+          </aside>
+
+          {/* Main content — results */}
+          <div className="flex-1 min-w-0">
+            <div className="rounded-xl overflow-hidden border"
+              style={{ background: "var(--sb-bg-surface)", borderColor: "var(--sb-border)" }}
+            >
+              {results.length === 0 && !loading ? (
+                <div className="flex flex-col items-center justify-center py-20">
+                  <span className="text-[28px] mb-2">&#9875;</span>
+                  <p className="text-[13px] text-white/40">
+                    {filters.textQuery ? "No matches found" : "All your links will appear here"}
+                  </p>
+                </div>
+              ) : display.viewMode === "list" ? (
+                <div className="divide-y" style={{ borderColor: "var(--sb-border-subtle)" }}>
+                  {results.map((link) => (
+                    <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
+                      {display.showFavicon && (
+                        <img
+                          src={getFaviconUrl(link.url, Math.min(favSizePx, 24))}
+                          alt=""
+                          style={{ width: Math.min(favSizePx, 24), height: Math.min(favSizePx, 24) }}
+                          className="rounded-sm shrink-0"
+                          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                        />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        {display.showTitle && (
+                          <span className="text-[13px] text-white/85 font-medium truncate block">
+                            {link.title}
+                          </span>
+                        )}
+                        {display.showDescription && link.description && (
+                          <span className="text-[11px] text-white/40 truncate block">
+                            {link.description}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0">
+                        {display.showSource && (
+                          <span className="text-[10px] uppercase text-white/25 font-medium">
+                            {link.source.replace("import_", "")}
+                          </span>
+                        )}
+                        {display.showVisitCount && (
+                          <span className="flex items-center gap-1 text-[11px] text-white/30">
+                            <EyeIcon className="w-3 h-3" />
+                            {link.visitCount}
+                          </span>
+                        )}
+                        {display.showDates && (
+                          <span className="text-[11px] text-white/25">
+                            {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
+                          </span>
+                        )}
+                        <a
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-white/0 group-hover:text-white/40 transition-colors"
+                        >
+                          <ExternalLinkIcon className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-3 p-5">
+                  {results.map((link) => (
                     <a
+                      key={link.id}
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-white/0 group-hover:text-white/40 transition-colors"
+                      className="p-4 rounded-xl border hover:bg-white/3 transition-all group min-w-[180px] max-w-[260px]"
+                      style={{ background: "var(--sb-bg-raised)", borderColor: "var(--sb-border)" }}
                     >
-                      <ExternalLinkIcon className="w-3.5 h-3.5" />
+                      <div className="flex items-center gap-2 mb-2">
+                        {display.showFavicon && (
+                          <img
+                            src={getFaviconUrl(link.url, favSizePx)}
+                            alt=""
+                            style={{ width: favSizePx, height: favSizePx }}
+                            className="rounded-sm"
+                            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                          />
+                        )}
+                        {display.showTitle && (
+                          <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">
+                            {link.title}
+                          </span>
+                        )}
+                      </div>
+                      {display.showDescription && link.description && (
+                        <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>
+                      )}
+                      <div className="flex items-center gap-3 mt-auto">
+                        {display.showVisitCount && link.visitCount > 0 && (
+                          <span className="text-[10px] text-white/30">{link.visitCount} visits</span>
+                        )}
+                        {display.showDates && (
+                          <span className="text-[10px] text-white/25">
+                            {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
+                          </span>
+                        )}
+                        {display.showSource && (
+                          <span className="text-[10px] uppercase text-white/20">
+                            {link.source.replace("import_", "")}
+                          </span>
+                        )}
+                      </div>
                     </a>
-                  </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 p-4">
-              {results.map((link) => (
-                <a
-                  key={link.id}
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-4 rounded-xl border hover:bg-white/3 transition-all group"
-                  style={{ background: "var(--sb-bg-raised)", borderColor: "var(--sb-border)" }}
-                >
-                  <div className="flex items-center gap-2 mb-2">
-                    {display.showFavicon && (
-                      <img
-                        src={getFaviconUrl(link.url)}
-                        alt=""
-                        className="w-5 h-5 rounded-sm"
-                        onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                      />
-                    )}
-                    {display.showTitle && (
-                      <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">
-                        {link.title}
-                      </span>
-                    )}
-                  </div>
-                  {display.showDescription && link.description && (
-                    <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>
-                  )}
-                  <div className="flex items-center gap-3 mt-auto">
-                    {display.showVisitCount && link.visitCount > 0 && (
-                      <span className="text-[10px] text-white/30">{link.visitCount} visits</span>
-                    )}
-                    {display.showDates && (
-                      <span className="text-[10px] text-white/25">
-                        {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-                      </span>
-                    )}
-                    {display.showSource && (
-                      <span className="text-[10px] uppercase text-white/20">
-                        {link.source.replace("import_", "")}
-                      </span>
-                    )}
-                  </div>
-                </a>
-              ))}
-            </div>
-          )}
-        </div>
 
-        {/* Save bar */}
-        <div className="sticky bottom-0 pb-6">
-          {showSave ? (
-            <div className="flex items-center gap-3 p-4 rounded-xl animate-scale-in"
-              style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
-            >
-              <input
-                type="text"
-                value={collectionName}
-                onChange={(e) => setCollectionName(e.target.value)}
-                placeholder="Collection name..."
-                className="flex-1 glass-input rounded-lg px-3 py-2.5 text-[13px]"
-                autoFocus
-                onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
-              />
-              <button
-                onClick={() => setShowSave(false)}
-                className="px-4 py-2.5 text-[13px] text-white/50 hover:text-white/80 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                disabled={saving || !collectionName.trim()}
-                className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
-                style={{
-                  background: collectionName.trim() ? "var(--sb-accent)" : "var(--sb-bg-active)",
-                  color: collectionName.trim() ? "#fff" : "var(--sb-text-tertiary)",
-                  opacity: saving ? 0.6 : 1,
-                }}
-              >
-                {saving ? "Saving..." : editId ? "Update Collection" : "Save Collection"}
-              </button>
+            {/* Save bar */}
+            <div className="sticky bottom-0 pt-4 pb-6">
+              {showSave ? (
+                <div className="flex items-center gap-3 p-4 rounded-xl animate-scale-in"
+                  style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
+                >
+                  <input
+                    type="text"
+                    value={collectionName}
+                    onChange={(e) => setCollectionName(e.target.value)}
+                    placeholder="Collection name..."
+                    className="flex-1 glass-input rounded-lg px-3 py-2.5 text-[13px]"
+                    autoFocus
+                    onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
+                  />
+                  <button
+                    onClick={() => setShowSave(false)}
+                    className="px-4 py-2.5 text-[13px] text-white/50 hover:text-white/80 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleSave}
+                    disabled={saving || !collectionName.trim()}
+                    className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
+                    style={{
+                      background: collectionName.trim() ? "var(--sb-accent)" : "var(--sb-bg-active)",
+                      color: collectionName.trim() ? "#fff" : "var(--sb-text-tertiary)",
+                      opacity: saving ? 0.6 : 1,
+                    }}
+                  >
+                    {saving ? "Saving..." : editId ? "Update Collection" : "Save Collection"}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex justify-end">
+                  <button
+                    onClick={() => {
+                      setShowSave(true);
+                      if (editId && !collectionName) {
+                        fetch(`/api/collections/${editId}`)
+                          .then((r) => r.json())
+                          .then((col) => setCollectionName(col.name ?? ""));
+                      }
+                    }}
+                    className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
+                    style={{ background: "var(--sb-accent)", color: "#fff" }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = "var(--sb-accent-muted)"; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = "var(--sb-accent)"; }}
+                  >
+                    {editId ? "Update Collection" : "Save as Collection"}
+                  </button>
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="flex justify-end">
-              <button
-                onClick={() => {
-                  setShowSave(true);
-                  if (editId && !collectionName) {
-                    fetch(`/api/collections/${editId}`)
-                      .then((r) => r.json())
-                      .then((col) => setCollectionName(col.name ?? ""));
-                  }
-                }}
-                className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
-                style={{ background: "var(--sb-accent)", color: "#fff" }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "var(--sb-accent-muted)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = "var(--sb-accent)"; }}
-              >
-                {editId ? "Update Collection" : "Save as Collection"}
-              </button>
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </div>
