@@ -129,7 +129,7 @@ export default function Home() {
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
         {/* Top bar */}
-        <header className="flex items-center justify-between px-8 py-5">
+        <header className="glass flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
           <span
             className="text-[22px] font-normal text-white/80 tracking-tight"
             style={{ fontFamily: "var(--font-display)" }}

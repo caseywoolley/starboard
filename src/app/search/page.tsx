@@ -64,6 +64,17 @@ function SearchPageContent() {
   const [showSave, setShowSave] = useState(false);
   const [saving, setSaving] = useState(false);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const [bgImage, setBgImage] = useState<string | null>(null);
+  const [bgOpacity, setBgOpacity] = useState(40);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((s) => {
+        setBgImage(s.backgroundImage);
+        setBgOpacity(s.backgroundOverlayOpacity ?? 40);
+      });
+  }, []);
 
   useEffect(() => {
     fetch("/api/facets")
@@ -159,11 +170,25 @@ function SearchPageContent() {
 
   const favSizePx = FAVICON_SIZES[display.faviconSize ?? "sm"];
 
+  const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
+  const bg = bgImage || DEFAULT_BG;
+
   return (
-    <div className="min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
-      <div className="mx-auto px-8 lg:px-12 py-6" style={{ maxWidth: "1600px" }}>
+    <div className="relative min-h-screen overflow-hidden">
+      {/* Background */}
+      <div
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: `url(${bg})` }}
+      />
+      <div
+        className="fixed inset-0"
+        style={{ background: `rgba(0, 0, 0, ${bgOpacity / 100})` }}
+      />
+
+      {/* Content */}
+      <div className="relative z-10 min-h-screen flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between mb-6">
+        <header className="glass flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl mb-6">
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push("/")}
@@ -176,15 +201,13 @@ function SearchPageContent() {
               {editId ? "Edit Collection" : "New Collection"}
             </span>
           </div>
-        </div>
+        </header>
 
-        <div className="flex gap-8">
+        <div className="flex gap-6 px-6 pb-6 flex-1">
           {/* Sidebar — filters */}
-          <aside className="w-64 shrink-0 space-y-5">
+          <aside className="glass w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
             {/* Search bar */}
-            <div className="flex items-center gap-3 rounded-xl px-4 py-3"
-              style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
-            >
+            <div className="flex items-center gap-3 rounded-xl px-4 py-3 bg-black/20 border border-white/8">
               <SearchIcon className="w-4 h-4 text-white/30 shrink-0" />
               <input
                 type="text"
@@ -350,9 +373,7 @@ function SearchPageContent() {
 
           {/* Main content — results */}
           <div className="flex-1 min-w-0">
-            <div className="rounded-xl overflow-hidden border"
-              style={{ background: "var(--sb-bg-surface)", borderColor: "var(--sb-border)" }}
-            >
+            <div className="glass rounded-2xl overflow-hidden">
               {results.length === 0 && !loading ? (
                 <div className="flex flex-col items-center justify-center py-20">
                   <span className="text-[28px] mb-2">&#9875;</span>
@@ -361,7 +382,7 @@ function SearchPageContent() {
                   </p>
                 </div>
               ) : display.viewMode === "list" ? (
-                <div className="divide-y" style={{ borderColor: "var(--sb-border-subtle)" }}>
+                <div className="divide-y divide-white/5">
                   {results.map((link) => (
                     <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
                       {display.showFavicon && (
@@ -422,8 +443,7 @@ function SearchPageContent() {
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="p-4 rounded-xl border hover:bg-white/3 transition-all group shrink-0"
-                      style={{ background: "var(--sb-bg-raised)", borderColor: "var(--sb-border)" }}
+                      className="p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group shrink-0"
                     >
                       <div className="flex items-center gap-2 mb-2">
                         {display.showFavicon && (
@@ -468,9 +488,7 @@ function SearchPageContent() {
             {/* Save bar */}
             <div className="sticky bottom-0 pt-4 pb-6">
               {showSave ? (
-                <div className="flex items-center gap-3 p-4 rounded-xl animate-scale-in"
-                  style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
-                >
+                <div className="glass flex items-center gap-3 p-4 rounded-xl animate-scale-in">
                   <input
                     type="text"
                     value={collectionName}
