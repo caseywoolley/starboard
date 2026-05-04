@@ -126,16 +126,18 @@ input, textarea, select {
 }
 
 .glass {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-top-color: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top-color: rgba(255, 255, 255, 0.22);
   box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    0 8px 32px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 .glass:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.20);
 }
 
 .glass-button {
@@ -201,11 +203,21 @@ input, textarea, select {
   padding: 0 !important;
 }
 .collection-grid .react-grid-item.react-grid-placeholder {
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.25) 0%, rgba(0, 0, 0, 0) 70%);
-  border: none;
   border-radius: 16px;
   opacity: 1 !important;
+  background: transparent;
+  border: none;
   box-shadow: none;
+}
+
+.collection-grid .react-grid-item.react-grid-placeholder::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  filter: blur(2px);
 }
 
 .collection-grid .react-grid-item.react-draggable-dragging {

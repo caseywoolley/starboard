@@ -340,7 +340,7 @@ export default function Home() {
           {/* Centered search bar */}
           <div className="flex-1 flex justify-center">
             <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass bg-white/5 backdrop-blur-sm w-full max-w-md">
-              <SearchIcon className="w-4 h-4 text-white/30 shrink-0" />
+              <SearchIcon className="w-4 h-4 text-white/50 shrink-0" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -353,12 +353,12 @@ export default function Home() {
                   if (!searchMode) setSearchMode(true);
                 }}
                 placeholder="Search links..."
-                className="flex-1 bg-transparent text-[13px] outline-none text-white/90 placeholder:text-white/25"
+                className="flex-1 bg-transparent text-[13px] outline-none text-white/90 placeholder:text-white/40"
               />
               {searchMode && searchFilters.textQuery && (
                 <button
                   onClick={() => setSearchFilters((f) => ({ ...f, textQuery: "" }))}
-                  className="text-white/30 hover:text-white/60 transition-colors"
+                  className="text-white/40 hover:text-white/70 transition-colors"
                 >
                   <XIcon className="w-3.5 h-3.5" />
                 </button>
@@ -542,9 +542,9 @@ export default function Home() {
                   </div>
                 ) : hasSearched && searchResults.length > 0 ? (
                   searchDisplay.viewMode === "list" ? (
-                    <div className="divide-y divide-white/5">
+                    <div className="divide-y divide-white/10">
                       {searchResults.map((link) => (
-                        <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
+                        <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/5 transition-colors group">
                           {searchDisplay.showFavicon && (
                             <img
                               src={getFaviconUrl(link.url, LIST_FAV_SIZES[searchDisplay.faviconSize ?? "sm"])}
@@ -556,30 +556,30 @@ export default function Home() {
                           )}
                           <div className="flex-1 min-w-0">
                             {searchDisplay.showTitle && (
-                              <span className="text-[13px] text-white/85 font-medium truncate block">
+                              <span className="text-[13px] text-white/95 font-medium truncate block">
                                 {link.title}
                               </span>
                             )}
                             {searchDisplay.showDescription && link.description && (
-                              <span className="text-[11px] text-white/40 truncate block">
+                              <span className="text-[11px] text-white/60 truncate block">
                                 {link.description}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center gap-4 shrink-0">
                             {searchDisplay.showSource && (
-                              <span className="text-[10px] uppercase text-white/25 font-medium">
+                              <span className="text-[10px] uppercase text-white/45 font-medium">
                                 {link.source.replace("import_", "")}
                               </span>
                             )}
                             {searchDisplay.showVisitCount && (
-                              <span className="flex items-center gap-1 text-[11px] text-white/30">
+                              <span className="flex items-center gap-1 text-[11px] text-white/55">
                                 <EyeIcon className="w-3 h-3" />
                                 {link.visitCount}
                               </span>
                             )}
                             {searchDisplay.showDates && (
-                              <span className="text-[11px] text-white/25">
+                              <span className="text-[11px] text-white/50">
                                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
                               </span>
                             )}
@@ -587,7 +587,7 @@ export default function Home() {
                               href={link.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-white/0 group-hover:text-white/40 transition-colors"
+                              className="text-white/0 group-hover:text-white/60 transition-colors"
                             >
                               <ExternalLinkIcon className="w-3.5 h-3.5" />
                             </a>
@@ -603,7 +603,7 @@ export default function Home() {
                           href={link.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group shrink-0"
+                          className="p-4 rounded-xl bg-white/8 border border-white/12 hover:bg-white/12 transition-all group shrink-0"
                         >
                           <div className="flex items-center gap-2 mb-2">
                             {searchDisplay.showFavicon && (
@@ -616,25 +616,25 @@ export default function Home() {
                               />
                             )}
                             {searchDisplay.showTitle && (
-                              <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">
+                              <span className="text-[13px] font-medium text-white/95 truncate group-hover:text-white transition-colors">
                                 {link.title}
                               </span>
                             )}
                           </div>
                           {searchDisplay.showDescription && link.description && (
-                            <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>
+                            <p className="text-[11px] text-white/60 line-clamp-2 mb-2">{link.description}</p>
                           )}
                           <div className="flex items-center gap-3 mt-auto">
                             {searchDisplay.showVisitCount && link.visitCount > 0 && (
-                              <span className="text-[10px] text-white/30">{link.visitCount} visits</span>
+                              <span className="text-[10px] text-white/55">{link.visitCount} visits</span>
                             )}
                             {searchDisplay.showDates && (
-                              <span className="text-[10px] text-white/25">
+                              <span className="text-[10px] text-white/50">
                                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
                               </span>
                             )}
                             {searchDisplay.showSource && (
-                              <span className="text-[10px] uppercase text-white/20">
+                              <span className="text-[10px] uppercase text-white/40">
                                 {link.source.replace("import_", "")}
                               </span>
                             )}

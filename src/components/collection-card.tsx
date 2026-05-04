@@ -50,7 +50,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           )}
           {ds.showTitle && (
             <span
-              className="text-center text-white/60 truncate group-hover:text-white/90 transition-colors"
+              className="text-center text-white/80 truncate group-hover:text-white/95 transition-colors"
               style={{ fontSize: sizePx <= 32 ? 10 : 11, maxWidth: labelWidth }}
             >
               {link.title.length > 12 ? getDomain(link.url) : link.title}
@@ -69,7 +69,7 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
 
   return (
-    <div className="divide-y divide-white/5">
+    <div className="divide-y divide-white/10">
       {links.map((link) => (
         <a
           key={link.id}
@@ -89,29 +89,29 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           )}
           <div className="flex-1 min-w-0">
             {ds.showTitle && (
-              <span className="text-[13px] text-white/80 truncate block group-hover:text-white transition-colors">
+              <span className="text-[13px] text-white/95 truncate block group-hover:text-white transition-colors">
                 {link.title}
               </span>
             )}
             {ds.showDescription && link.description && (
-              <span className="text-[11px] text-white/40 truncate block">
+              <span className="text-[11px] text-white/60 truncate block">
                 {link.description}
               </span>
             )}
           </div>
           <div className="flex items-center gap-3 shrink-0">
             {ds.showVisitCount && link.visitCount > 0 && (
-              <span className="flex items-center gap-1 text-[10px] text-white/30">
+              <span className="flex items-center gap-1 text-[10px] text-white/55">
                 <EyeIcon className="w-3 h-3" />
                 {link.visitCount}
               </span>
             )}
             {ds.showDates && (
-              <span className="text-[10px] text-white/25">
+              <span className="text-[10px] text-white/50">
                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
               </span>
             )}
-            <ExternalLinkIcon className="w-3 h-3 text-white/0 group-hover:text-white/40 transition-colors" />
+            <ExternalLinkIcon className="w-3 h-3 text-white/0 group-hover:text-white/60 transition-colors" />
           </div>
         </a>
       ))}
@@ -130,7 +130,7 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/3 border border-white/5 hover:bg-white/6 hover:border-white/10 transition-all group shrink-0"
+          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group shrink-0"
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
@@ -143,20 +143,20 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
               />
             )}
             {ds.showTitle && (
-              <span className="text-[12px] font-medium text-white/80 truncate group-hover:text-white transition-colors">
+              <span className="text-[12px] font-medium text-white/95 truncate group-hover:text-white transition-colors">
                 {link.title}
               </span>
             )}
           </div>
           {ds.showDescription && link.description && (
-            <p className="text-[11px] text-white/40 line-clamp-2">{link.description}</p>
+            <p className="text-[11px] text-white/60 line-clamp-2">{link.description}</p>
           )}
           <div className="flex items-center gap-2 mt-2">
             {ds.showVisitCount && link.visitCount > 0 && (
-              <span className="text-[10px] text-white/30">{link.visitCount} visits</span>
+              <span className="text-[10px] text-white/55">{link.visitCount} visits</span>
             )}
             {ds.showDates && (
-              <span className="text-[10px] text-white/25">
+              <span className="text-[10px] text-white/50">
                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
               </span>
             )}
@@ -194,26 +194,31 @@ export function CollectionCard({
     : IconsView;
 
   return (
-    <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden flex flex-col h-full">
-      <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/8 cursor-grab active:cursor-grabbing">
-        <h3 className="text-[13px] font-semibold text-white/90 truncate">
-          {collection.name}
-        </h3>
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] text-white/30">{links.length}</span>
-          <button
-            onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
-            className="text-[11px] text-white/30 hover:text-white/70 transition-colors px-1.5 py-0.5 rounded hover:bg-white/5"
-          >
-            edit
-          </button>
+    <div className="glass bg-white/8 backdrop-blur-md rounded-2xl overflow-hidden flex flex-col h-full">
+      <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/10 cursor-grab active:cursor-grabbing">
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className="text-[13px] font-semibold text-white/95 truncate">
+            {collection.name}
+          </h3>
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/10 text-white/60 border border-white/10 shrink-0">
+            {links.length}
+          </span>
         </div>
+        <button
+          onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
+          className="p-1 rounded-md text-white/35 hover:text-white/70 hover:bg-white/5 transition-colors shrink-0"
+        >
+          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto bg-black/10">
+      <div className="flex-1 overflow-y-auto bg-black/20">
         {links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
-            <span className="text-[12px] text-white/25">No matching links</span>
+            <span className="text-[12px] text-white/50">No matching links</span>
           </div>
         ) : (
           <ViewComponent links={links} ds={ds} />
