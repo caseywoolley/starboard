@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Responsive,
+  ReactGridLayout,
   useContainerWidth,
   type Layout,
   type LayoutItem,
@@ -108,7 +108,6 @@ export default function Home() {
 
   const [searchMode, setSearchMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [gridKey, setGridKey] = useState(0);
   const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
   const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
   const [searchResults, setSearchResults] = useState<Link[]>([]);
@@ -120,26 +119,6 @@ export default function Home() {
   const [hasSearched, setHasSearched] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  function getCurrentBreakpoint(w: number): string {
-    if (w >= BREAKPOINTS.lg) return "lg";
-    if (w >= BREAKPOINTS.md) return "md";
-    if (w >= BREAKPOINTS.sm) return "sm";
-    if (w >= BREAKPOINTS.xs) return "xs";
-    return "xxs";
-  }
-
-  const currentBp = getCurrentBreakpoint(gridWidth);
-  const prevBpRef = useRef<string | null>(null);
-  if (prevBpRef.current) {
-    const bpOrder = ["xxs", "xs", "sm", "md", "lg"];
-    const prevIdx = bpOrder.indexOf(prevBpRef.current);
-    const curIdx = bpOrder.indexOf(currentBp);
-    if (curIdx > prevIdx) {
-      setGridKey((k) => k + 1);
-    }
-  }
-  prevBpRef.current = currentBp;
 
   useEffect(() => {
     Promise.all([
@@ -255,7 +234,6 @@ export default function Home() {
     setShowSave(false);
     setHasSearched(false);
     setEditLoading(false);
-    setGridKey((k) => k + 1);
     if (window.location.search.includes("edit=")) {
       window.history.replaceState({}, "", "/");
     }
@@ -283,43 +261,41 @@ export default function Home() {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  function layoutForBp(bpCols: number) {
-    return collections.map((col, i) => {
-      if (col.layoutPosition) {
-        const scale = bpCols / 6;
-        return {
-          i: col.id,
-          x: Math.round(col.layoutPosition.x * scale),
-          y: col.layoutPosition.y,
-          w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
-          h: col.layoutPosition.h,
-          minW: 1,
-          minH: 2,
-        };
-      }
+  function colsFromWidth(w: number): number {
+    if (w >= BREAKPOINTS.lg) return COLS.lg;
+    if (w >= BREAKPOINTS.md) return COLS.md;
+    if (w >= BREAKPOINTS.sm) return COLS.sm;
+    if (w >= BREAKPOINTS.xs) return COLS.xs;
+    return COLS.xxs;
+  }
+
+  const gridCols = colsFromWidth(gridWidth);
+
+  const collectionLayouts: LayoutItem[] = collections.map((col, i) => {
+    if (col.layoutPosition) {
+      const scale = gridCols / COLS.lg;
       return {
         i: col.id,
-        x: (i * 2) % bpCols,
-        y: Math.floor((i * 2) / bpCols) * 2,
-        w: Math.min(2, bpCols),
-        h: 3,
+        x: Math.round(col.layoutPosition.x * scale),
+        y: col.layoutPosition.y,
+        w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
+        h: col.layoutPosition.h,
         minW: 1,
         minH: 2,
       };
-    });
-  }
+    }
+    return {
+      i: col.id,
+      x: (i * 2) % gridCols,
+      y: Math.floor((i * 2) / gridCols) * 2,
+      w: Math.min(2, gridCols),
+      h: 3,
+      minW: 1,
+      minH: 2,
+    };
+  });
 
-  const allLayouts: Record<string, LayoutItem[]> = {
-    lg: layoutForBp(COLS.lg),
-    md: layoutForBp(COLS.md),
-    sm: layoutForBp(COLS.sm),
-    xs: layoutForBp(COLS.xs),
-    xxs: layoutForBp(COLS.xxs),
-  };
-
-  const collectionLayouts: LayoutItem[] = allLayouts.lg;
-
-  const persistLayouts = useCallback(
+  const saveLayout = useCallback(
     (layout: Layout) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
@@ -776,19 +752,21 @@ export default function Home() {
                 </p>
               </div>
             ) : (
-              <Responsive
-                key={gridKey}
+              <ReactGridLayout
+                key={gridCols}
                 className="collection-grid"
                 width={gridWidth || 1200}
-                layouts={allLayouts}
-                breakpoints={BREAKPOINTS}
-                cols={COLS}
-                rowHeight={ROW_HEIGHT}
-                margin={[16, 16] as const}
-                containerPadding={[0, 0] as const}
-                onLayoutChange={(layout) => persistLayouts(layout)}
+                gridConfig={{
+                  cols: gridCols,
+                  rowHeight: ROW_HEIGHT,
+                  margin: [16, 16],
+                  containerPadding: [0, 0],
+                }}
                 dragConfig={{ handle: ".collection-drag-handle" }}
                 resizeConfig={{ handles: ["se"] }}
+                layout={collectionLayouts}
+                onDragStop={(layout) => saveLayout(layout)}
+                onResizeStop={(layout) => saveLayout(layout)}
                 positionStrategy={absoluteStrategy}
               >
                 {collections.map((col) => (
@@ -821,7 +799,7 @@ export default function Home() {
                     />
                   </div>
                 ))}
-              </Responsive>
+              </ReactGridLayout>
             )}
           </main>
         )}
