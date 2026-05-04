@@ -196,6 +196,10 @@ input, textarea, select {
 }
 
 /* react-grid-layout overrides */
+.collection-grid {
+  margin: 0 !important;
+  padding: 0 !important;
+}
 .collection-grid .react-grid-item.react-grid-placeholder {
   background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.25) 0%, rgba(0, 0, 0, 0) 70%);
   border: none;
