@@ -25,9 +25,17 @@ function getDomain(url: string): string {
 function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
   const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
+  const minItemWidth = sizePx + 32;
 
   return (
-    <div className="flex flex-wrap gap-2 p-3 content-start">
+    <div
+      className="p-3 content-start"
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(auto-fill, minmax(${minItemWidth}px, 1fr))`,
+        gap: 8,
+      }}
+    >
       {links.map((link) => (
         <a
           key={link.id}
@@ -121,16 +129,24 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
+  const minItemWidth = cardFavSize + 48;
 
   return (
-    <div className="flex flex-wrap gap-2 p-3 content-start">
+    <div
+      className="p-3 content-start"
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(auto-fill, minmax(${minItemWidth}px, 1fr))`,
+        gap: 8,
+      }}
+    >
       {links.map((link) => (
         <a
           key={link.id}
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group shrink-0"
+          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
