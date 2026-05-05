@@ -43,19 +43,20 @@ function useInnerWidth() {
   return { ref, width };
 }
 
-function calcEvenColumns(innerWidth: number, baseW: number, gap: number) {
-  const cols = Math.max(1, Math.floor((innerWidth + gap) / (baseW + gap)));
-  const total = cols * baseW + (cols - 1) * gap;
-  const leftover = innerWidth - total;
-  const stretch = leftover / cols;
-  return { cols, finalW: Math.round(baseW + stretch) };
+function fitColumns(innerWidth: number, minW: number, gap: number) {
+  if (innerWidth <= 0 || minW <= 0) return { cols: 1, finalW: minW };
+  const cols = Math.max(1, Math.floor((innerWidth + gap) / (minW + gap)));
+  const used = cols * minW + (cols - 1) * gap;
+  const stretch = (innerWidth - used) / cols;
+  return { cols, finalW: Math.round(minW + stretch) };
 }
 
 function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const { ref, width } = useInnerWidth();
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
   const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
-  const { cols, finalW } = calcEvenColumns(width, sizePx, ITEM_GAP);
+  const minItemW = sizePx;
+  const { cols, finalW } = fitColumns(width, minItemW, ITEM_GAP);
 
   return (
     <div
@@ -73,7 +74,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex flex-col items-center gap-1.5 rounded-lg transition-all duration-150 hover:bg-white/5 px-1 py-1 w-full"
+          className="group flex flex-col items-center gap-1.5 rounded-lg transition-all duration-150 hover:bg-white/5 py-2 px-1"
           title={link.title}
         >
           {ds.showFavicon && (
@@ -81,7 +82,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
               src={getFaviconUrl(link.url, sizePx)}
               alt=""
               style={{ width: sizePx, height: sizePx }}
-              className="rounded-lg"
+              className="rounded-lg shrink-0"
               onError={(e) => {
                 (e.target as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${sizePx} ${sizePx}'%3E%3Crect width='${sizePx}' height='${sizePx}' rx='6' fill='%23252e3f'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' fill='%238494a7' font-size='${Math.round(sizePx * 0.44)}'%3E%E2%9A%93%3C/text%3E%3C/svg%3E`;
               }}
@@ -158,8 +159,8 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const { ref, width } = useInnerWidth();
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const baseItemW = cardFavSize + 40;
-  const { cols, finalW } = calcEvenColumns(width, baseItemW, ITEM_GAP);
+  const minItemW = Math.max(160, cardFavSize + 8 + 80);
+  const { cols, finalW } = fitColumns(width, minItemW, ITEM_GAP);
 
   return (
     <div
@@ -177,7 +178,8 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group w-full"
+          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
+          style={{ width: finalW, boxSizing: "border-box" }}
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
