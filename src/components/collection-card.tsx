@@ -26,7 +26,6 @@ function getDomain(url: string): string {
 
 function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
-  const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
 
   return (
     <div
@@ -43,7 +42,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex flex-col items-center gap-1.5 rounded-lg transition-all duration-150 hover:bg-white/5 py-2 px-1"
+          className="flex items-center justify-center transition-all duration-150 hover:scale-110 rounded-lg"
           title={link.title}
         >
           {ds.showFavicon && (
@@ -56,14 +55,6 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
                 (e.target as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${sizePx} ${sizePx}'%3E%3Crect width='${sizePx}' height='${sizePx}' rx='6' fill='%23252e3f'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' fill='%238494a7' font-size='${Math.round(sizePx * 0.44)}'%3E%E2%9A%93%3C/text%3E%3C/svg%3E`;
               }}
             />
-          )}
-          {ds.showTitle && (
-            <span
-              className="text-center text-white/80 truncate group-hover:text-white/95 transition-colors"
-              style={{ fontSize: sizePx <= 32 ? 10 : 11, maxWidth: labelWidth }}
-            >
-              {link.title.length > 12 ? getDomain(link.url) : link.title}
-            </span>
           )}
         </a>
       ))}
@@ -143,7 +134,7 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
+          className="rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
