@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLinkIcon, EyeIcon } from "./icons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { DisplaySettings } from "@/types";
 import type { Link } from "@/types";
@@ -9,7 +9,6 @@ import type { Link } from "@/types";
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
-const ITEM_GAP = 8;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
@@ -25,47 +24,17 @@ function getDomain(url: string): string {
   catch { return url; }
 }
 
-function useInnerWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-
-  useEffect(() => {
-    if (!ref.current) return;
-    const ro = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setWidth(entry.contentRect.width);
-      }
-    });
-    ro.observe(ref.current);
-    return () => ro.disconnect();
-  }, []);
-
-  return { ref, width };
-}
-
-function fitColumns(innerWidth: number, minW: number, gap: number) {
-  if (innerWidth <= 0 || minW <= 0) return { cols: 1, finalW: minW };
-  const cols = Math.max(1, Math.floor((innerWidth + gap) / (minW + gap)));
-  const used = cols * minW + (cols - 1) * gap;
-  const stretch = (innerWidth - used) / cols;
-  return { cols, finalW: Math.round(minW + stretch) };
-}
-
 function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
-  const { ref, width } = useInnerWidth();
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
   const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
-  const minItemW = sizePx;
-  const { cols, finalW } = fitColumns(width, minItemW, ITEM_GAP);
 
   return (
     <div
-      ref={ref}
       className="p-3 content-start"
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${cols}, ${finalW}px)`,
-        gap: ITEM_GAP,
+        gridTemplateColumns: `repeat(auto-fill, minmax(${sizePx}px, 1fr))`,
+        gap: 8,
       }}
     >
       {links.map((link) => (
@@ -157,19 +126,15 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 }
 
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
-  const { ref, width } = useInnerWidth();
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const minItemW = Math.max(160, cardFavSize + 8 + 80);
-  const { cols, finalW } = fitColumns(width, minItemW, ITEM_GAP);
 
   return (
     <div
-      ref={ref}
       className="p-3 content-start"
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${cols}, ${finalW}px)`,
-        gap: ITEM_GAP,
+        gridTemplateColumns: `repeat(auto-fill, minmax(160px, 1fr))`,
+        gap: 8,
       }}
     >
       {links.map((link) => (
@@ -179,7 +144,6 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           target="_blank"
           rel="noopener noreferrer"
           className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
-          style={{ width: finalW, boxSizing: "border-box" }}
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (

@@ -749,7 +749,6 @@ export default function Home() {
               </div>
             ) : (
               <ReactGridLayout
-                key={gridCols}
                 className="collection-grid"
                 width={gridWidth || 1200}
                 gridConfig={{
