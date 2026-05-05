@@ -7,10 +7,9 @@ import type { DisplaySettings } from "@/types";
 import type { Link } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
-const ICONS_ITEM_PAD = 8;
-const CARDS_ITEM_PAD = 24;
+const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
+const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
 const ITEM_GAP = 8;
-const MAX_STRETCH_RATIO = 1.25;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
@@ -26,7 +25,7 @@ function getDomain(url: string): string {
   catch { return url; }
 }
 
-function useContentWidth() {
+function useInnerWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
 
@@ -44,18 +43,20 @@ function useContentWidth() {
   return { ref, width };
 }
 
-function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
-  const { ref, width } = useContentWidth();
-  const faviconSize = ds.faviconSize ?? "sm";
-  const sizePx = FAVICON_SIZES[faviconSize];
-  const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
-  const baseItemW = sizePx + ICONS_ITEM_PAD * 2;
+function calcEvenColumns(innerWidth: number, baseW: number, gap: number) {
+  const cols = Math.max(1, Math.floor((innerWidth + gap) / (baseW + gap)));
+  const total = cols * baseW + (cols - 1) * gap;
+  const leftover = innerWidth - total;
+  const stretch = leftover / cols;
+  return { cols, finalW: Math.round(baseW + stretch) };
+}
 
-  const cols = width > 0 ? Math.max(1, Math.floor((width + ITEM_GAP) / (baseItemW + ITEM_GAP))) : 1;
-  const leftover = width - (cols * baseItemW + (cols - 1) * ITEM_GAP);
-  const stretchPerItem = cols > 1 ? leftover / cols : 0;
-  const stretchedW = stretchPerItem > 0 ? baseItemW + Math.min(stretchPerItem, baseItemW * (MAX_STRETCH_RATIO - 1)) : baseItemW;
-  const finalW = leftover >= 0 ? Math.round(stretchedW) : baseItemW;
+function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+  const { ref, width } = useInnerWidth();
+  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
+  const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
+  const baseItemW = sizePx + 16;
+  const { cols, finalW } = calcEvenColumns(width, baseItemW, ITEM_GAP);
 
   return (
     <div
@@ -73,7 +74,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex flex-col items-center gap-1.5 p-2 rounded-lg transition-all duration-150 hover:bg-white/5"
+          className="group flex flex-col items-center gap-1.5 rounded-lg transition-all duration-150 hover:bg-white/5"
           title={link.title}
         >
           {ds.showFavicon && (
@@ -100,9 +101,6 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
     </div>
   );
 }
-
-const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
-const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 
 function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
@@ -159,15 +157,10 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 }
 
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
-  const { ref, width } = useContentWidth();
+  const { ref, width } = useInnerWidth();
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const baseItemW = cardFavSize + 8 + 60 + CARD_FAV_SIZES[ds.faviconSize ?? "sm"] * 2;
-
-  const cols = width > 0 ? Math.max(1, Math.floor((width + ITEM_GAP) / (baseItemW + ITEM_GAP))) : 1;
-  const leftover = width - (cols * baseItemW + (cols - 1) * ITEM_GAP);
-  const stretchPerItem = cols > 1 ? leftover / cols : 0;
-  const maxStretch = baseItemW * (MAX_STRETCH_RATIO - 1);
-  const finalW = cols === 1 ? Math.min(width, baseItemW + Math.min(leftover, maxStretch)) : Math.round(baseItemW + Math.min(stretchPerItem, maxStretch));
+  const baseItemW = cardFavSize + 84;
+  const { cols, finalW } = calcEvenColumns(width, baseItemW, ITEM_GAP);
 
   return (
     <div
