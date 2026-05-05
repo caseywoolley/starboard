@@ -7,7 +7,10 @@ import type { DisplaySettings } from "@/types";
 import type { Link } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
+const ICONS_ITEM_PAD = 16;
+const CARDS_ITEM_PAD = 24;
 const ITEM_GAP = 8;
+const MAX_STRETCH_RATIO = 1.6;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
@@ -41,11 +44,18 @@ function useContentWidth() {
   return { ref, width };
 }
 
-function IconsView({ links, ds, gridColWidth }: { links: Link[]; ds: DisplaySettings; gridColWidth: number }) {
+function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const { ref, width } = useContentWidth();
-  const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
+  const faviconSize = ds.faviconSize ?? "sm";
+  const sizePx = FAVICON_SIZES[faviconSize];
   const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
-  const cols = width > 0 ? Math.max(1, Math.floor(width / (gridColWidth + ITEM_GAP))) : 1;
+  const baseItemW = sizePx + ICONS_ITEM_PAD * 2;
+
+  const cols = width > 0 ? Math.max(1, Math.floor((width + ITEM_GAP) / (baseItemW + ITEM_GAP))) : 1;
+  const leftover = width - (cols * baseItemW + (cols - 1) * ITEM_GAP);
+  const stretchPerItem = cols > 1 ? leftover / cols : 0;
+  const stretchedW = stretchPerItem > 0 ? baseItemW + Math.min(stretchPerItem, baseItemW * (MAX_STRETCH_RATIO - 1)) : baseItemW;
+  const finalW = leftover >= 0 ? Math.round(stretchedW) : baseItemW;
 
   return (
     <div
@@ -53,7 +63,7 @@ function IconsView({ links, ds, gridColWidth }: { links: Link[]; ds: DisplaySett
       className="p-3 content-start"
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${cols}, ${gridColWidth}px)`,
+        gridTemplateColumns: `repeat(${cols}, ${finalW}px)`,
         gap: ITEM_GAP,
       }}
     >
@@ -64,7 +74,6 @@ function IconsView({ links, ds, gridColWidth }: { links: Link[]; ds: DisplaySett
           target="_blank"
           rel="noopener noreferrer"
           className="group flex flex-col items-center gap-1.5 p-2 rounded-lg transition-all duration-150 hover:bg-white/5"
-          style={{ width: gridColWidth }}
           title={link.title}
         >
           {ds.showFavicon && (
@@ -149,11 +158,16 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   );
 }
 
-function CardsView({ links, ds, gridColWidth }: { links: Link[]; ds: DisplaySettings; gridColWidth: number }) {
+function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const { ref, width } = useContentWidth();
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const itemWidth = gridColWidth * 2;
-  const cols = width > 0 ? Math.max(1, Math.floor(width / (itemWidth + ITEM_GAP))) : 1;
+  const baseItemW = cardFavSize + 8 + 60 + CARD_FAV_SIZES[ds.faviconSize ?? "sm"] * 2;
+
+  const cols = width > 0 ? Math.max(1, Math.floor((width + ITEM_GAP) / (baseItemW + ITEM_GAP))) : 1;
+  const leftover = width - (cols * baseItemW + (cols - 1) * ITEM_GAP);
+  const stretchPerItem = cols > 1 ? leftover / cols : 0;
+  const maxStretch = baseItemW * (MAX_STRETCH_RATIO - 1);
+  const finalW = cols === 1 ? Math.min(width, baseItemW + Math.min(leftover, maxStretch)) : Math.round(baseItemW + Math.min(stretchPerItem, maxStretch));
 
   return (
     <div
@@ -161,7 +175,7 @@ function CardsView({ links, ds, gridColWidth }: { links: Link[]; ds: DisplaySett
       className="p-3 content-start"
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${cols}, ${itemWidth}px)`,
+        gridTemplateColumns: `repeat(${cols}, ${finalW}px)`,
         gap: ITEM_GAP,
       }}
     >
@@ -172,7 +186,6 @@ function CardsView({ links, ds, gridColWidth }: { links: Link[]; ds: DisplaySett
           target="_blank"
           rel="noopener noreferrer"
           className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
-          style={{ width: itemWidth }}
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
@@ -217,11 +230,9 @@ type CollectionData = {
 
 export function CollectionCard({
   collection,
-  gridColWidth,
   onEdit,
 }: {
   collection: CollectionData;
-  gridColWidth: number;
   onEdit: (id: string) => void;
 }) {
   const [links, setLinks] = useState<Link[]>([]);
@@ -250,7 +261,7 @@ export function CollectionCard({
           className="p-1 rounded-md text-white/35 hover:text-white/70 hover:bg-white/5 transition-colors shrink-0"
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l-.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l-.15.08a2 2 0 0 0 2.73-.73l-.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l-.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l-.22.38a2 2 0 0 0 2.73.73l-.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l-.15.08a2 2 0 0 0 2.73-.73l-.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
@@ -264,9 +275,9 @@ export function CollectionCard({
         ) : ds.viewMode === "list" ? (
           <ListView links={links} ds={ds} />
         ) : ds.viewMode === "cards" ? (
-          <CardsView links={links} ds={ds} gridColWidth={gridColWidth} />
+          <CardsView links={links} ds={ds} />
         ) : (
-          <IconsView links={links} ds={ds} gridColWidth={gridColWidth} />
+          <IconsView links={links} ds={ds} />
         )}
       </div>
     </div>
