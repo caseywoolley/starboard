@@ -7,10 +7,10 @@ import type { DisplaySettings } from "@/types";
 import type { Link } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
-const ICONS_ITEM_PAD = 16;
+const ICONS_ITEM_PAD = 8;
 const CARDS_ITEM_PAD = 24;
 const ITEM_GAP = 8;
-const MAX_STRETCH_RATIO = 1.6;
+const MAX_STRETCH_RATIO = 1.25;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
