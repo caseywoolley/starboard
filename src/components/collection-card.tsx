@@ -55,8 +55,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const { ref, width } = useInnerWidth();
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
   const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
-  const baseItemW = sizePx + 16;
-  const { cols, finalW } = calcEvenColumns(width, baseItemW, ITEM_GAP);
+  const { cols, finalW } = calcEvenColumns(width, sizePx, ITEM_GAP);
 
   return (
     <div
@@ -74,7 +73,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="group flex flex-col items-center gap-1.5 rounded-lg transition-all duration-150 hover:bg-white/5"
+          className="group flex flex-col items-center gap-1.5 rounded-lg transition-all duration-150 hover:bg-white/5 px-1 py-1"
           title={link.title}
         >
           {ds.showFavicon && (
@@ -159,7 +158,7 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const { ref, width } = useInnerWidth();
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const baseItemW = cardFavSize + 84;
+  const baseItemW = cardFavSize + 40;
   const { cols, finalW } = calcEvenColumns(width, baseItemW, ITEM_GAP);
 
   return (
