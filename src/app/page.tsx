@@ -34,14 +34,9 @@ type Settings = {
 const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
 
 const GRID_MARGIN = 16;
-const ITEM_W = 56;
-const ITEM_GAP = 8;
-const COL_UNIT = ITEM_W + ITEM_GAP;
-const COLS: Record<string, number> = { lg: 24, md: 16, sm: 12, xs: 8, xxs: 4 };
-const BREAKPOINTS: Record<string, number> = { lg: 1440, md: 960, sm: 640, xs: 480, xxs: 0 };
+const COL_UNIT = 56;
+const REFERENCE_COLS = 24;
 const ROW_HEIGHT = 80;
-const DEFAULT_CARD_W = 3;
-const DEFAULT_CARD_H = 3;
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -125,10 +120,6 @@ export default function Home() {
   const [hasSearched, setHasSearched] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const gridCols = gridWidth > 0
-    ? Math.max(COLS.xxs, Math.floor((gridWidth - GRID_MARGIN) / (COL_UNIT + GRID_MARGIN)))
-    : COLS.lg;
 
   useEffect(() => {
     Promise.all([
@@ -271,26 +262,41 @@ export default function Home() {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
+  const gridCols = gridWidth > 0
+    ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / (COL_UNIT + GRID_MARGIN)))
+    : REFERENCE_COLS;
+  const gridColWidth = gridWidth > 0
+    ? (gridWidth - GRID_MARGIN * (gridCols + 1)) / gridCols
+    : COL_UNIT;
+
+  const OLD_BASE_COLS = 6;
   const collectionLayouts: LayoutItem[] = collections.map((col, i) => {
+    const ds = typeof col.displaySettings === "string"
+      ? JSON.parse(col.displaySettings as unknown as string)
+      : col.displaySettings;
+    const minW = ds.viewMode === "cards" ? 2 : 1;
+
     if (col.layoutPosition) {
-      const scale = gridCols / COLS.lg;
+      const isOldFormat = col.layoutPosition.w <= OLD_BASE_COLS && col.layoutPosition.x < OLD_BASE_COLS;
+      const baseCols = isOldFormat ? OLD_BASE_COLS : REFERENCE_COLS;
+      const scale = gridCols / baseCols;
       return {
         i: col.id,
         x: Math.round(col.layoutPosition.x * scale),
         y: col.layoutPosition.y,
-        w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
+        w: Math.max(minW, Math.round(col.layoutPosition.w * scale)),
         h: col.layoutPosition.h,
-        minW: 1,
+        minW,
         minH: 2,
       };
     }
     return {
       i: col.id,
-      x: (i * DEFAULT_CARD_W) % gridCols,
-      y: Math.floor((i * DEFAULT_CARD_W) / gridCols) * DEFAULT_CARD_H,
-      w: Math.min(DEFAULT_CARD_W, gridCols),
-      h: DEFAULT_CARD_H,
-      minW: 1,
+      x: (i * minW * 2) % gridCols,
+      y: Math.floor((i * minW * 2) / gridCols) * 2,
+      w: Math.min(minW * 2, gridCols),
+      h: 3,
+      minW,
       minH: 2,
     };
   });
@@ -299,7 +305,7 @@ export default function Home() {
     (layout: Layout) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
-        const toRef = (v: number) => Math.round(v * COLS.lg / gridCols);
+        const toRef = (v: number) => Math.round(v * REFERENCE_COLS / gridCols);
         const updates = layout
           .map((l) => ({
             id: l.i,
@@ -760,7 +766,7 @@ export default function Home() {
                 gridConfig={{
                   cols: gridCols,
                   rowHeight: ROW_HEIGHT,
-                  margin: [GRID_MARGIN, GRID_MARGIN],
+                  margin: [16, 16],
                   containerPadding: [0, 0],
                 }}
                 dragConfig={{ handle: ".collection-drag-handle" }}
@@ -781,6 +787,7 @@ export default function Home() {
                             ? JSON.parse(col.displaySettings as unknown as string)
                             : col.displaySettings,
                       }}
+                      gridColWidth={gridColWidth}
                       onEdit={(id) => {
                         setEditingId(id);
                         setEditLoading(true);
