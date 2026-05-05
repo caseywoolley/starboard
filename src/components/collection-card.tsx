@@ -25,14 +25,14 @@ function getDomain(url: string): string {
 function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
   const labelWidth = sizePx <= 32 ? 60 : sizePx <= 48 ? 80 : 100;
-  const minItemWidth = sizePx + 32;
+  const itemWidth = sizePx + 24;
 
   return (
     <div
       className="p-3 content-start"
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(auto-fill, minmax(${minItemWidth}px, 1fr))`,
+        gridTemplateColumns: `repeat(auto-fill, ${itemWidth}px)`,
         gap: 8,
       }}
     >
@@ -129,14 +129,14 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
 
 function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const minItemWidth = cardFavSize + 48;
+  const itemWidth = cardFavSize + 48;
 
   return (
     <div
       className="p-3 content-start"
       style={{
         display: "grid",
-        gridTemplateColumns: `repeat(auto-fill, minmax(${minItemWidth}px, 1fr))`,
+        gridTemplateColumns: `repeat(auto-fill, ${itemWidth}px)`,
         gap: 8,
       }}
     >

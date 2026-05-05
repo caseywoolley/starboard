@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Responsive,
+  ReactGridLayout,
   useContainerWidth,
   type Layout,
   type LayoutItem,
@@ -33,9 +33,15 @@ type Settings = {
 
 const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
 
-const COLS: Record<string, number> = { lg: 6, md: 4, sm: 3, xs: 2, xxs: 1 };
-const BREAKPOINTS: Record<string, number> = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 };
+const GRID_MARGIN = 16;
+const ITEM_W = 56;
+const ITEM_GAP = 8;
+const COL_UNIT = ITEM_W + ITEM_GAP;
+const COLS: Record<string, number> = { lg: 24, md: 16, sm: 12, xs: 8, xxs: 4 };
+const BREAKPOINTS: Record<string, number> = { lg: 1440, md: 960, sm: 640, xs: 480, xxs: 0 };
 const ROW_HEIGHT = 80;
+const DEFAULT_CARD_W = 3;
+const DEFAULT_CARD_H = 3;
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -108,7 +114,6 @@ export default function Home() {
 
   const [searchMode, setSearchMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [gridKey, setGridKey] = useState(0);
   const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
   const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
   const [searchResults, setSearchResults] = useState<Link[]>([]);
@@ -121,25 +126,9 @@ export default function Home() {
   const [editLoading, setEditLoading] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  function getCurrentBreakpoint(w: number): string {
-    if (w >= BREAKPOINTS.lg) return "lg";
-    if (w >= BREAKPOINTS.md) return "md";
-    if (w >= BREAKPOINTS.sm) return "sm";
-    if (w >= BREAKPOINTS.xs) return "xs";
-    return "xxs";
-  }
-
-  const currentBp = getCurrentBreakpoint(gridWidth);
-  const prevBpRef = useRef<string | null>(null);
-  if (prevBpRef.current) {
-    const bpOrder = ["xxs", "xs", "sm", "md", "lg"];
-    const prevIdx = bpOrder.indexOf(prevBpRef.current);
-    const curIdx = bpOrder.indexOf(currentBp);
-    if (curIdx > prevIdx) {
-      setGridKey((k) => k + 1);
-    }
-  }
-  prevBpRef.current = currentBp;
+  const gridCols = gridWidth > 0
+    ? Math.max(COLS.xxs, Math.floor((gridWidth - GRID_MARGIN) / (COL_UNIT + GRID_MARGIN)))
+    : COLS.lg;
 
   useEffect(() => {
     Promise.all([
@@ -255,7 +244,6 @@ export default function Home() {
     setShowSave(false);
     setHasSearched(false);
     setEditLoading(false);
-    setGridKey((k) => k + 1);
     if (window.location.search.includes("edit=")) {
       window.history.replaceState({}, "", "/");
     }
@@ -283,50 +271,39 @@ export default function Home() {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  function layoutForBp(bpCols: number) {
-    return collections.map((col, i) => {
-      if (col.layoutPosition) {
-        const scale = bpCols / 6;
-        return {
-          i: col.id,
-          x: Math.round(col.layoutPosition.x * scale),
-          y: col.layoutPosition.y,
-          w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
-          h: col.layoutPosition.h,
-          minW: 1,
-          minH: 2,
-        };
-      }
+  const collectionLayouts: LayoutItem[] = collections.map((col, i) => {
+    if (col.layoutPosition) {
+      const scale = gridCols / COLS.lg;
       return {
         i: col.id,
-        x: (i * 2) % bpCols,
-        y: Math.floor((i * 2) / bpCols) * 2,
-        w: Math.min(2, bpCols),
-        h: 3,
+        x: Math.round(col.layoutPosition.x * scale),
+        y: col.layoutPosition.y,
+        w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
+        h: col.layoutPosition.h,
         minW: 1,
         minH: 2,
       };
-    });
-  }
+    }
+    return {
+      i: col.id,
+      x: (i * DEFAULT_CARD_W) % gridCols,
+      y: Math.floor((i * DEFAULT_CARD_W) / gridCols) * DEFAULT_CARD_H,
+      w: Math.min(DEFAULT_CARD_W, gridCols),
+      h: DEFAULT_CARD_H,
+      minW: 1,
+      minH: 2,
+    };
+  });
 
-  const allLayouts: Record<string, LayoutItem[]> = {
-    lg: layoutForBp(COLS.lg),
-    md: layoutForBp(COLS.md),
-    sm: layoutForBp(COLS.sm),
-    xs: layoutForBp(COLS.xs),
-    xxs: layoutForBp(COLS.xxs),
-  };
-
-  const collectionLayouts: LayoutItem[] = allLayouts.lg;
-
-  const persistLayouts = useCallback(
+  const saveLayout = useCallback(
     (layout: Layout) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
+        const toRef = (v: number) => Math.round(v * COLS.lg / gridCols);
         const updates = layout
           .map((l) => ({
             id: l.i,
-            layoutPosition: { x: l.x, y: l.y, w: l.w, h: l.h },
+            layoutPosition: { x: toRef(l.x), y: l.y, w: Math.max(1, toRef(l.w)), h: l.h },
           }));
 
         if (updates.length > 0) {
@@ -776,19 +753,21 @@ export default function Home() {
                 </p>
               </div>
             ) : (
-              <Responsive
-                key={gridKey}
+              <ReactGridLayout
+                key={gridCols}
                 className="collection-grid"
                 width={gridWidth || 1200}
-                layouts={allLayouts}
-                breakpoints={BREAKPOINTS}
-                cols={COLS}
-                rowHeight={ROW_HEIGHT}
-                margin={[16, 16] as const}
-                containerPadding={[0, 0] as const}
-                onLayoutChange={(layout) => persistLayouts(layout)}
+                gridConfig={{
+                  cols: gridCols,
+                  rowHeight: ROW_HEIGHT,
+                  margin: [GRID_MARGIN, GRID_MARGIN],
+                  containerPadding: [0, 0],
+                }}
                 dragConfig={{ handle: ".collection-drag-handle" }}
                 resizeConfig={{ handles: ["se"] }}
+                layout={collectionLayouts}
+                onDragStop={(layout) => saveLayout(layout)}
+                onResizeStop={(layout) => saveLayout(layout)}
                 positionStrategy={absoluteStrategy}
               >
                 {collections.map((col) => (
@@ -821,7 +800,7 @@ export default function Home() {
                     />
                   </div>
                 ))}
-              </Responsive>
+              </ReactGridLayout>
             )}
           </main>
         )}
