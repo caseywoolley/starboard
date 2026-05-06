@@ -193,6 +193,7 @@ export function CollectionCard({
   }, [collection.id]);
 
   const ds = collection.displaySettings;
+  const isIconOnly = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
 
   return (
     <div className="glass bg-white/8 backdrop-blur-md rounded-2xl overflow-hidden flex flex-col h-full">
@@ -221,12 +222,10 @@ export function CollectionCard({
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px] text-white/50">No matching links</span>
           </div>
-        ) : ds.viewMode === "list" ? (
-          <ListView links={links} ds={ds} />
-        ) : ds.viewMode === "cards" ? (
-          <CardsView links={links} ds={ds} />
-        ) : (
+        ) : isIconOnly ? (
           <IconsView links={links} ds={ds} />
+        ) : (
+          <CardsView links={links} ds={ds} />
         )}
       </div>
     </div>

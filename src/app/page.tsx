@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   ReactGridLayout,
   useContainerWidth,
@@ -124,6 +124,8 @@ export default function Home() {
   const gridCols = gridWidth > 0
     ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / COL_UNIT))
     : REFERENCE_COLS;
+  const gridColsRef = useRef(gridCols);
+  gridColsRef.current = gridCols;
 
   useEffect(() => {
     Promise.all([
@@ -266,7 +268,7 @@ export default function Home() {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  const collectionLayouts: LayoutItem[] = collections.map((col, i) => {
+  const collectionLayouts: LayoutItem[] = useMemo(() => collections.map((col, i) => {
     if (col.layoutPosition) {
       const scale = gridCols / REFERENCE_COLS;
       return {
@@ -288,19 +290,25 @@ export default function Home() {
       minW: 1,
       minH: 2,
     };
-  });
+  }), [collections, gridCols]);
 
   const saveLayout = useCallback(
     (layout: Layout) => {
+      const scale = gridColsRef.current / REFERENCE_COLS;
+      const updates = layout.map((l) => ({
+        id: l.i,
+        layoutPosition: { x: Math.round(l.x / scale), y: l.y, w: Math.max(1, Math.round(l.w / scale)), h: l.h },
+      }));
+
+      setCollections((prev) =>
+        prev.map((col) => {
+          const updated = updates.find((u) => u.id === col.id);
+          return updated ? { ...col, layoutPosition: updated.layoutPosition } : col;
+        })
+      );
+
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
-        const toRef = (v: number) => Math.round(v * REFERENCE_COLS / gridCols);
-        const updates = layout
-          .map((l) => ({
-            id: l.i,
-            layoutPosition: { x: toRef(l.x), y: l.y, w: Math.max(1, toRef(l.w)), h: l.h },
-          }));
-
         if (updates.length > 0) {
           fetch("/api/collections/layout", {
             method: "PATCH",
@@ -308,14 +316,7 @@ export default function Home() {
             body: JSON.stringify({ layouts: updates }),
           });
         }
-
-        setCollections((prev) =>
-          prev.map((col) => {
-            const updated = updates.find((u) => u.id === col.id);
-            return updated ? { ...col, layoutPosition: updated.layoutPosition } : col;
-          })
-        );
-      }, 500);
+      }, 300);
     },
     []
   );
@@ -748,22 +749,22 @@ export default function Home() {
                 </p>
               </div>
             ) : (
-              <ReactGridLayout
-                className="collection-grid"
-                width={gridWidth || 1200}
-                gridConfig={{
-                  cols: gridCols,
-                  rowHeight: ROW_HEIGHT,
-                  margin: [GRID_MARGIN, GRID_MARGIN],
-                  containerPadding: [0, 0],
-                }}
-                dragConfig={{ handle: ".collection-drag-handle" }}
-                resizeConfig={{ handles: ["se"] }}
-                layout={collectionLayouts}
-                onDragStop={(layout) => saveLayout(layout)}
-                onResizeStop={(layout) => saveLayout(layout)}
-                positionStrategy={absoluteStrategy}
-              >
+                <ReactGridLayout
+                  className="collection-grid"
+                  width={gridWidth || 1200}
+                  gridConfig={{
+                    cols: gridCols,
+                    rowHeight: ROW_HEIGHT,
+                    margin: [GRID_MARGIN, GRID_MARGIN],
+                    containerPadding: [0, 0],
+                  }}
+                  dragConfig={{ handle: ".collection-drag-handle" }}
+                  resizeConfig={{ handles: ["se"] }}
+                  layout={collectionLayouts}
+                  onDragStop={(layout) => saveLayout(layout)}
+                  onResizeStop={(layout) => saveLayout(layout)}
+                  positionStrategy={absoluteStrategy}
+                >
                 {collections.map((col) => (
                   <div key={col.id} className="collection-grid-item">
                     <CollectionCard
