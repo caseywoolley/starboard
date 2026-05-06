@@ -13,7 +13,6 @@ import {
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
-import { BackgroundPicker } from "@/components/background-picker";
 import type { DisplaySettings, FilterRules, LayoutPosition, Link, LinkSource } from "@/types";
 
 import "react-grid-layout/css/styles.css";
@@ -104,10 +103,10 @@ export default function Home() {
   const [collections, setCollections] = useState<SmartCollection[]>([]);
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [loading, setLoading] = useState(true);
-  const [showBgPicker, setShowBgPicker] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [pendingGlass, setPendingGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number }>({ theme: "glass-dark", opacity: 75, blur: 20 });
-  const [originalGlass, setOriginalGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number } | null>(null);
+  const [pendingBg, setPendingBg] = useState<{ backgroundImage: string | null; backgroundOverlayOpacity: number }>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
+  const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
   const gridWidthRef = useRef(width);
@@ -150,6 +149,7 @@ export default function Home() {
         glassBlur: settingsData.glassBlur ?? 20,
       });
       setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20 });
+      setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
       setLoading(false);
     });
   }, []);
@@ -336,7 +336,7 @@ export default function Home() {
 
   const bgReady = !loading;
   const bgImage = bgReady ? (settings.backgroundImage || DEFAULT_BG) : null;
-  const overlayOpacity = (settings.backgroundOverlayOpacity ?? 40) / 100;
+  const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
   const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
   const glassBlur = pendingGlass.blur ?? 20;
   const isGlassLight = pendingGlass.theme === "glass-light";
@@ -412,7 +412,12 @@ export default function Home() {
 
           {/* Right: settings button */}
           <button
-            onClick={() => setShowSettings(!showSettings)}
+            onClick={() => {
+              if (!showSettings) {
+                setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
+              }
+              setShowSettings(!showSettings);
+            }}
             className="glass-button bg-[#0b0e14]/70 backdrop-blur-xl rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
             title="Settings"
           >
@@ -846,8 +851,8 @@ export default function Home() {
       {/* Settings panel */}
       <SettingsPanel
         open={showSettings}
-        onClose={() => {
-          if (pendingGlass !== originalGlass) {
+        onClose={(save) => {
+          if (save) {
             fetch("/api/settings", {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
@@ -855,6 +860,8 @@ export default function Home() {
                 theme: pendingGlass.theme,
                 glassOpacity: pendingGlass.opacity,
                 glassBlur: pendingGlass.blur,
+                backgroundImage: pendingBg.backgroundImage,
+                backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
               }),
             });
             setSettings((prev) => ({
@@ -862,31 +869,20 @@ export default function Home() {
               theme: pendingGlass.theme,
               glassOpacity: pendingGlass.opacity,
               glassBlur: pendingGlass.blur,
+              backgroundImage: pendingBg.backgroundImage,
+              backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
             }));
           }
           setShowSettings(false);
-          setOriginalGlass(null);
+          setOriginalSettings(null);
         }}
-        onOpen={() => setOriginalGlass({ theme: pendingGlass.theme, opacity: pendingGlass.opacity, blur: pendingGlass.blur })}
+        onOpen={() => setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } })}
         glass={pendingGlass}
         onChangeGlass={(partial) => setPendingGlass((p) => ({ ...p, ...partial }))}
-        original={originalGlass}
-        settings={settings}
-        onChangeSettings={(s) => setSettings((prev) => ({ ...prev, ...s }))}
+        original={originalSettings}
+        bg={pendingBg}
+        onChangeBg={(partial) => setPendingBg((p) => ({ ...p, ...partial }))}
       />
-
-      {/* Background picker modal */}
-      {showBgPicker && (
-        <BackgroundPicker
-          currentImage={settings.backgroundImage}
-          currentOpacity={settings.backgroundOverlayOpacity}
-          onSave={(image, opacity) => {
-            setSettings({ backgroundImage: image, backgroundOverlayOpacity: opacity });
-            setShowBgPicker(false);
-          }}
-          onClose={() => setShowBgPicker(false)}
-        />
-      )}
     </div>
   );
 }

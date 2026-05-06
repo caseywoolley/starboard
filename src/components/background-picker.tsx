@@ -21,155 +21,146 @@ const PRESETS = [
 export function BackgroundPicker({
   currentImage,
   currentOpacity,
-  onSave,
+  onChange,
+  onCancel,
   onClose,
 }: {
   currentImage: string | null;
   currentOpacity: number;
-  onSave: (image: string | null, opacity: number) => void;
+  onChange: (image: string | null, opacity: number) => void;
+  onCancel: () => void;
   onClose: () => void;
 }) {
   const [url, setUrl] = useState(currentImage ?? "");
   const [opacity, setOpacity] = useState(currentOpacity);
-  const [saving, setSaving] = useState(false);
+  const hasChanges = url !== (currentImage ?? "") || opacity !== currentOpacity;
 
-  async function handleSave() {
-    setSaving(true);
-    await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        backgroundImage: url || null,
-        backgroundOverlayOpacity: opacity,
-      }),
-    });
-    onSave(url || null, opacity);
+  function handleSelect(newUrl: string) {
+    setUrl(newUrl);
+    onChange(newUrl, opacity);
+  }
+
+  function handleOpacityChange(val: number) {
+    setOpacity(val);
+    onChange(url || null, val);
+  }
+
+  function handleUrlChange(val: string) {
+    setUrl(val);
+    onChange(val || null, opacity);
+  }
+
+  function handleCancel() {
+    setUrl(currentImage ?? "");
+    setOpacity(currentOpacity);
+    onChange(currentImage ?? null, currentOpacity);
+    onCancel();
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
+    <div className="space-y-4">
+      {/* URL input */}
+      <div>
+        <input
+          type="text"
+          value={url}
+          onChange={(e) => handleUrlChange(e.target.value)}
+          placeholder="Paste image URL..."
+          className="w-full rounded-lg px-3 py-2 text-[12px] bg-white/5 border border-white/10 text-white/90 placeholder:text-white/30 outline-none focus:border-white/20 transition-colors"
+        />
+      </div>
 
-      {/* Modal */}
-      <div
-        className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl p-6 animate-scale-in"
-        style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}
-      >
-        {/* Header */}
+      {/* Opacity slider */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] text-white/40">Darkness</span>
+          <span className="text-[11px] text-white/40">{opacity}%</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={80}
+          value={opacity}
+          onChange={(e) => handleOpacityChange(Number(e.target.value))}
+          className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+          style={{
+            background: `linear-gradient(to right, #3b82f6 ${(opacity / 80) * 100}%, rgba(255,255,255,0.1) ${(opacity / 80) * 100}%)`,
+          }}
+        />
+      </div>
+
+      {/* Presets */}
+      <div className="grid grid-cols-4 gap-2">
+        {PRESETS.map((preset) => (
+          <button
+            key={preset.label}
+            onClick={() => handleSelect(preset.url)}
+            className="relative rounded-xl overflow-hidden group transition-all"
+            style={{
+              height: 70,
+              border: url === preset.url ? "2px solid var(--sb-accent)" : "2px solid transparent",
+            }}
+          >
+            <div
+              className="absolute inset-0 bg-cover bg-center group-hover:scale-110 transition-transform duration-300"
+              style={{ backgroundImage: `url(${preset.url.replace("w=1920", "w=400")})` }}
+            />
+            <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 transition-colors" />
+            <span className="absolute bottom-1.5 left-2 text-[10px] text-white/80 font-medium">
+              {preset.label}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {/* Cancel */}
+      {hasChanges && (
+        <button
+          onClick={handleCancel}
+          className="w-full py-2 rounded-lg text-[11px] font-medium transition-colors"
+          style={{
+            background: "rgba(255,255,255,0.06)",
+            color: "var(--sb-text-secondary)",
+            border: "1px solid rgba(255,255,255,0.08)",
+          }}
+        >
+          Cancel Background Changes
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function BackgroundPickerModal({
+  currentImage,
+  currentOpacity,
+  onChange,
+  onCancel,
+  onClose,
+}: {
+  currentImage: string | null;
+  currentOpacity: number;
+  onChange: (image: string | null, opacity: number) => void;
+  onCancel: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-md rounded-2xl p-6 animate-scale-in" style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}>
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-[16px] font-semibold text-white/90">Background</h2>
-          <button
-            onClick={onClose}
-            className="text-white/40 hover:text-white/70 transition-colors p-1"
-          >
+          <button onClick={onClose} className="text-white/40 hover:text-white/70 transition-colors p-1">
             <XIcon className="w-5 h-5" />
           </button>
         </div>
-
-        {/* URL input */}
-        <div className="mb-5">
-          <label className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">
-            Image URL
-          </label>
-          <input
-            type="text"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="Paste any image URL..."
-            className="glass-input w-full rounded-lg px-4 py-2.5 text-[13px]"
-          />
-        </div>
-
-        {/* Preview */}
-        {url && (
-          <div className="mb-5 rounded-xl overflow-hidden relative" style={{ height: 160 }}>
-            <div
-              className="absolute inset-0 bg-cover bg-center"
-              style={{ backgroundImage: `url(${url})` }}
-            />
-            <div
-              className="absolute inset-0"
-              style={{ background: `rgba(0, 0, 0, ${opacity / 100})` }}
-            />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="text-[13px] text-white/70 font-medium">Preview</span>
-            </div>
-          </div>
-        )}
-
-        {/* Opacity slider */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-2">
-            <label className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">
-              Overlay Darkness
-            </label>
-            <span className="text-[12px] text-white/40">{opacity}%</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={80}
-            value={opacity}
-            onChange={(e) => setOpacity(Number(e.target.value))}
-            className="w-full accent-blue-500"
-          />
-        </div>
-
-        {/* Presets */}
-        <div className="mb-6">
-          <label className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-3">
-            Presets
-          </label>
-          <div className="grid grid-cols-4 gap-2">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                onClick={() => setUrl(preset.url)}
-                className="relative rounded-xl overflow-hidden group transition-all"
-                style={{
-                  height: 80,
-                  outline: url === preset.url ? "2px solid var(--sb-accent)" : "2px solid transparent",
-                  outlineOffset: 1,
-                }}
-              >
-                <div
-                  className="absolute inset-0 bg-cover bg-center group-hover:scale-110 transition-transform duration-300"
-                  style={{ backgroundImage: `url(${preset.url.replace("w=1920", "w=400")})` }}
-                />
-                <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 transition-colors" />
-                <span className="absolute bottom-1.5 left-2 text-[10px] text-white/80 font-medium">
-                  {preset.label}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="flex items-center justify-end gap-3">
-          <button
-            onClick={onClose}
-            className="px-4 py-2.5 text-[13px] text-white/50 hover:text-white/80 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
-            style={{
-              background: "var(--sb-accent)",
-              color: "#fff",
-              opacity: saving ? 0.6 : 1,
-            }}
-          >
-            {saving ? "Saving..." : "Apply"}
-          </button>
-        </div>
+        <BackgroundPicker
+          currentImage={currentImage}
+          currentOpacity={currentOpacity}
+          onChange={onChange}
+          onCancel={onCancel}
+          onClose={onClose}
+        />
       </div>
     </div>
   );

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import type { DisplaySettings } from "@/types";
 import { ImageIcon, XIcon, SunIcon, MoonIcon } from "@/components/icons";
 import { BackgroundPicker } from "@/components/background-picker";
 
@@ -11,18 +10,20 @@ type GlassSettings = {
   blur: number;
 };
 
+type BgSettings = {
+  backgroundImage: string | null;
+  backgroundOverlayOpacity: number;
+};
+
 type SettingsPanelProps = {
   open: boolean;
-  onClose: () => void;
-  onOpen: () => void;
+  onClose: (save: boolean) => void;
+  onOpen: (original: { glass: GlassSettings; bg: BgSettings }) => void;
   glass: GlassSettings;
   onChangeGlass: (g: Partial<GlassSettings>) => void;
-  original: GlassSettings | null;
-  settings: {
-    backgroundImage: string | null;
-    backgroundOverlayOpacity: number;
-  };
-  onChangeSettings: (s: Partial<{ backgroundImage: string | null; backgroundOverlayOpacity: number }>) => void;
+  original: { glass: GlassSettings; bg: BgSettings } | null;
+  bg: BgSettings;
+  onChangeBg: (b: Partial<BgSettings>) => void;
 };
 
 export function SettingsPanel({
@@ -32,20 +33,21 @@ export function SettingsPanel({
   glass,
   onChangeGlass,
   original,
-  settings,
-  onChangeSettings,
+  bg,
+  onChangeBg,
 }: SettingsPanelProps) {
   const hasChanges = original
-    ? glass.theme !== original.theme || glass.opacity !== original.opacity || glass.blur !== original.blur
+    ? glass.theme !== original.glass.theme ||
+      glass.opacity !== original.glass.opacity ||
+      glass.blur !== original.glass.blur ||
+      bg.backgroundImage !== original.bg.backgroundImage ||
+      bg.backgroundOverlayOpacity !== original.bg.backgroundOverlayOpacity
     : false;
-
-  function handleOpen() {
-    onOpen();
-  }
 
   function handleReset() {
     if (original) {
-      onChangeGlass({ theme: original.theme, opacity: original.opacity, blur: original.blur });
+      onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur });
+      onChangeBg({ backgroundImage: original.bg.backgroundImage, backgroundOverlayOpacity: original.bg.backgroundOverlayOpacity });
     }
   }
 
@@ -54,7 +56,7 @@ export function SettingsPanel({
       {open && (
         <div
           className="fixed inset-0 z-30"
-          onClick={onClose}
+          onClick={() => onClose(true)}
         />
       )}
       <div
@@ -63,18 +65,13 @@ export function SettingsPanel({
           transform: open ? "translateX(0)" : "translateX(100%)",
           background: "var(--sb-bg-surface)",
           borderLeft: "1px solid var(--sb-border)",
-          boxShadow: "-8px 0 32px rgba(0,0,0,0.3)",
-        }}
-        onTransitionEnd={(e) => {
-          if (e.propertyName === "transform" && glass.theme === "glass-dark") {
-            // nothing
-          }
+          boxShadow: "-8px 0 32px rgba(0,0,0,0.2)",
         }}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <h2 className="text-[14px] font-semibold text-white">Appearance</h2>
           <button
-            onClick={onClose}
+            onClick={() => onClose(true)}
             className="p-1.5 rounded-lg text-white/40 hover:text-white/70 hover:bg-white/5 transition-colors"
           >
             <XIcon className="w-4 h-4" />
@@ -86,9 +83,10 @@ export function SettingsPanel({
           <div>
             <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold mb-3">Background</h3>
             <BackgroundPickerInline
-              currentImage={settings.backgroundImage}
-              currentOpacity={settings.backgroundOverlayOpacity}
-              onChange={(image, opacity) => onChangeSettings({ backgroundImage: image, backgroundOverlayOpacity: opacity })}
+              currentImage={bg.backgroundImage}
+              currentOpacity={bg.backgroundOverlayOpacity}
+              onChange={(image, opacity) => onChangeBg({ backgroundImage: image, backgroundOverlayOpacity: opacity })}
+              onOpenPicker={() => {}}
             />
           </div>
 
@@ -161,21 +159,19 @@ export function SettingsPanel({
             />
           </div>
 
-          {/* Reset */}
+          {/* Cancel changes */}
           {hasChanges && (
-            <div className="flex gap-2">
-              <button
-                onClick={handleReset}
-                className="flex-1 py-2.5 rounded-xl text-[12px] font-medium transition-colors"
-                style={{
-                  background: "rgba(255,255,255,0.06)",
-                  color: "var(--sb-text-secondary)",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                }}
-              >
-                Reset Changes
-              </button>
-            </div>
+            <button
+              onClick={handleReset}
+              className="w-full py-2.5 rounded-xl text-[12px] font-medium transition-colors"
+              style={{
+                background: "rgba(255,255,255,0.06)",
+                color: "var(--sb-text-secondary)",
+                border: "1px solid rgba(255,255,255,0.08)",
+              }}
+            >
+              Cancel All Changes
+            </button>
           )}
         </div>
       </div>
@@ -187,17 +183,23 @@ function BackgroundPickerInline({
   currentImage,
   currentOpacity,
   onChange,
+  onOpenPicker,
 }: {
   currentImage: string | null;
   currentOpacity: number;
   onChange: (image: string | null, opacity: number) => void;
+  onOpenPicker: () => void;
 }) {
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
+  const originalRef = useState({ image: currentImage, opacity: currentOpacity });
 
   return (
     <>
       <button
-        onClick={() => setLocalPickerOpen(true)}
+        onClick={() => {
+          originalRef[1]({ image: currentImage, opacity: currentOpacity });
+          setLocalPickerOpen(true);
+        }}
         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/8 transition-colors"
       >
         <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-white/10">
@@ -218,8 +220,9 @@ function BackgroundPickerInline({
         <BackgroundPicker
           currentImage={currentImage}
           currentOpacity={currentOpacity}
-          onSave={(image, opacity) => {
-            onChange(image, opacity);
+          onChange={(image, opacity) => onChange(image, opacity)}
+          onCancel={() => {
+            onChange(originalRef[0].image, originalRef[0].opacity);
             setLocalPickerOpen(false);
           }}
           onClose={() => setLocalPickerOpen(false)}
