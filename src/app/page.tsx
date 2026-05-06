@@ -347,13 +347,29 @@ export default function Home() {
   const glassBorder = isGlassLight
     ? `rgba(0, 0, 0, ${Math.min(0.15, glassOpacity * 0.15)})`
     : `rgba(255, 255, 255, ${Math.min(0.12, glassOpacity * 0.16)})`;
+  const glassInset = isGlassLight
+    ? `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.5})`
+    : `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.06})`;
   const glassText = isGlassLight ? "#1a1a2e" : "#e2e8f0";
   const glassTextSecondary = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.6)";
   const glassTextMuted = isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.4)";
   const glassContentBg = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.04})` : `rgba(255,255,255,${glassOpacity * 0.04})`;
   const glassShadowStyle = isGlassLight
-    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.3}), inset 0 1px 0 rgba(255, 255, 255, 0.6)`
-    : `0 4px 16px rgba(0, 0, 0, ${glassShadow}), inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.05})`;
+    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.2}), ${glassInset}`
+    : `0 4px 16px rgba(0, 0, 0, ${glassShadow}), ${glassInset}`;
+  const glassBtnBg = isGlassLight
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.7})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.7})`;
+  const glassBtnText = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)";
+  const glassBtnBorder = isGlassLight
+    ? `rgba(0, 0, 0, ${Math.min(0.1, glassOpacity * 0.12)})`
+    : `rgba(255, 255, 255, ${Math.min(0.1, glassOpacity * 0.14)})`;
+  const cardBg = isGlassLight
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.7})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.7})`;
+  const cardHoverBg = isGlassLight
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.85})`
+    : `rgba(11, 14, 20, ${glassOpacity + 0.05})`;
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
@@ -422,16 +438,18 @@ export default function Home() {
               }
               setShowSettings(!showSettings);
             }}
-            className="glass-button rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+            className="rounded-full w-10 h-10 flex items-center justify-center transition-colors"
             style={{
-              background: isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.1})` : `rgba(255,255,255,${glassOpacity * 0.1})`,
-              color: isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)",
-              borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.12)",
+              background: glassBtnBg,
+              color: glassBtnText,
+              borderColor: glassBtnBorder,
+              borderWidth: "1px",
+              boxShadow: glassShadowStyle,
               backdropFilter: `blur(${glassBlur}px)`,
               WebkitBackdropFilter: `blur(${glassBlur}px)`,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.15)"; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.1})` : `rgba(255,255,255,${glassOpacity * 0.1})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)"; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity})` : `rgba(11,14,20,${glassOpacity})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = glassBtnBg; e.currentTarget.style.color = glassBtnText; }}
             title="Settings"
           >
             <SettingsIcon className="w-4.5 h-4.5" />
@@ -673,14 +691,14 @@ export default function Home() {
                           rel="noopener noreferrer"
                           className="p-4 rounded-xl border transition-all group shrink-0"
                           style={{
-                            background: glassBg,
+                            background: cardBg,
                             borderColor: glassBorder,
                             boxShadow: glassShadowStyle,
                             backdropFilter: `blur(${glassBlur}px)`,
                             WebkitBackdropFilter: `blur(${glassBlur}px)`,
                           }}
-                          onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.95})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
-                          onMouseLeave={(e) => { e.currentTarget.style.background = glassBg; }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}
                         >
                           <div className="flex items-center gap-2 mb-2">
                             {searchDisplay.showFavicon && (
