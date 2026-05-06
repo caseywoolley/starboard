@@ -98,7 +98,7 @@ function defaultLayoutItem(id: string, index: number): LayoutItem {
 
 export default function Home() {
   const [collections, setCollections] = useState<SmartCollection[]>([]);
-  const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 40 });
+  const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [loading, setLoading] = useState(true);
   const [showBgPicker, setShowBgPicker] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,7 +135,7 @@ export default function Home() {
       setCollections(colData.collections ?? []);
       setSettings({
         backgroundImage: settingsData.backgroundImage,
-        backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 40,
+        backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
       });
       setLoading(false);
     });
@@ -344,19 +344,19 @@ export default function Home() {
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
         {/* Header */}
-        <header className="flex items-center gap-4 px-8 py-4 mx-6 mt-4">
+        <header className="flex items-center gap-4 px-8 py-4 mx-6 mt-4" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
           {/* Left: Starboard name */}
           <button
             onClick={() => searchMode ? exitSearch() : window.location.href = "/"}
-            className="text-[22px] font-normal text-white/80 tracking-tight hover:text-white transition-colors cursor-pointer"
-            style={{ fontFamily: "var(--font-display)" }}
+            className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
+            style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
           >
             Starboard
           </button>
 
           {/* Centered search bar */}
           <div className="flex-1 flex justify-center">
-            <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass bg-white/5 backdrop-blur-sm w-full max-w-md">
+              <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass bg-[#0b0e14]/80 backdrop-blur-xl w-full max-w-md">
               <SearchIcon className="w-4 h-4 text-white/50 shrink-0" />
               <input
                 ref={searchInputRef}
@@ -386,7 +386,7 @@ export default function Home() {
           {/* Right: bg button */}
           <button
             onClick={() => setShowBgPicker(true)}
-            className="glass-button bg-white/10 backdrop-blur-sm rounded-full w-10 h-10 flex items-center justify-center text-white/50 hover:text-white/80 transition-colors"
+            className="glass-button bg-[#0b0e14]/70 backdrop-blur-xl rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
             title="Change background"
           >
             <ImageIcon className="w-4.5 h-4.5" />
@@ -397,7 +397,7 @@ export default function Home() {
         {searchMode ? (
           <div className="flex gap-6 px-6 pb-6 flex-1 mt-4">
             {/* Sidebar */}
-            <aside className="glass bg-white/10 backdrop-blur-sm w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
+            <aside className="glass bg-[#0b0e14]/80 backdrop-blur-xl w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
               {/* Back to Dashboard */}
               <button
                 onClick={exitSearch}
@@ -551,8 +551,8 @@ export default function Home() {
             </aside>
 
             {/* Main content */}
-            <div className="flex-1 min-w-0">
-              <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden">
+              <div className="flex-1 min-w-0">
+              <div className="glass bg-[#0b0e14]/80 backdrop-blur-xl rounded-2xl overflow-hidden">
                 {(searchLoading || editLoading) ? (
                   <div className="flex flex-col items-center justify-center py-20">
                     <span className="text-[14px] text-white/30">Loading...</span>
@@ -671,7 +671,7 @@ export default function Home() {
               </div>
               <div className="sticky bottom-0 pt-4 pb-6">
                 {showSave ? (
-                  <div className="glass bg-white/10 backdrop-blur-sm flex items-center gap-3 p-4 rounded-xl">
+                  <div className="glass bg-[#0b0e14]/80 backdrop-blur-xl flex items-center gap-3 p-4 rounded-xl">
                     <input
                       type="text"
                       value={collectionName}
@@ -737,7 +737,7 @@ export default function Home() {
                     setSearchMode(true);
                     setTimeout(() => searchInputRef.current?.focus(), 100);
                   }}
-                  className="glass-button bg-white/10 backdrop-blur-sm rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                  className="glass-button bg-[#0b0e14]/70 backdrop-blur-xl rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
                 >
                   <SearchIcon className="w-8 h-8 text-white/50" />
                 </button>

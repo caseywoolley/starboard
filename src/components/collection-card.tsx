@@ -44,6 +44,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           rel="noopener noreferrer"
           className="flex items-center justify-center transition-all duration-150 hover:scale-110 rounded-lg"
           title={link.title}
+          style={{ textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}
         >
           {ds.showFavicon && (
             <img
@@ -74,6 +75,7 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-white/5 group"
+          style={{ textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}
         >
           {ds.showFavicon && (
             <img
@@ -134,7 +136,7 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/5 border border-white/10 hover:bg-white/8 hover:border-white/14 transition-all group"
+          className="p-3 rounded-lg bg-white/8 border border-white/10 hover:bg-white/12 hover:border-white/14 transition-all group"
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
@@ -147,20 +149,20 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
               />
             )}
             {ds.showTitle && (
-              <span className="text-[12px] font-medium text-white/95 truncate group-hover:text-white transition-colors">
+              <span className="text-[12px] font-medium text-white truncate group-hover:text-white transition-colors" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.4)" }}>
                 {link.title}
               </span>
             )}
           </div>
           {ds.showDescription && link.description && (
-            <p className="text-[11px] text-white/60 line-clamp-2">{link.description}</p>
+            <p className="text-[11px] text-white/75 line-clamp-2">{link.description}</p>
           )}
           <div className="flex items-center gap-2 mt-2">
             {ds.showVisitCount && link.visitCount > 0 && (
-              <span className="text-[10px] text-white/55">{link.visitCount} visits</span>
+              <span className="text-[10px] text-white/65">{link.visitCount} visits</span>
             )}
             {ds.showDates && (
-              <span className="text-[10px] text-white/50">
+              <span className="text-[10px] text-white/60">
                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
               </span>
             )}
@@ -196,10 +198,10 @@ export function CollectionCard({
   const isIconOnly = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
 
   return (
-    <div className="glass bg-white/8 backdrop-blur-md rounded-2xl overflow-hidden flex flex-col h-full">
+    <div className="glass bg-[#0b0e14]/75 backdrop-blur-xl rounded-2xl overflow-hidden flex flex-col h-full">
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/10 cursor-grab active:cursor-grabbing">
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className="text-[13px] font-semibold text-white/95 truncate">
+          <h3 className="text-[13px] font-semibold text-white truncate" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
             {collection.name}
           </h3>
           <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/10 text-white/60 border border-white/10 shrink-0">
@@ -217,7 +219,7 @@ export function CollectionCard({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto bg-black/20">
+      <div className="flex-1 overflow-y-auto bg-white/5">
         {links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px] text-white/50">No matching links</span>
