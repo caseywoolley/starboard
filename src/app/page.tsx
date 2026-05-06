@@ -30,6 +30,9 @@ type SmartCollection = {
 type Settings = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
+  theme?: "glass-dark" | "glass-light";
+  glassOpacity?: number;
+  glassBlur?: number;
 };
 
 const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
@@ -103,7 +106,8 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [showBgPicker, setShowBgPicker] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [cardDisplay, setCardDisplay] = useState<Partial<DisplaySettings>>({ theme: "dark", opacity: 75 });
+  const [pendingGlass, setPendingGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number }>({ theme: "glass-dark", opacity: 75, blur: 20 });
+  const [originalGlass, setOriginalGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
   const gridWidthRef = useRef(width);
@@ -135,11 +139,17 @@ export default function Home() {
       fetch("/api/collections").then((r) => r.json()),
       fetch("/api/settings").then((r) => r.json()),
     ]).then(([colData, settingsData]) => {
+      const themeStr = settingsData.theme ?? "glass-dark";
+      const themeVal = (themeStr === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light";
       setCollections(colData.collections ?? []);
       setSettings({
         backgroundImage: settingsData.backgroundImage,
         backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
+        theme: themeStr,
+        glassOpacity: settingsData.glassOpacity ?? 75,
+        glassBlur: settingsData.glassBlur ?? 20,
       });
+      setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20 });
       setLoading(false);
     });
   }, []);
@@ -327,6 +337,19 @@ export default function Home() {
   const bgReady = !loading;
   const bgImage = bgReady ? (settings.backgroundImage || DEFAULT_BG) : null;
   const overlayOpacity = (settings.backgroundOverlayOpacity ?? 40) / 100;
+  const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
+  const glassBlur = pendingGlass.blur ?? 20;
+  const isGlassLight = pendingGlass.theme === "glass-light";
+  const glassBg = isGlassLight
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.9})`
+    : `rgba(11, 14, 20, ${glassOpacity})`;
+  const glassBorder = isGlassLight
+    ? `rgba(0, 0, 0, ${Math.min(0.15, glassOpacity * 0.15)})`
+    : `rgba(255, 255, 255, ${Math.min(0.12, glassOpacity * 0.16)})`;
+  const glassText = isGlassLight ? "#1a1a2e" : "#e2e8f0";
+  const glassTextSecondary = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.6)";
+  const glassTextMuted = isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.4)";
+  const glassContentBg = isGlassLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.03)";
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
@@ -359,7 +382,7 @@ export default function Home() {
 
           {/* Centered search bar */}
           <div className="flex-1 flex justify-center">
-              <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass bg-[#0b0e14]/80 backdrop-blur-xl w-full max-w-md">
+              <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass w-full max-w-md" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}>
               <SearchIcon className="w-4 h-4 text-white/50 shrink-0" />
               <input
                 ref={searchInputRef}
@@ -373,7 +396,8 @@ export default function Home() {
                   if (!searchMode) setSearchMode(true);
                 }}
                 placeholder="Search links..."
-                className="flex-1 bg-transparent text-[13px] outline-none text-white/90 placeholder:text-white/40"
+                className="flex-1 bg-transparent text-[13px] outline-none placeholder:text-white/40"
+                style={{ color: glassText }}
               />
               {searchMode && searchFilters.textQuery && (
                 <button
@@ -400,7 +424,10 @@ export default function Home() {
         {searchMode ? (
           <div className="flex gap-6 px-6 pb-6 flex-1 mt-4">
             {/* Sidebar */}
-            <aside className="glass bg-[#0b0e14]/80 backdrop-blur-xl w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
+            <aside
+              className="glass w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6"
+              style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}
+            >
               {/* Back to Dashboard */}
               <button
                 onClick={exitSearch}
@@ -555,16 +582,16 @@ export default function Home() {
 
             {/* Main content */}
               <div className="flex-1 min-w-0">
-              <div className="glass bg-[#0b0e14]/80 backdrop-blur-xl rounded-2xl overflow-hidden">
+              <div className="glass rounded-2xl overflow-hidden" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}>
                 {(searchLoading || editLoading) ? (
                   <div className="flex flex-col items-center justify-center py-20">
                     <span className="text-[14px] text-white/30">Loading...</span>
                   </div>
                 ) : hasSearched && searchResults.length > 0 ? (
                   searchDisplay.viewMode === "list" ? (
-                    <div className="divide-y divide-white/10">
+                    <div className="divide-y" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
                       {searchResults.map((link) => (
-                        <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/5 transition-colors group">
+                        <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 transition-colors group" onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)"; }} onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
                           {searchDisplay.showFavicon && (
                             <img
                               src={getFaviconUrl(link.url, LIST_FAV_SIZES[searchDisplay.faviconSize ?? "sm"])}
@@ -576,30 +603,30 @@ export default function Home() {
                           )}
                           <div className="flex-1 min-w-0">
                             {searchDisplay.showTitle && (
-                              <span className="text-[13px] text-white/95 font-medium truncate block">
+                              <span className="text-[13px] font-medium truncate block" style={{ color: glassText }}>
                                 {link.title}
                               </span>
                             )}
                             {searchDisplay.showDescription && link.description && (
-                              <span className="text-[11px] text-white/60 truncate block">
+                              <span className="text-[11px] truncate block" style={{ color: glassTextSecondary }}>
                                 {link.description}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center gap-4 shrink-0">
                             {searchDisplay.showSource && (
-                              <span className="text-[10px] uppercase text-white/45 font-medium">
+                              <span className="text-[10px] uppercase font-medium" style={{ color: glassTextMuted }}>
                                 {link.source.replace("import_", "")}
                               </span>
                             )}
                             {searchDisplay.showVisitCount && (
-                              <span className="flex items-center gap-1 text-[11px] text-white/55">
+                              <span className="flex items-center gap-1 text-[11px]" style={{ color: glassTextSecondary }}>
                                 <EyeIcon className="w-3 h-3" />
                                 {link.visitCount}
                               </span>
                             )}
                             {searchDisplay.showDates && (
-                              <span className="text-[11px] text-white/50">
+                              <span className="text-[11px]" style={{ color: glassTextMuted }}>
                                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
                               </span>
                             )}
@@ -607,7 +634,10 @@ export default function Home() {
                               href={link.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-white/0 group-hover:text-white/60 transition-colors"
+                              className="transition-colors"
+                              style={{ color: "transparent" }}
+                              onMouseEnter={(e) => { e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.6)"; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.color = "transparent"; }}
                             >
                               <ExternalLinkIcon className="w-3.5 h-3.5" />
                             </a>
@@ -623,7 +653,13 @@ export default function Home() {
                           href={link.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-4 rounded-xl bg-white/8 border border-white/12 hover:bg-white/12 transition-all group shrink-0"
+                          className="p-4 rounded-xl border transition-all group shrink-0"
+                          style={{
+                            background: isGlassLight ? "rgba(255,255,255,0.6)" : "rgba(11,14,20,0.5)",
+                            borderColor: isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.12)",
+                          }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(255,255,255,0.8)" : "rgba(11,14,20,0.7)"; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(255,255,255,0.6)" : "rgba(11,14,20,0.5)"; }}
                         >
                           <div className="flex items-center gap-2 mb-2">
                             {searchDisplay.showFavicon && (
@@ -636,25 +672,25 @@ export default function Home() {
                               />
                             )}
                             {searchDisplay.showTitle && (
-                              <span className="text-[13px] font-medium text-white/95 truncate group-hover:text-white transition-colors">
+                              <span className="text-[13px] font-medium truncate transition-colors" style={{ color: glassText }}>
                                 {link.title}
                               </span>
                             )}
                           </div>
                           {searchDisplay.showDescription && link.description && (
-                            <p className="text-[11px] text-white/60 line-clamp-2 mb-2">{link.description}</p>
+                            <p className="text-[11px] line-clamp-2 mb-2" style={{ color: glassTextSecondary }}>{link.description}</p>
                           )}
                           <div className="flex items-center gap-3 mt-auto">
                             {searchDisplay.showVisitCount && link.visitCount > 0 && (
-                              <span className="text-[10px] text-white/55">{link.visitCount} visits</span>
+                              <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.visitCount} visits</span>
                             )}
                             {searchDisplay.showDates && (
-                              <span className="text-[10px] text-white/50">
+                              <span className="text-[10px]" style={{ color: glassTextMuted }}>
                                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
                               </span>
                             )}
                             {searchDisplay.showSource && (
-                              <span className="text-[10px] uppercase text-white/40">
+                              <span className="text-[10px] uppercase" style={{ color: glassTextMuted }}>
                                 {link.source.replace("import_", "")}
                               </span>
                             )}
@@ -674,7 +710,7 @@ export default function Home() {
               </div>
               <div className="sticky bottom-0 pt-4 pb-6">
                 {showSave ? (
-                  <div className="glass bg-[#0b0e14]/80 backdrop-blur-xl flex items-center gap-3 p-4 rounded-xl">
+                  <div className="glass flex items-center gap-3 p-4 rounded-xl" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}>
                     <input
                       type="text"
                       value={collectionName}
@@ -779,8 +815,9 @@ export default function Home() {
                             ? JSON.parse(col.displaySettings as unknown as string)
                             : col.displaySettings,
                       }}
-                      cardTheme={cardDisplay.theme ?? "dark"}
-                      cardOpacity={cardDisplay.opacity ?? 75}
+                      glassTheme={pendingGlass.theme === "glass-light" ? "light" : "dark"}
+                      glassOpacity={pendingGlass.opacity}
+                      glassBlur={pendingGlass.blur}
                       onEdit={(id) => {
                         setEditingId(id);
                         setEditLoading(true);
@@ -809,32 +846,33 @@ export default function Home() {
       {/* Settings panel */}
       <SettingsPanel
         open={showSettings}
-        onClose={() => setShowSettings(false)}
-        display={{ ...defaultDisplay, ...cardDisplay } as DisplaySettings}
-        onChangeDisplay={(partial) => setCardDisplay((d) => ({ ...d, ...partial }))}
+        onClose={() => {
+          if (pendingGlass !== originalGlass) {
+            fetch("/api/settings", {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                theme: pendingGlass.theme,
+                glassOpacity: pendingGlass.opacity,
+                glassBlur: pendingGlass.blur,
+              }),
+            });
+            setSettings((prev) => ({
+              ...prev,
+              theme: pendingGlass.theme,
+              glassOpacity: pendingGlass.opacity,
+              glassBlur: pendingGlass.blur,
+            }));
+          }
+          setShowSettings(false);
+          setOriginalGlass(null);
+        }}
+        onOpen={() => setOriginalGlass({ theme: pendingGlass.theme, opacity: pendingGlass.opacity, blur: pendingGlass.blur })}
+        glass={pendingGlass}
+        onChangeGlass={(partial) => setPendingGlass((p) => ({ ...p, ...partial }))}
+        original={originalGlass}
         settings={settings}
         onChangeSettings={(s) => setSettings((prev) => ({ ...prev, ...s }))}
-        collections={collections}
-        onUpdateAllCollections={async (ds) => {
-          const updates = collections
-            .filter((c) => c.layoutPosition !== null || true)
-            .map((c) => ({
-              id: c.id,
-              displaySettings: { ...(typeof c.displaySettings === "string" ? JSON.parse(c.displaySettings) : c.displaySettings), theme: ds.theme, opacity: ds.opacity },
-            }));
-          await fetch("/api/collections/display", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ updates }),
-          });
-          setCollections((prev) =>
-            prev.map((col) => {
-              const updated = updates.find((u) => u.id === col.id);
-              if (!updated) return col;
-              return { ...col, displaySettings: updated.displaySettings };
-            })
-          );
-        }}
       />
 
       {/* Background picker modal */}

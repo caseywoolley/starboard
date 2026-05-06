@@ -24,7 +24,7 @@ function getDomain(url: string): string {
   catch { return url; }
 }
 
-function IconsView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light" }) {
+function IconsView({ links, ds, theme = "dark", blur = 20 }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light"; blur?: number }) {
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
   const isLight = theme === "light";
 
@@ -124,7 +124,7 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
   );
 }
 
-function CardsView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light" }) {
+function CardsView({ links, ds, theme = "dark", blur = 20 }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light"; blur?: number }) {
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
   const isLight = theme === "light";
   const cardBg = isLight ? "bg-white/70" : "bg-white/8";
@@ -197,13 +197,15 @@ type CollectionData = {
 export function CollectionCard({
   collection,
   onEdit,
-  cardTheme = "dark",
-  cardOpacity = 75,
+  glassTheme = "dark",
+  glassOpacity = 75,
+  glassBlur = 20,
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
-  cardTheme?: "dark" | "light";
-  cardOpacity?: number;
+  glassTheme?: "dark" | "light";
+  glassOpacity?: number;
+  glassBlur?: number;
 }) {
   const [links, setLinks] = useState<Link[]>([]);
 
@@ -215,8 +217,8 @@ export function CollectionCard({
 
   const ds = collection.displaySettings;
   const isIconOnly = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
-  const opacityPct = cardOpacity / 100;
-  const isLight = cardTheme === "light";
+  const opacityPct = glassOpacity / 100;
+  const isLight = glassTheme === "light";
   const cardBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
     : `rgba(11, 14, 20, ${opacityPct})`;
@@ -232,7 +234,7 @@ export function CollectionCard({
     : `rgba(11, 14, 20, ${opacityPct + 0.05})`;
 
   return (
-    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder }}>
+    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
           <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>
@@ -274,9 +276,9 @@ export function CollectionCard({
             <span className="text-[12px] text-white/50">No matching links</span>
           </div>
         ) : isIconOnly ? (
-          <IconsView links={links} ds={ds} theme={cardTheme} />
+          <IconsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} />
         ) : (
-          <CardsView links={links} ds={ds} theme={cardTheme} />
+          <CardsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} />
         )}
       </div>
     </div>

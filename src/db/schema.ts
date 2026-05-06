@@ -189,6 +189,8 @@ export const userSettings = sqliteTable(
     backgroundOverlayOpacity: integer("background_overlay_opacity").notNull().default(40),
     gridColumns: integer("grid_columns").notNull().default(6),
     theme: text("theme").notNull().default("glass-dark"),
+    glassOpacity: integer("glass_opacity").notNull().default(75),
+    glassBlur: integer("glass_blur").notNull().default(20),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),

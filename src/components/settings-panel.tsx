@@ -5,32 +5,50 @@ import type { DisplaySettings } from "@/types";
 import { ImageIcon, XIcon, SunIcon, MoonIcon } from "@/components/icons";
 import { BackgroundPicker } from "@/components/background-picker";
 
-type Settings = {
-  backgroundImage: string | null;
-  backgroundOverlayOpacity: number;
+type GlassSettings = {
+  theme: "glass-dark" | "glass-light";
+  opacity: number;
+  blur: number;
 };
 
 type SettingsPanelProps = {
   open: boolean;
   onClose: () => void;
-  display: DisplaySettings;
-  onChangeDisplay: (d: Partial<DisplaySettings>) => void;
-  settings: Settings;
-  onChangeSettings: (s: Partial<Settings>) => void;
-  collections: { id: string; name: string; displaySettings: DisplaySettings }[];
-  onUpdateAllCollections: (ds: { theme?: "dark" | "light"; opacity?: number }) => void;
+  onOpen: () => void;
+  glass: GlassSettings;
+  onChangeGlass: (g: Partial<GlassSettings>) => void;
+  original: GlassSettings | null;
+  settings: {
+    backgroundImage: string | null;
+    backgroundOverlayOpacity: number;
+  };
+  onChangeSettings: (s: Partial<{ backgroundImage: string | null; backgroundOverlayOpacity: number }>) => void;
 };
 
 export function SettingsPanel({
   open,
   onClose,
-  display,
-  onChangeDisplay,
+  onOpen,
+  glass,
+  onChangeGlass,
+  original,
   settings,
   onChangeSettings,
-  collections,
-  onUpdateAllCollections,
 }: SettingsPanelProps) {
+  const hasChanges = original
+    ? glass.theme !== original.theme || glass.opacity !== original.opacity || glass.blur !== original.blur
+    : false;
+
+  function handleOpen() {
+    onOpen();
+  }
+
+  function handleReset() {
+    if (original) {
+      onChangeGlass({ theme: original.theme, opacity: original.opacity, blur: original.blur });
+    }
+  }
+
   return (
     <>
       {open && (
@@ -47,9 +65,14 @@ export function SettingsPanel({
           borderLeft: "1px solid var(--sb-border)",
           boxShadow: "-8px 0 32px rgba(0,0,0,0.3)",
         }}
+        onTransitionEnd={(e) => {
+          if (e.propertyName === "transform" && glass.theme === "glass-dark") {
+            // nothing
+          }
+        }}
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <h2 className="text-[14px] font-semibold text-white">Settings</h2>
+          <h2 className="text-[14px] font-semibold text-white">Appearance</h2>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-white/40 hover:text-white/70 hover:bg-white/5 transition-colors"
@@ -69,29 +92,29 @@ export function SettingsPanel({
             />
           </div>
 
-          {/* Card Theme */}
+          {/* Theme */}
           <div>
-            <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold mb-3">Card Theme</h3>
+            <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold mb-3">Theme</h3>
             <div className="flex gap-2">
               <button
-                onClick={() => onChangeDisplay({ theme: "dark" })}
+                onClick={() => onChangeGlass({ theme: "glass-dark" })}
                 className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl border transition-colors"
                 style={{
-                  background: display.theme === "dark" ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.04)",
-                  borderColor: display.theme === "dark" ? "rgba(59,130,246,0.3)" : "rgba(255,255,255,0.06)",
-                  color: display.theme === "dark" ? "#93bbfd" : "var(--sb-text-tertiary)",
+                  background: glass.theme === "glass-dark" ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.04)",
+                  borderColor: glass.theme === "glass-dark" ? "rgba(59,130,246,0.3)" : "rgba(255,255,255,0.06)",
+                  color: glass.theme === "glass-dark" ? "#93bbfd" : "var(--sb-text-tertiary)",
                 }}
               >
                 <MoonIcon className="w-4 h-4" />
                 <span className="text-[12px] font-medium">Dark</span>
               </button>
               <button
-                onClick={() => onChangeDisplay({ theme: "light" })}
+                onClick={() => onChangeGlass({ theme: "glass-light" })}
                 className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl border transition-colors"
                 style={{
-                  background: display.theme === "light" ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.04)",
-                  borderColor: display.theme === "light" ? "rgba(59,130,246,0.3)" : "rgba(255,255,255,0.06)",
-                  color: display.theme === "light" ? "#93bbfd" : "var(--sb-text-tertiary)",
+                  background: glass.theme === "glass-light" ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.04)",
+                  borderColor: glass.theme === "glass-light" ? "rgba(59,130,246,0.3)" : "rgba(255,255,255,0.06)",
+                  color: glass.theme === "glass-light" ? "#93bbfd" : "var(--sb-text-tertiary)",
                 }}
               >
                 <SunIcon className="w-4 h-4" />
@@ -100,39 +123,60 @@ export function SettingsPanel({
             </div>
           </div>
 
-          {/* Card Opacity */}
+          {/* Opacity */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Card Opacity</h3>
-              <span className="text-[11px] text-white/40">{display.opacity ?? 75}%</span>
+              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Opacity</h3>
+              <span className="text-[11px] text-white/40">{glass.opacity}%</span>
             </div>
             <input
               type="range"
               min={20}
               max={95}
-              value={display.opacity ?? 75}
-              onChange={(e) => onChangeDisplay({ opacity: Number(e.target.value) })}
+              value={glass.opacity}
+              onChange={(e) => onChangeGlass({ opacity: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${((display.opacity ?? 75) - 20) / 75 * 100}%, rgba(255,255,255,0.1) ${((display.opacity ?? 75) - 20) / 75 * 100}%)`,
+                background: `linear-gradient(to right, #3b82f6 ${((glass.opacity - 20) / 75) * 100}%, rgba(255,255,255,0.1) ${((glass.opacity - 20) / 75) * 100}%)`,
               }}
             />
           </div>
 
-          {/* Apply to all */}
+          {/* Blur */}
           <div>
-            <button
-              onClick={() => onUpdateAllCollections({ theme: display.theme, opacity: display.opacity })}
-              className="w-full py-2.5 rounded-xl text-[12px] font-medium transition-colors"
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Blur</h3>
+              <span className="text-[11px] text-white/40">{glass.blur}px</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={40}
+              value={glass.blur}
+              onChange={(e) => onChangeGlass({ blur: Number(e.target.value) })}
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: "rgba(59,130,246,0.12)",
-                color: "#93bbfd",
-                border: "1px solid rgba(59,130,246,0.2)",
+                background: `linear-gradient(to right, #3b82f6 ${(glass.blur / 40) * 100}%, rgba(255,255,255,0.1) ${(glass.blur / 40) * 100}%)`,
               }}
-            >
-              Apply Theme & Opacity to All Collections
-            </button>
+            />
           </div>
+
+          {/* Reset */}
+          {hasChanges && (
+            <div className="flex gap-2">
+              <button
+                onClick={handleReset}
+                className="flex-1 py-2.5 rounded-xl text-[12px] font-medium transition-colors"
+                style={{
+                  background: "rgba(255,255,255,0.06)",
+                  color: "var(--sb-text-secondary)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                }}
+              >
+                Reset Changes
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </>

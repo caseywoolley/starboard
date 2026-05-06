@@ -46,6 +46,8 @@ export async function PATCH(request: NextRequest) {
     "backgroundOverlayOpacity",
     "gridColumns",
     "theme",
+    "glassOpacity",
+    "glassBlur",
   ] as const;
 
   for (const field of allowedFields) {
