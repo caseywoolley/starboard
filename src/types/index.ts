@@ -56,6 +56,8 @@ export type DisplaySettings = {
   showVisitCount: boolean;
   showSource: boolean;
   faviconSize?: "sm" | "md" | "lg";
+  theme?: "dark" | "light";
+  opacity?: number;
 };
 
 export type FilterRules = {

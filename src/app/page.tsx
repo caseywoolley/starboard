@@ -9,9 +9,10 @@ import {
 } from "react-grid-layout";
 import { absoluteStrategy } from "react-grid-layout/core";
 import {
-  SearchIcon, XIcon, ImageIcon, GridIcon, ListIcon, ExternalLinkIcon, EyeIcon,
+  SearchIcon, XIcon, ImageIcon, GridIcon, ListIcon, ExternalLinkIcon, EyeIcon, SettingsIcon,
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
+import { SettingsPanel } from "@/components/settings-panel";
 import { BackgroundPicker } from "@/components/background-picker";
 import type { DisplaySettings, FilterRules, LayoutPosition, Link, LinkSource } from "@/types";
 
@@ -101,6 +102,8 @@ export default function Home() {
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [loading, setLoading] = useState(true);
   const [showBgPicker, setShowBgPicker] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [cardDisplay, setCardDisplay] = useState<Partial<DisplaySettings>>({ theme: "dark", opacity: 75 });
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
   const gridWidthRef = useRef(width);
@@ -383,13 +386,13 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right: bg button */}
+          {/* Right: settings button */}
           <button
-            onClick={() => setShowBgPicker(true)}
+            onClick={() => setShowSettings(!showSettings)}
             className="glass-button bg-[#0b0e14]/70 backdrop-blur-xl rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
-            title="Change background"
+            title="Settings"
           >
-            <ImageIcon className="w-4.5 h-4.5" />
+            <SettingsIcon className="w-4.5 h-4.5" />
           </button>
         </header>
 
@@ -776,6 +779,8 @@ export default function Home() {
                             ? JSON.parse(col.displaySettings as unknown as string)
                             : col.displaySettings,
                       }}
+                      cardTheme={cardDisplay.theme ?? "dark"}
+                      cardOpacity={cardDisplay.opacity ?? 75}
                       onEdit={(id) => {
                         setEditingId(id);
                         setEditLoading(true);
@@ -800,6 +805,37 @@ export default function Home() {
           </main>
         )}
       </div>
+
+      {/* Settings panel */}
+      <SettingsPanel
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        display={{ ...defaultDisplay, ...cardDisplay } as DisplaySettings}
+        onChangeDisplay={(partial) => setCardDisplay((d) => ({ ...d, ...partial }))}
+        settings={settings}
+        onChangeSettings={(s) => setSettings((prev) => ({ ...prev, ...s }))}
+        collections={collections}
+        onUpdateAllCollections={async (ds) => {
+          const updates = collections
+            .filter((c) => c.layoutPosition !== null || true)
+            .map((c) => ({
+              id: c.id,
+              displaySettings: { ...(typeof c.displaySettings === "string" ? JSON.parse(c.displaySettings) : c.displaySettings), theme: ds.theme, opacity: ds.opacity },
+            }));
+          await fetch("/api/collections/display", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ updates }),
+          });
+          setCollections((prev) =>
+            prev.map((col) => {
+              const updated = updates.find((u) => u.id === col.id);
+              if (!updated) return col;
+              return { ...col, displaySettings: updated.displaySettings };
+            })
+          );
+        }}
+      />
 
       {/* Background picker modal */}
       {showBgPicker && (

@@ -24,8 +24,9 @@ function getDomain(url: string): string {
   catch { return url; }
 }
 
-function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+function IconsView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light" }) {
   const sizePx = FAVICON_SIZES[ds.faviconSize ?? "sm"];
+  const isLight = theme === "light";
 
   return (
     <div
@@ -44,7 +45,7 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           rel="noopener noreferrer"
           className="flex items-center justify-center transition-all duration-150 hover:scale-110 rounded-lg"
           title={link.title}
-          style={{ textShadow: "0 1px 4px rgba(0,0,0,0.6)" }}
+          style={{ textShadow: isLight ? "none" : "0 1px 4px rgba(0,0,0,0.6)" }}
         >
           {ds.showFavicon && (
             <img
@@ -63,19 +64,24 @@ function IconsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   );
 }
 
-function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light" }) {
   const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
+  const isLight = theme === "light";
 
   return (
-    <div className="divide-y divide-white/10">
+    <div className={isLight ? "divide-y divide-black/10" : "divide-y divide-white/10"}>
       {links.map((link) => (
         <a
           key={link.id}
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-white/5 group"
-          style={{ textShadow: "0 1px 3px rgba(0,0,0,0.4)" }}
+          className="flex items-center gap-3 px-4 py-2.5 transition-colors group"
+          style={{
+            textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.4)",
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
           {ds.showFavicon && (
             <img
@@ -118,8 +124,17 @@ function ListView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
   );
 }
 
-function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
+function CardsView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light" }) {
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
+  const isLight = theme === "light";
+  const cardBg = isLight ? "bg-white/70" : "bg-white/8";
+  const cardBorder = isLight ? "border-black/10" : "border-white/10";
+  const cardHoverBg = isLight ? "hover:bg-white/90" : "hover:bg-white/12";
+  const cardHoverBorder = isLight ? "hover:border-black/15" : "hover:border-white/14";
+  const titleColor = isLight ? "text-[#1a1a2e]" : "text-white";
+  const descColor = isLight ? "text-black/55" : "text-white/75";
+  const metaColor = isLight ? "text-black/45" : "text-white/65";
+  const titleShadow = isLight ? "none" : "0 1px 2px rgba(0,0,0,0.4)";
 
   return (
     <div
@@ -136,7 +151,7 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="p-3 rounded-lg bg-white/8 border border-white/10 hover:bg-white/12 hover:border-white/14 transition-all group"
+          className={`p-3 rounded-lg border transition-all group ${cardBg} ${cardBorder} ${cardHoverBg} ${cardHoverBorder}`}
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
@@ -149,20 +164,20 @@ function CardsView({ links, ds }: { links: Link[]; ds: DisplaySettings }) {
               />
             )}
             {ds.showTitle && (
-              <span className="text-[12px] font-medium text-white truncate group-hover:text-white transition-colors" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.4)" }}>
+              <span className={`text-[12px] font-medium truncate group-hover:opacity-100 transition-colors ${titleColor}`} style={{ textShadow: titleShadow }}>
                 {link.title}
               </span>
             )}
           </div>
           {ds.showDescription && link.description && (
-            <p className="text-[11px] text-white/75 line-clamp-2">{link.description}</p>
+            <p className={`text-[11px] line-clamp-2 ${descColor}`}>{link.description}</p>
           )}
           <div className="flex items-center gap-2 mt-2">
             {ds.showVisitCount && link.visitCount > 0 && (
-              <span className="text-[10px] text-white/65">{link.visitCount} visits</span>
+              <span className={`text-[10px] ${metaColor}`}>{link.visitCount} visits</span>
             )}
             {ds.showDates && (
-              <span className="text-[10px] text-white/60">
+              <span className={`text-[10px] ${metaColor}`}>
                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
               </span>
             )}
@@ -182,9 +197,13 @@ type CollectionData = {
 export function CollectionCard({
   collection,
   onEdit,
+  cardTheme = "dark",
+  cardOpacity = 75,
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
+  cardTheme?: "dark" | "light";
+  cardOpacity?: number;
 }) {
   const [links, setLinks] = useState<Link[]>([]);
 
@@ -196,21 +215,51 @@ export function CollectionCard({
 
   const ds = collection.displaySettings;
   const isIconOnly = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
+  const opacityPct = cardOpacity / 100;
+  const isLight = cardTheme === "light";
+  const cardBg = isLight
+    ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
+    : `rgba(11, 14, 20, ${opacityPct})`;
+  const cardBorder = isLight
+    ? `rgba(0, 0, 0, ${Math.min(0.15, opacityPct * 0.2)})`
+    : `rgba(255, 255, 255, ${Math.min(0.1, opacityPct * 0.13)})`;
+  const cardText = isLight ? "#1a1a2e" : "#fff";
+  const cardTextSecondary = isLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.65)";
+  const cardTextMuted = isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.5)";
+  const cardContentBg = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)";
+  const cardHoverBg = isLight
+    ? `rgba(255, 255, 255, ${opacityPct * 0.95})`
+    : `rgba(11, 14, 20, ${opacityPct + 0.05})`;
 
   return (
-    <div className="glass bg-[#0b0e14]/75 backdrop-blur-xl rounded-2xl overflow-hidden flex flex-col h-full">
-      <div className="collection-drag-handle flex items-center justify-between px-4 py-3 border-b border-white/10 cursor-grab active:cursor-grabbing">
+    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder }}>
+      <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className="text-[13px] font-semibold text-white truncate" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
+          <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>
             {collection.name}
           </h3>
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-white/10 text-white/60 border border-white/10 shrink-0">
+          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0" style={{
+            background: isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.1)",
+            color: isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.6)",
+            border: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`,
+          }}>
             {links.length}
           </span>
         </div>
         <button
           onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
-          className="p-1 rounded-md text-white/35 hover:text-white/70 hover:bg-white/5 transition-colors shrink-0"
+          className="p-1 rounded-md transition-colors shrink-0"
+          style={{
+            color: isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.color = isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)";
+            e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.color = isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)";
+            e.currentTarget.style.background = "transparent";
+          }}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l-.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l-.22.38a2 2 0 0 0 2.73.73l-.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l-.15.08a2 2 0 0 0 2.73-.73l-.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
@@ -219,15 +268,15 @@ export function CollectionCard({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto bg-white/5">
+      <div className="flex-1 overflow-y-auto" style={{ background: cardContentBg }}>
         {links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px] text-white/50">No matching links</span>
           </div>
         ) : isIconOnly ? (
-          <IconsView links={links} ds={ds} />
+          <IconsView links={links} ds={ds} theme={cardTheme} />
         ) : (
-          <CardsView links={links} ds={ds} />
+          <CardsView links={links} ds={ds} theme={cardTheme} />
         )}
       </div>
     </div>
