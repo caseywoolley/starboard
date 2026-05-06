@@ -104,7 +104,7 @@ export default function Home() {
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [loading, setLoading] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
-  const [pendingGlass, setPendingGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number }>({ theme: "glass-dark", opacity: 75, blur: 20 });
+  const [pendingGlass, setPendingGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number; shadow: number }>({ theme: "glass-dark", opacity: 75, blur: 20, shadow: 30 });
   const [pendingBg, setPendingBg] = useState<{ backgroundImage: string | null; backgroundOverlayOpacity: number }>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,7 +148,7 @@ export default function Home() {
         glassOpacity: settingsData.glassOpacity ?? 75,
         glassBlur: settingsData.glassBlur ?? 20,
       });
-      setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20 });
+      setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: settingsData.glassShadow ?? 30 });
       setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
       setLoading(false);
     });
@@ -335,10 +335,11 @@ export default function Home() {
   );
 
   const bgReady = !loading;
-  const bgImage = bgReady ? (settings.backgroundImage || DEFAULT_BG) : null;
+  const bgImage = bgReady ? (pendingBg.backgroundImage || settings.backgroundImage || DEFAULT_BG) : null;
   const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
   const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
   const glassBlur = pendingGlass.blur ?? 20;
+  const glassShadow = (pendingGlass.shadow ?? 30) / 100;
   const isGlassLight = pendingGlass.theme === "glass-light";
   const glassBg = isGlassLight
     ? `rgba(255, 255, 255, ${glassOpacity * 0.9})`
@@ -349,7 +350,10 @@ export default function Home() {
   const glassText = isGlassLight ? "#1a1a2e" : "#e2e8f0";
   const glassTextSecondary = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.6)";
   const glassTextMuted = isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.4)";
-  const glassContentBg = isGlassLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.03)";
+  const glassContentBg = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.04})` : `rgba(255,255,255,${glassOpacity * 0.04})`;
+  const glassShadowStyle = isGlassLight
+    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.3}), inset 0 1px 0 rgba(255, 255, 255, 0.6)`
+    : `0 4px 16px rgba(0, 0, 0, ${glassShadow}), inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.05})`;
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
@@ -382,7 +386,7 @@ export default function Home() {
 
           {/* Centered search bar */}
           <div className="flex-1 flex justify-center">
-              <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass w-full max-w-md" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}>
+              <div className="flex items-center gap-3 rounded-xl px-4 py-3 glass w-full max-w-md" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, boxShadow: glassShadowStyle }}>
               <SearchIcon className="w-4 h-4 text-white/50 shrink-0" />
               <input
                 ref={searchInputRef}
@@ -418,7 +422,16 @@ export default function Home() {
               }
               setShowSettings(!showSettings);
             }}
-            className="glass-button bg-[#0b0e14]/70 backdrop-blur-xl rounded-full w-10 h-10 flex items-center justify-center text-white/70 hover:text-white transition-colors"
+            className="glass-button rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+            style={{
+              background: isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.1})` : `rgba(255,255,255,${glassOpacity * 0.1})`,
+              color: isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)",
+              borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.12)",
+              backdropFilter: `blur(${glassBlur}px)`,
+              WebkitBackdropFilter: `blur(${glassBlur}px)`,
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.15)"; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.1})` : `rgba(255,255,255,${glassOpacity * 0.1})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)"; }}
             title="Settings"
           >
             <SettingsIcon className="w-4.5 h-4.5" />
@@ -431,7 +444,7 @@ export default function Home() {
             {/* Sidebar */}
             <aside
               className="glass w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6"
-              style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}
+              style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, boxShadow: glassShadowStyle }}
             >
               {/* Back to Dashboard */}
               <button
@@ -660,11 +673,14 @@ export default function Home() {
                           rel="noopener noreferrer"
                           className="p-4 rounded-xl border transition-all group shrink-0"
                           style={{
-                            background: isGlassLight ? "rgba(255,255,255,0.6)" : "rgba(11,14,20,0.5)",
-                            borderColor: isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.12)",
+                            background: glassBg,
+                            borderColor: glassBorder,
+                            boxShadow: glassShadowStyle,
+                            backdropFilter: `blur(${glassBlur}px)`,
+                            WebkitBackdropFilter: `blur(${glassBlur}px)`,
                           }}
-                          onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(255,255,255,0.8)" : "rgba(11,14,20,0.7)"; }}
-                          onMouseLeave={(e) => { e.currentTarget.style.background = isGlassLight ? "rgba(255,255,255,0.6)" : "rgba(11,14,20,0.5)"; }}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.95})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = glassBg; }}
                         >
                           <div className="flex items-center gap-2 mb-2">
                             {searchDisplay.showFavicon && (
@@ -823,6 +839,7 @@ export default function Home() {
                       glassTheme={pendingGlass.theme === "glass-light" ? "light" : "dark"}
                       glassOpacity={pendingGlass.opacity}
                       glassBlur={pendingGlass.blur}
+                      glassShadow={pendingGlass.shadow}
                       onEdit={(id) => {
                         setEditingId(id);
                         setEditLoading(true);
@@ -860,6 +877,7 @@ export default function Home() {
                 theme: pendingGlass.theme,
                 glassOpacity: pendingGlass.opacity,
                 glassBlur: pendingGlass.blur,
+                glassShadow: pendingGlass.shadow,
                 backgroundImage: pendingBg.backgroundImage,
                 backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
               }),

@@ -200,12 +200,14 @@ export function CollectionCard({
   glassTheme = "dark",
   glassOpacity = 75,
   glassBlur = 20,
+  glassShadow = 30,
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
   glassTheme?: "dark" | "light";
   glassOpacity?: number;
   glassBlur?: number;
+  glassShadow?: number;
 }) {
   const [links, setLinks] = useState<Link[]>([]);
 
@@ -218,6 +220,7 @@ export function CollectionCard({
   const ds = collection.displaySettings;
   const isIconOnly = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
   const opacityPct = glassOpacity / 100;
+  const shadowPct = glassShadow / 100;
   const isLight = glassTheme === "light";
   const cardBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
@@ -225,16 +228,19 @@ export function CollectionCard({
   const cardBorder = isLight
     ? `rgba(0, 0, 0, ${Math.min(0.15, opacityPct * 0.2)})`
     : `rgba(255, 255, 255, ${Math.min(0.1, opacityPct * 0.13)})`;
+  const cardShadow = isLight
+    ? `0 4px 16px rgba(0, 0, 0, ${shadowPct * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
+    : `0 4px 16px rgba(0, 0, 0, ${shadowPct}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
   const cardText = isLight ? "#1a1a2e" : "#fff";
   const cardTextSecondary = isLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.65)";
   const cardTextMuted = isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.5)";
-  const cardContentBg = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)";
+  const cardContentBg = isLight ? `rgba(0,0,0,${opacityPct * 0.04})` : `rgba(255,255,255,${opacityPct * 0.04})`;
   const cardHoverBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.95})`
     : `rgba(11, 14, 20, ${opacityPct + 0.05})`;
 
   return (
-    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
           <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>

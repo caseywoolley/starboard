@@ -8,6 +8,7 @@ type GlassSettings = {
   theme: "glass-dark" | "glass-light";
   opacity: number;
   blur: number;
+  shadow: number;
 };
 
 type BgSettings = {
@@ -40,13 +41,14 @@ export function SettingsPanel({
     ? glass.theme !== original.glass.theme ||
       glass.opacity !== original.glass.opacity ||
       glass.blur !== original.glass.blur ||
+      glass.shadow !== original.glass.shadow ||
       bg.backgroundImage !== original.bg.backgroundImage ||
       bg.backgroundOverlayOpacity !== original.bg.backgroundOverlayOpacity
     : false;
 
   function handleReset() {
     if (original) {
-      onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur });
+      onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur, shadow: original.glass.shadow });
       onChangeBg({ backgroundImage: original.bg.backgroundImage, backgroundOverlayOpacity: original.bg.backgroundOverlayOpacity });
     }
   }
@@ -155,6 +157,25 @@ export function SettingsPanel({
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
                 background: `linear-gradient(to right, #3b82f6 ${(glass.blur / 40) * 100}%, rgba(255,255,255,0.1) ${(glass.blur / 40) * 100}%)`,
+              }}
+            />
+          </div>
+
+          {/* Shadow */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Shadow</h3>
+              <span className="text-[11px] text-white/40">{glass.shadow}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={glass.shadow}
+              onChange={(e) => onChangeGlass({ shadow: Number(e.target.value) })}
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+              style={{
+                background: `linear-gradient(to right, #3b82f6 ${(glass.shadow / 100) * 100}%, rgba(255,255,255,0.1) ${(glass.shadow / 100) * 100}%)`,
               }}
             />
           </div>

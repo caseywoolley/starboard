@@ -48,6 +48,7 @@ export async function PATCH(request: NextRequest) {
     "theme",
     "glassOpacity",
     "glassBlur",
+    "glassShadow",
   ] as const;
 
   for (const field of allowedFields) {

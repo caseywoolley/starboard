@@ -191,6 +191,7 @@ export const userSettings = sqliteTable(
     theme: text("theme").notNull().default("glass-dark"),
     glassOpacity: integer("glass_opacity").notNull().default(75),
     glassBlur: integer("glass_blur").notNull().default(20),
+    glassShadow: integer("glass_shadow").notNull().default(30),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),
