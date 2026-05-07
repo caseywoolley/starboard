@@ -516,7 +516,7 @@ export default function Home() {
               }
               setShowSettings(!showSettings);
             }}
-            className="rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+            className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
             style={{
               background: glassBtnBg,
               color: glassBtnText,
@@ -554,7 +554,7 @@ export default function Home() {
                 >
                   <ArrowLeftIcon className="w-4 h-4" />
                 </button>
-                <div className="flex items-center gap-2 flex-1 min-w-0">
+                <div className="flex-1 min-w-0 text-center">
                   {editingName ? (
                     <input
                       type="text"
@@ -570,7 +570,7 @@ export default function Home() {
                       {collectionName}
                     </h2>
                   ) : (
-                    <h2 className="text-[13px] font-semibold truncate" style={{ color: glassText }}>Filters</h2>
+                    <h2 className="text-[13px] font-semibold" style={{ color: glassText }}>Custom Search</h2>
                   )}
                 </div>
                 <div className="w-7 shrink-0">
@@ -591,245 +591,262 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="px-4 py-4 space-y-4 overflow-y-auto" style={{ maxHeight: "calc(100vh - 160px)" }}>
-                {/* Search results count */}
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-white/40">
-                    {searchLoading ? "Searching..." : `${searchResults.length} links`}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setSearchDisplay((d) => ({ ...d, viewMode: "list" }))}
-                      className="p-1 rounded transition-colors"
-                      style={{
-                        background: searchDisplay.viewMode === "list" ? (isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)") : "transparent",
-                        color: searchDisplay.viewMode === "list" ? glassText : glassTextMuted,
-                      }}
-                    >
-                      <ListIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => setSearchDisplay((d) => ({ ...d, viewMode: "cards" }))}
-                      className="p-1 rounded transition-colors"
-                      style={{
-                        background: searchDisplay.viewMode === "cards" ? (isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)") : "transparent",
-                        color: searchDisplay.viewMode === "cards" ? glassText : glassTextMuted,
-                      }}
-                    >
-                      <GridIcon className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+              {/* Save / Update button (below header) */}
+              {!editingId && !editingName && (
+                <div className="px-4 py-2.5 border-b" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
+                  <button
+                    onClick={() => setEditingName(true)}
+                    className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-colors"
+                    style={{ background: glassContentBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)", borderWidth: "1px", boxShadow: isGlassLight ? "0 2px 8px rgba(0,0,0,0.06)" : "0 2px 8px rgba(0,0,0,0.15)", color: glassText }}
+                    onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.85})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = glassContentBg; }}
+                  >
+                    <SaveIcon className="w-3.5 h-3.5" />
+                    Save as Collection
+                  </button>
                 </div>
+              )}
 
-                {/* Tags */}
-                {availableTags.length > 0 && (
-                  <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)"}` }}>
-                    <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)" }}>Tags</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {availableTags.map((tag) => (
-                        <button
-                          key={tag}
-                          onClick={() => toggleTag(tag)}
-                          className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
-                            (searchFilters.tags ?? []).includes(tag)
-                              ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
-                              : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
-                          }`}
-                        >
-                          {tag}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Sources */}
-                <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)"}` }}>
-                  <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)" }}>Source</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {sourceOptions.map((src) => (
-                      <button
-                        key={src.value}
-                        onClick={() => toggleSource(src.value)}
-                        className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
-                          (searchFilters.sources ?? []).includes(src.value)
-                            ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
-                            : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
-                        }`}
-                      >
-                        {src.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Sort */}
-                <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)"}` }}>
-                  <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)" }}>Sort</span>
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={searchFilters.sort?.field ?? "date_captured"}
-                      onChange={(e) =>
-                        setSearchFilters((f) => ({
-                          ...f,
-                          sort: { field: e.target.value as NonNullable<FilterRules["sort"]>["field"], direction: f.sort?.direction ?? "desc" },
-                        }))
-                      }
-                      className="flex-1 rounded-lg px-2 py-1.5 text-[11px] outline-none"
+              {/* Name input when saving new collection */}
+              {!editingId && editingName && (
+                <div className="px-4 py-2.5 border-b" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={collectionName}
+                      onChange={(e) => setCollectionName(e.target.value)}
+                      className="w-full rounded-lg px-3 py-2 text-[12px] outline-none"
                       style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(0,0,0,0.2)", color: glassText, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
-                    >
-                      {sortOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value} style={{ background: "#111620", color: "#e2e8f0" }}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() =>
-                        setSearchFilters((f) => ({
-                          ...f,
-                          sort: {
-                            field: f.sort?.field ?? "date_captured",
-                            direction: f.sort?.direction === "asc" ? "desc" : "asc",
-                          },
-                        }))
-                      }
-                      className="px-2.5 py-1.5 rounded-lg text-[11px] transition-colors"
-                      style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
-                    >
-                      {searchFilters.sort?.direction === "asc" ? "↑" : "↓"}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Display */}
-                <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)"}` }}>
-                  <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)" }}>Display</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ["showFavicon", "Favicon"],
-                        ["showTitle", "Title"],
-                        ["showDescription", "Desc"],
-                        ["showRating", "Rating"],
-                        ["showDates", "Dates"],
-                        ["showVisitCount", "Visits"],
-                        ["showSource", "Source"],
-                      ] as const
-                    ).map(([key, label]) => (
+                      placeholder="Collection name..."
+                      autoFocus
+                      onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
+                    />
+                    <div className="flex gap-2">
                       <button
-                        key={key}
-                        onClick={() => toggleDisplay(key)}
-                        className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
-                          searchDisplay[key]
-                            ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
-                            : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
-                        }`}
+                        onClick={() => { setEditingName(false); setCollectionName(""); }}
+                        className="flex-1 py-2 rounded-lg text-[12px] transition-colors"
+                        style={{ background: glassContentBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)", borderWidth: "1px", color: glassTextSecondary }}
                       >
-                        {label}
+                        Cancel
                       </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Icon Size */}
-                <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)"}` }}>
-                  <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)" }}>Icon Size</span>
-                  <div className="flex gap-1.5">
-                    {(["sm", "md", "lg"] as const).map((size) => (
                       <button
-                        key={size}
-                        onClick={() => setSearchDisplay((d) => ({ ...d, faviconSize: size }))}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
-                          (searchDisplay.faviconSize ?? "sm") === size
-                            ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
-                            : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
-                        }`}
+                        onClick={handleSave}
+                        disabled={saving || !collectionName.trim()}
+                        className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-all"
+                        style={{
+                          background: collectionName.trim() ? glassContentBg : isGlassLight ? "rgba(0,0,0,0.04)" : "rgba(0,0,0,0.12)",
+                          backdropFilter: `blur(${glassBlur}px)`,
+                          WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                          borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)",
+                          borderWidth: "1px",
+                          boxShadow: collectionName.trim() ? (isGlassLight ? "0 2px 8px rgba(0,0,0,0.06)" : "0 2px 8px rgba(0,0,0,0.15)") : "none",
+                          color: collectionName.trim() ? glassText : glassTextMuted,
+                          opacity: saving ? 0.6 : 1,
+                        }}
                       >
-                        {size === "sm" ? "S" : size === "md" ? "M" : "L"}
+                        <SaveIcon className="w-3.5 h-3.5" />
+                        {saving ? "Saving..." : "Save"}
                       </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Save / Update section */}
-              <div className="px-4 py-3 border-t" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
-                {!editingId ? (
-                  editingName ? (
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        value={collectionName}
-                        onChange={(e) => setCollectionName(e.target.value)}
-                        className="w-full rounded-lg px-3 py-2 text-[12px] outline-none"
-                        style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(0,0,0,0.2)", color: glassText, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
-                        placeholder="Collection name..."
-                        autoFocus
-                        onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => { setEditingName(false); setCollectionName(""); }}
-                          className="flex-1 py-2 rounded-lg text-[12px] transition-colors"
-                          style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          onClick={handleSave}
-                          disabled={saving || !collectionName.trim()}
-                          className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-all"
-                          style={{
-                            background: collectionName.trim() ? glassBg : "var(--sb-bg-active)",
-                            backdropFilter: `blur(${glassBlur}px)`,
-                            WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                            borderColor: glassBorder,
-                            borderWidth: "1px",
-                            boxShadow: glassShadowStyle,
-                            color: collectionName.trim() ? glassText : "var(--sb-text-tertiary)",
-                            opacity: saving ? 0.6 : 1,
-                          }}
-                        >
-                          <SaveIcon className="w-3.5 h-3.5" />
-                          {saving ? "Saving..." : "Save"}
-                        </button>
-                      </div>
                     </div>
-                  ) : (
-                    <button
-                      onClick={() => setEditingName(true)}
-                      className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-colors"
-                      style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, borderWidth: "1px", boxShadow: glassShadowStyle, color: glassText }}
-                      onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.9})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
-                      onMouseLeave={(e) => { e.currentTarget.style.background = glassBg; }}
-                    >
-                      <SaveIcon className="w-3.5 h-3.5" />
-                      Save as Collection
-                    </button>
-                  )
-                ) : (
+                  </div>
+                </div>
+              )}
+
+              {/* Edit mode save button */}
+              {editingId && (
+                <div className="px-4 py-2.5 border-b" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
                   <button
                     onClick={handleSave}
                     disabled={saving || !collectionName.trim()}
                     className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-all"
                     style={{
-                      background: collectionName.trim() ? glassBg : "var(--sb-bg-active)",
+                      background: collectionName.trim() ? glassContentBg : isGlassLight ? "rgba(0,0,0,0.04)" : "rgba(0,0,0,0.12)",
                       backdropFilter: `blur(${glassBlur}px)`,
                       WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                      borderColor: glassBorder,
+                      borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)",
                       borderWidth: "1px",
-                      boxShadow: glassShadowStyle,
-                      color: collectionName.trim() ? glassText : "var(--sb-text-tertiary)",
+                      boxShadow: collectionName.trim() ? (isGlassLight ? "0 2px 8px rgba(0,0,0,0.06)" : "0 2px 8px rgba(0,0,0,0.15)") : "none",
+                      color: collectionName.trim() ? glassText : glassTextMuted,
                       opacity: saving ? 0.6 : 1,
                     }}
-                    onMouseEnter={(e) => { if (collectionName.trim()) e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.9})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = collectionName.trim() ? glassBg : "var(--sb-bg-active)"; }}
+                    onMouseEnter={(e) => { if (collectionName.trim()) e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.85})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = collectionName.trim() ? glassContentBg : isGlassLight ? "rgba(0,0,0,0.04)" : "rgba(0,0,0,0.12)"; }}
                   >
                     <SaveIcon className="w-3.5 h-3.5" />
                     {saving ? "Saving..." : "Update"}
                   </button>
-                )}
+                </div>
+              )}
+
+              <div className="px-4 py-4 space-y-4 overflow-y-auto" style={{ maxHeight: "calc(100vh - 240px)" }}>
+                {/* View section */}
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold block mb-3 px-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>View</span>
+                  {/* Search results count + view toggle */}
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[11px]" style={{ color: glassTextMuted }}>
+                      {searchLoading ? "Searching..." : `${searchResults.length} links`}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setSearchDisplay((d) => ({ ...d, viewMode: "list" }))}
+                        className="p-1.5 rounded-lg transition-colors"
+                        style={{
+                          background: searchDisplay.viewMode === "list" ? glassContentBg : "transparent",
+                          color: searchDisplay.viewMode === "list" ? glassText : glassTextMuted,
+                          border: searchDisplay.viewMode === "list" ? `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` : "1px solid transparent",
+                        }}
+                      >
+                        <ListIcon className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setSearchDisplay((d) => ({ ...d, viewMode: "cards" }))}
+                        className="p-1.5 rounded-lg transition-colors"
+                        style={{
+                          background: searchDisplay.viewMode === "cards" ? glassContentBg : "transparent",
+                          color: searchDisplay.viewMode === "cards" ? glassText : glassTextMuted,
+                          border: searchDisplay.viewMode === "cards" ? `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` : "1px solid transparent",
+                        }}
+                      >
+                        <GridIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Display toggles */}
+                  <div className="p-3 rounded-xl mb-3" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)" }`, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          ["showFavicon", "Favicon"],
+                          ["showTitle", "Title"],
+                          ["showDescription", "Desc"],
+                          ["showRating", "Rating"],
+                          ["showDates", "Dates"],
+                          ["showVisitCount", "Visits"],
+                          ["showSource", "Source"],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          onClick={() => toggleDisplay(key)}
+                          className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                            searchDisplay[key]
+                              ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                              : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Icon Size */}
+                  <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)" }`, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+                    <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>Icon Size</span>
+                    <div className="flex gap-1.5">
+                      {(["sm", "md", "lg"] as const).map((size) => (
+                        <button
+                          key={size}
+                          onClick={() => setSearchDisplay((d) => ({ ...d, faviconSize: size }))}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                            (searchDisplay.faviconSize ?? "sm") === size
+                              ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                              : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
+                          }`}
+                        >
+                          {size === "sm" ? "S" : size === "md" ? "M" : "L"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Filters section */}
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold block mb-3 px-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>Filters</span>
+                  {/* Tags */}
+                  {availableTags.length > 0 && (
+                    <div className="p-3 rounded-xl mb-3" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)" }`, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+                      <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>Tags</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {availableTags.map((tag) => (
+                          <button
+                            key={tag}
+                            onClick={() => toggleTag(tag)}
+                            className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                              (searchFilters.tags ?? []).includes(tag)
+                                ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                                : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Sources */}
+                  <div className="p-3 rounded-xl mb-3" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)" }`, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+                    <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>Source</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {sourceOptions.map((src) => (
+                        <button
+                          key={src.value}
+                          onClick={() => toggleSource(src.value)}
+                          className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                            (searchFilters.sources ?? []).includes(src.value)
+                              ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                              : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
+                          }`}
+                        >
+                          {src.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Sort */}
+                  <div className="p-3 rounded-xl" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)" }`, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+                    <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>Sort</span>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={searchFilters.sort?.field ?? "date_captured"}
+                        onChange={(e) =>
+                          setSearchFilters((f) => ({
+                            ...f,
+                            sort: { field: e.target.value as NonNullable<FilterRules["sort"]>["field"], direction: f.sort?.direction ?? "desc" },
+                          }))
+                        }
+                        className="flex-1 rounded-lg px-2 py-1.5 text-[11px] outline-none"
+                        style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(0,0,0,0.2)", color: glassText, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
+                      >
+                        {sortOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value} style={{ background: "#111620", color: "#e2e8f0" }}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() =>
+                          setSearchFilters((f) => ({
+                            ...f,
+                            sort: {
+                              field: f.sort?.field ?? "date_captured",
+                              direction: f.sort?.direction === "asc" ? "desc" : "asc",
+                            },
+                          }))
+                        }
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] transition-colors"
+                        style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
+                      >
+                        {searchFilters.sort?.direction === "asc" ? "↑" : "↓"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </aside>
 
