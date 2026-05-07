@@ -124,10 +124,12 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
   );
 }
 
-function CardsView({ links, ds, theme = "dark", blur = 20 }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light"; blur?: number }) {
+function CardsView({ links, ds, theme = "dark", blur = 20, opacity = 75 }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light"; blur?: number; opacity?: number }) {
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
   const isLight = theme === "light";
-  const cardBg = isLight ? "bg-white/70" : "bg-white/8";
+  const cardBg = isLight
+    ? `rgba(255, 255, 255, ${(opacity / 100) * 0.7})`
+    : `rgba(11, 14, 20, ${(opacity / 100) * 0.7})`;
   const cardBorder = isLight ? "border-black/10" : "border-white/10";
   const cardHoverBg = isLight ? "hover:bg-white/90" : "hover:bg-white/12";
   const cardHoverBorder = isLight ? "hover:border-black/15" : "hover:border-white/14";
@@ -151,7 +153,8 @@ function CardsView({ links, ds, theme = "dark", blur = 20 }: { links: Link[]; ds
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className={`p-3 rounded-lg border transition-all group ${cardBg} ${cardBorder} ${cardHoverBg} ${cardHoverBorder}`}
+          className={`p-3 rounded-lg border transition-all group ${cardBorder} ${cardHoverBg} ${cardHoverBorder}`}
+          style={{ background: cardBg }}
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
@@ -284,7 +287,7 @@ export function CollectionCard({
         ) : isIconOnly ? (
           <IconsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} />
         ) : (
-          <CardsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} />
+          <CardsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} opacity={glassOpacity} />
         )}
       </div>
     </div>
