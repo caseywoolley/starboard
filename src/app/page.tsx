@@ -137,6 +137,7 @@ export default function Home() {
   const [editLoading, setEditLoading] = useState(false);
   const [originalCollectionName, setOriginalCollectionName] = useState("");
   const [hasEditChanges, setHasEditChanges] = useState(false);
+  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const gridCols = gridWidth > 0
@@ -231,18 +232,23 @@ export default function Home() {
 
   useEffect(() => {
     if (!editingId || editingName) return;
-    const frStr = JSON.stringify(searchFilters);
-    const dsStr = JSON.stringify(searchDisplay);
-    const fetchOrig = async () => {
+    let cancelled = false;
+    const checkChanges = async () => {
       const res = await fetch(`/api/collections/${editingId}`);
       const col = await res.json();
-      if (col.error) return;
-      const origFr = JSON.stringify(typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules);
-      const origDs = JSON.stringify(typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings);
-      setHasEditChanges(frStr !== origFr || dsStr !== JSON.stringify(defaultDisplay) || collectionName !== (col.name ?? ""));
+      if (col.error || cancelled) return;
+      const origFr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
+      const origDs = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
+      const origName = col.name ?? "";
+      setHasEditChanges(
+        JSON.stringify(searchFilters) !== JSON.stringify(origFr) ||
+        JSON.stringify(searchDisplay) !== JSON.stringify(origDs) ||
+        collectionName !== origName
+      );
     };
-    fetchOrig();
-  }, [searchFilters, searchDisplay, collectionName, editingId, editingName]);
+    checkChanges();
+    return () => { cancelled = true; };
+  }, [searchFilters, searchDisplay, collectionName, editingId]);
 
   async function handleSave() {
     if (!editingId && !collectionName.trim()) return;
@@ -266,7 +272,6 @@ export default function Home() {
         )
       );
       setEditingName(false);
-      setHasEditChanges(false);
       setOriginalCollectionName(collectionName);
     } else {
       const res = await fetch("/api/collections", {
@@ -290,13 +295,31 @@ export default function Home() {
       }
     }
     setSaving(false);
-    exitSearch();
+    setHasEditChanges(false);
+    setSearchMode(false);
+    setEditingId(null);
+    setSearchFilters(defaultFilters);
+    setSearchDisplay(defaultDisplay);
+    setSearchResults([]);
+    setCollectionName("");
+    setOriginalCollectionName("");
+    setHasSearched(false);
+    setEditLoading(false);
+    if (window.location.search.includes("edit=")) {
+      window.history.replaceState({}, "", "/");
+    }
   }
 
   function exitSearch() {
     if (editingId && hasEditChanges) {
-      if (!confirm("You have unsaved changes. Are you sure you want to leave?")) return;
+      setShowUnsavedModal(true);
+      return;
     }
+    doExitSearch();
+  }
+
+  function doExitSearch() {
+    setShowUnsavedModal(false);
     setSearchMode(false);
     setEditingId(null);
     setSearchFilters(defaultFilters);
@@ -531,26 +554,26 @@ export default function Home() {
                 >
                   <ArrowLeftIcon className="w-4 h-4" />
                 </button>
-                <div className="flex items-center gap-2">
-                  {editingId && editingName ? (
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  {editingName ? (
                     <input
                       type="text"
                       value={collectionName}
                       onChange={(e) => setCollectionName(e.target.value)}
-                      className="bg-transparent text-[13px] font-semibold outline-none text-center w-40"
+                      className="bg-transparent text-[13px] font-semibold outline-none text-center w-full"
                       style={{ color: glassText }}
                       autoFocus
-                      onKeyDown={(e) => { if (e.key === "Enter") { setEditingName(false); setHasEditChanges(true); } }}
+                      onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
                     />
                   ) : editingId ? (
-                    <h2 className="text-[13px] font-semibold truncate max-w-[140px]" style={{ color: glassText }} title={collectionName}>
+                    <h2 className="text-[13px] font-semibold truncate" style={{ color: glassText }} title={collectionName}>
                       {collectionName}
                     </h2>
                   ) : (
-                    <h2 className="text-[13px] font-semibold" style={{ color: glassText }}>Filters</h2>
+                    <h2 className="text-[13px] font-semibold truncate" style={{ color: glassText }}>Filters</h2>
                   )}
                 </div>
-                <div className="w-7">
+                <div className="w-7 shrink-0">
                   {editingId && !editingName ? (
                     <button
                       onClick={() => setEditingName(true)}
@@ -609,8 +632,8 @@ export default function Home() {
                           onClick={() => toggleTag(tag)}
                           className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
                             (searchFilters.tags ?? []).includes(tag)
-                              ? isGlassLight ? "bg-blue-500/20 text-blue-600 border border-blue-500/30" : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                              : isGlassLight ? "bg-black/5 text-black/40 border border-black/8" : "bg-white/5 text-white/40 border border-white/8"
+                              ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                              : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
                           }`}
                         >
                           {tag}
@@ -630,8 +653,8 @@ export default function Home() {
                         onClick={() => toggleSource(src.value)}
                         className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
                           (searchFilters.sources ?? []).includes(src.value)
-                            ? isGlassLight ? "bg-blue-500/20 text-blue-600 border border-blue-500/30" : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                            : isGlassLight ? "bg-black/5 text-black/40 border border-black/8" : "bg-white/5 text-white/40 border border-white/8"
+                            ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                            : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
                         }`}
                       >
                         {src.label}
@@ -699,8 +722,8 @@ export default function Home() {
                         onClick={() => toggleDisplay(key)}
                         className={`px-2 py-1 rounded-full text-[11px] font-medium transition-colors ${
                           searchDisplay[key]
-                            ? isGlassLight ? "bg-blue-500/20 text-blue-600 border border-blue-500/30" : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                            : isGlassLight ? "bg-black/5 text-black/40 border border-black/8" : "bg-white/5 text-white/40 border border-white/8"
+                            ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                            : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
                         }`}
                       >
                         {label}
@@ -719,8 +742,8 @@ export default function Home() {
                         onClick={() => setSearchDisplay((d) => ({ ...d, faviconSize: size }))}
                         className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
                           (searchDisplay.faviconSize ?? "sm") === size
-                            ? isGlassLight ? "bg-blue-500/20 text-blue-600 border border-blue-500/30" : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
-                            : isGlassLight ? "bg-black/5 text-black/40 border border-black/8" : "bg-white/5 text-white/40 border border-white/8"
+                            ? isGlassLight ? "bg-blue-500/25 text-blue-700 border border-blue-500/40" : "bg-blue-500/30 text-blue-200 border border-blue-400/40"
+                            : isGlassLight ? "bg-black/[0.08] text-black/60 border border-black/10" : "bg-white/[0.08] text-white/60 border border-white/10"
                         }`}
                       >
                         {size === "sm" ? "S" : size === "md" ? "M" : "L"}
@@ -733,19 +756,8 @@ export default function Home() {
               {/* Save / Update section */}
               <div className="px-4 py-3 border-t" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
                 {!editingId ? (
-                  <button
-                    onClick={() => { setEditingName(true); setTimeout(() => searchInputRef.current?.focus(), 50); }}
-                    className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-colors"
-                    style={{ background: "var(--sb-accent)", color: "#fff" }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = "var(--sb-accent-muted)"; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = "var(--sb-accent)"; }}
-                  >
-                    <SaveIcon className="w-3.5 h-3.5" />
-                    Save as Collection
-                  </button>
-                ) : hasEditChanges || editingName ? (
-                  <div className="space-y-2">
-                    {editingName ? (
+                  editingName ? (
+                    <div className="space-y-2">
                       <input
                         type="text"
                         value={collectionName}
@@ -754,38 +766,68 @@ export default function Home() {
                         style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(0,0,0,0.2)", color: glassText, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
                         placeholder="Collection name..."
                         autoFocus
-                        onKeyDown={(e) => { if (e.key === "Enter") { setEditingName(false); setHasEditChanges(true); } }}
+                        onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
                       />
-                    ) : null}
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => { setEditingName(false); setCollectionName(originalCollectionName); }}
-                        className="flex-1 py-2 rounded-lg text-[12px] transition-colors"
-                        style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={handleSave}
-                        disabled={saving || (!editingName && !collectionName.trim())}
-                        className="flex-1 py-2 rounded-lg text-[12px] font-medium transition-all"
-                        style={{
-                          background: collectionName.trim() ? "var(--sb-accent)" : "var(--sb-bg-active)",
-                          color: collectionName.trim() ? "#fff" : "var(--sb-text-tertiary)",
-                          opacity: saving ? 0.6 : 1,
-                        }}
-                      >
-                        {saving ? "Saving..." : "Update"}
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => { setEditingName(false); setCollectionName(""); }}
+                          className="flex-1 py-2 rounded-lg text-[12px] transition-colors"
+                          style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={handleSave}
+                          disabled={saving || !collectionName.trim()}
+                          className="flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-all"
+                          style={{
+                            background: collectionName.trim() ? glassBg : "var(--sb-bg-active)",
+                            backdropFilter: `blur(${glassBlur}px)`,
+                            WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                            borderColor: glassBorder,
+                            borderWidth: "1px",
+                            boxShadow: glassShadowStyle,
+                            color: collectionName.trim() ? glassText : "var(--sb-text-tertiary)",
+                            opacity: saving ? 0.6 : 1,
+                          }}
+                        >
+                          <SaveIcon className="w-3.5 h-3.5" />
+                          {saving ? "Saving..." : "Save"}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <button
+                      onClick={() => setEditingName(true)}
+                      className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-colors"
+                      style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, borderWidth: "1px", boxShadow: glassShadowStyle, color: glassText }}
+                      onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.9})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
+                      onMouseLeave={(e) => { e.currentTarget.style.background = glassBg; }}
+                    >
+                      <SaveIcon className="w-3.5 h-3.5" />
+                      Save as Collection
+                    </button>
+                  )
                 ) : (
                   <button
-                    onClick={() => { setEditingName(true); }}
-                    className="w-full py-2 rounded-lg text-[12px] font-medium transition-colors"
-                    style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
+                    onClick={handleSave}
+                    disabled={saving || !collectionName.trim()}
+                    className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-[12px] font-medium transition-all"
+                    style={{
+                      background: collectionName.trim() ? glassBg : "var(--sb-bg-active)",
+                      backdropFilter: `blur(${glassBlur}px)`,
+                      WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                      borderColor: glassBorder,
+                      borderWidth: "1px",
+                      boxShadow: glassShadowStyle,
+                      color: collectionName.trim() ? glassText : "var(--sb-text-tertiary)",
+                      opacity: saving ? 0.6 : 1,
+                    }}
+                    onMouseEnter={(e) => { if (collectionName.trim()) e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity * 0.9})` : `rgba(11,14,20,${glassOpacity + 0.05})`; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.background = collectionName.trim() ? glassBg : "var(--sb-bg-active)"; }}
                   >
-                    Edit Collection
+                    <SaveIcon className="w-3.5 h-3.5" />
+                    {saving ? "Saving..." : "Update"}
                   </button>
                 )}
               </div>
@@ -941,54 +983,6 @@ export default function Home() {
                   </div>
                 )}
               </div>
-              {!editingId && (
-                <div className="sticky bottom-0 pt-4 pb-6">
-                  {!editingName ? (
-                    <div className="flex justify-end">
-                      <button
-                        onClick={() => { setEditingName(true); }}
-                        className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
-                        style={{ background: "var(--sb-accent)", color: "#fff" }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = "var(--sb-accent-muted)"; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = "var(--sb-accent)"; }}
-                      >
-                        Save as Collection
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="glass flex items-center gap-3 p-4 rounded-xl" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder }}>
-                      <input
-                        type="text"
-                        value={collectionName}
-                        onChange={(e) => setCollectionName(e.target.value)}
-                        placeholder="Collection name..."
-                        className="flex-1 glass-input rounded-lg px-3 py-2.5 text-[13px]"
-                        autoFocus
-                        onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
-                      />
-                      <button
-                        onClick={() => { setEditingName(false); setCollectionName(""); }}
-                        className="px-4 py-2.5 text-[13px] transition-colors"
-                        style={{ color: glassTextMuted }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        onClick={handleSave}
-                        disabled={saving || !collectionName.trim()}
-                        className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"
-                        style={{
-                          background: collectionName.trim() ? "var(--sb-accent)" : "var(--sb-bg-active)",
-                          color: collectionName.trim() ? "#fff" : "var(--sb-text-tertiary)",
-                          opacity: saving ? 0.6 : 1,
-                        }}
-                      >
-                        {saving ? "Saving..." : "Save Collection"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
         ) : (
@@ -1112,6 +1106,37 @@ export default function Home() {
         bg={pendingBg}
         onChangeBg={(partial) => setPendingBg((p) => ({ ...p, ...partial }))}
       />
+
+      {/* Unsaved changes modal */}
+      {showUnsavedModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }}>
+          <div
+            className="rounded-2xl p-6 w-full max-w-sm mx-4"
+            style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, borderWidth: "1px", boxShadow: `0 20px 60px rgba(0,0,0,${glassShadow * 0.5})` }}
+          >
+            <h3 className="text-[15px] font-semibold mb-2" style={{ color: glassText }}>Unsaved Changes</h3>
+            <p className="text-[13px] mb-5" style={{ color: glassTextSecondary }}>
+              You have unsaved changes to this collection. Are you sure you want to leave?
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowUnsavedModal(false)}
+                className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glassText, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
+              >
+                Stay
+              </button>
+              <button
+                onClick={doExitSearch}
+                className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                style={{ background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.25)" }}
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
