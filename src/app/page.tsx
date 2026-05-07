@@ -844,8 +844,11 @@ export default function Home() {
                   searchDisplay.viewMode === "list" ? (
                     <div className="space-y-2 p-2" key="list-results">
                       {searchResults.map((link, i) => (
-                        <div
+                        <a
                           key={link.id}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
                           style={{
                             background: cardBg,
@@ -854,6 +857,7 @@ export default function Home() {
                             backdropFilter: `blur(${glassBlur}px)`,
                             WebkitBackdropFilter: `blur(${glassBlur}px)`,
                             animation: `fade-in 0.2s ease-out ${Math.min(i * 30, 300)}ms both`,
+                            cursor: "pointer",
                           }}
                           onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
                           onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}
@@ -896,19 +900,8 @@ export default function Home() {
                                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
                               </span>
                             )}
-                            <a
-                              href={link.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="transition-colors"
-                              style={{ color: "transparent" }}
-                              onMouseEnter={(e) => { e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.6)"; }}
-                              onMouseLeave={(e) => { e.currentTarget.style.color = "transparent"; }}
-                            >
-                              <ExternalLinkIcon className="w-3.5 h-3.5" />
-                            </a>
                           </div>
-                        </div>
+                        </a>
                       ))}
                     </div>
                   ) : (
