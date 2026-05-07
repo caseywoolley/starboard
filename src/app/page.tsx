@@ -539,7 +539,7 @@ export default function Home() {
           <div className="flex gap-6 px-6 pb-6 flex-1 mt-4">
             {/* Filter sidebar */}
             <aside
-              className="glass w-72 shrink-0 rounded-2xl overflow-hidden self-start sticky top-6"
+              className="filter-sidebar glass w-72 shrink-0 rounded-2xl overflow-hidden self-start sticky top-6"
               style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, boxShadow: glassShadowStyle }}
             >
               {/* Header */}
