@@ -165,30 +165,18 @@ export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
     }
   })();
 
-  // Tag filter — post-filter approach
+  // Resolve tag filter IDs
   let taggedLinkIds: Set<string> | null = null;
   if (rules.tags && rules.tags.length > 0) {
     taggedLinkIds = getTagLinkIds(rules.tags);
     if (taggedLinkIds.has("__no_match__")) return [];
   }
 
-  const baseResults = db
-    .select()
-    .from(links)
-    .where(and(...conditions))
-    .orderBy(primarySort, desc(links.id))
-    .limit(limit)
-    .offset(offset)
-    .all();
-
-  // Post-filter by tag link IDs
-  let filtered = baseResults;
-  if (taggedLinkIds) {
-    filtered = filtered.filter((link) => taggedLinkIds.has(link.id));
-  }
-
-  // Post-filter by rating
+  // Resolve rating filter IDs
+  let ratedLinkIds: Set<string> | null = null;
   if (rules.ratingFilters && rules.ratingFilters.length > 0) {
+    ratedLinkIds = new Set();
+    let first = true;
     for (const rf of rules.ratingFilters) {
       const ratingDef = db
         .select()
@@ -203,7 +191,7 @@ export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
         .where(eq(linkFacets.facetDefinitionId, ratingDef.id))
         .all();
 
-      const qualifyingIds = new Set(
+      const ids = new Set(
         ratedAttachments
           .filter((a) => {
             if (a.numericValue === null) return false;
@@ -214,11 +202,46 @@ export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
           .map((a) => a.linkId)
       );
 
-      filtered = filtered.filter((link) => qualifyingIds.has(link.id));
+      if (first) {
+        ratedLinkIds = ids;
+        first = false;
+      } else {
+        ratedLinkIds = new Set([...ratedLinkIds].filter((id) => ids.has(id)));
+      }
     }
   }
 
-  return filtered;
+  const hasPostFilters = taggedLinkIds !== null || ratedLinkIds !== null;
+
+  if (hasPostFilters) {
+    // Fetch ALL base results, filter in memory, then paginate
+    const allBase = db
+      .select()
+      .from(links)
+      .where(and(...conditions))
+      .orderBy(primarySort, desc(links.id))
+      .all();
+
+    let filtered = allBase;
+    if (taggedLinkIds) {
+      filtered = filtered.filter((link) => taggedLinkIds.has(link.id));
+    }
+    if (ratedLinkIds) {
+      filtered = filtered.filter((link) => ratedLinkIds.has(link.id));
+    }
+
+    return filtered.slice(offset, offset + limit);
+  }
+
+  // No post-filters — use SQL pagination directly
+  return db
+    .select()
+    .from(links)
+    .where(and(...conditions))
+    .orderBy(primarySort, desc(links.id))
+    .limit(limit)
+    .offset(offset)
+    .all();
 }
 
 const RATING_SCALE = 20;

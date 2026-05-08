@@ -66,9 +66,14 @@ function IconsView({ links, ds, theme = "dark", blur = 20 }: { links: Link[]; ds
 function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light" }) {
   const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
   const isLight = theme === "light";
+  const titleColor = isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)";
+  const descColor = isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)";
+  const metaColor = isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)";
+  const hoverBg = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)";
+  const dividerColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)";
 
   return (
-    <div className={isLight ? "divide-y divide-black/10" : "divide-y divide-white/10"}>
+    <div className="divide-y" style={{ borderColor: dividerColor }}>
       {links.map((link) => (
         <a
           key={link.id}
@@ -76,10 +81,8 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-3 px-4 py-2.5 transition-colors group"
-          style={{
-            textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.4)",
-          }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)"; }}
+          style={{ textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.4)" }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = hoverBg; }}
           onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}
         >
           {ds.showFavicon && (
@@ -93,12 +96,12 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
           )}
           <div className="flex-1 min-w-0">
             {ds.showTitle && (
-              <span className="text-[13px] text-white/95 truncate block group-hover:text-white transition-colors">
+              <span className="text-[13px] truncate block group-hover:opacity-80 transition-opacity" style={{ color: titleColor }}>
                 {link.title}
               </span>
             )}
             {ds.showDescription && link.description && (
-              <span className="text-[11px] text-white/40 truncate block">
+              <span className="text-[11px] truncate block" style={{ color: descColor }}>
                 {link.description}
               </span>
             )}
@@ -110,22 +113,21 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
               </span>
             )}
             {ds.showSource && (
-              <span className="text-[10px] uppercase text-white/25 font-medium">
+              <span className="text-[10px] uppercase font-medium" style={{ color: metaColor }}>
                 {link.source?.replace("import_", "")}
               </span>
             )}
             {ds.showVisitCount && (
-              <span className="flex items-center gap-1 text-[11px] text-white/30">
+              <span className="flex items-center gap-1 text-[11px]" style={{ color: descColor }}>
                 <EyeIcon className="w-3 h-3" />
                 {link.visitCount}
               </span>
             )}
             {ds.showDates && (
-              <span className="text-[11px] text-white/25">
+              <span className="text-[11px]" style={{ color: metaColor }}>
                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
               </span>
             )}
-            <ExternalLinkIcon className="w-3.5 h-3.5 text-white/0 group-hover:text-white/40 transition-colors" />
           </div>
         </a>
       ))}
@@ -140,6 +142,9 @@ function CardsView({ links, ds, theme = "dark", blur = 20, opacity = 75 }: { lin
     ? `rgba(255, 255, 255, ${(opacity / 100) * 0.15})`
     : `rgba(255, 255, 255, ${(opacity / 100) * 0.04})`;
   const cardBorder = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
+  const titleColor = isLight ? "#1a1a2e" : "rgba(255,255,255,0.85)";
+  const metaColor = isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.3)";
+  const cardHoverBg = isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)";
 
   return (
     <div className="flex flex-wrap gap-3 p-3">
@@ -156,7 +161,7 @@ function CardsView({ links, ds, theme = "dark", blur = 20, opacity = 75 }: { lin
             backdropFilter: `blur(${blur}px)`,
             WebkitBackdropFilter: `blur(${blur}px)`,
           }}
-          onMouseEnter={(e) => { e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)"; }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
           onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}
         >
           <div className="flex items-center gap-2 mb-1.5">
@@ -170,7 +175,7 @@ function CardsView({ links, ds, theme = "dark", blur = 20, opacity = 75 }: { lin
               />
             )}
             {ds.showTitle && (
-              <span className="text-[12px] font-medium text-white/85 truncate group-hover:text-white transition-colors max-w-[140px]">
+              <span className="text-[12px] font-medium truncate max-w-[140px]" style={{ color: titleColor }}>
                 {link.title}
               </span>
             )}
@@ -182,10 +187,10 @@ function CardsView({ links, ds, theme = "dark", blur = 20, opacity = 75 }: { lin
               </span>
             )}
             {ds.showVisitCount && link.visitCount > 0 && (
-              <span className="text-[10px] text-white/30">{link.visitCount}</span>
+              <span className="text-[10px]" style={{ color: metaColor }}>{link.visitCount}</span>
             )}
             {ds.showSource && (
-              <span className="text-[9px] uppercase text-white/20">
+              <span className="text-[9px] uppercase" style={{ color: isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.2)" }}>
                 {link.source?.replace("import_", "")}
               </span>
             )}

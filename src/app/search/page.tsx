@@ -266,18 +266,23 @@ function SearchPageContent() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Fade gradient below header */}
-        <div
-          className="fixed top-0 left-0 right-0 z-10 pointer-events-none"
-          style={{
-            height: "140px",
-            background: "linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 40%, transparent 100%)",
-          }}
-        />
-
-        <div className="flex gap-6 px-6 pb-6 flex-1">
-          {/* Sidebar — filters */}
-          <aside className="glass bg-white/10 backdrop-blur-sm w-72 shrink-0 rounded-2xl p-5 space-y-5 self-start sticky top-6">
+        <div className="flex gap-6 pb-6 flex-1" style={{ paddingLeft: "24px", paddingRight: "24px" }}>
+          {/* Sidebar — filters — fixed */}
+          <aside
+            className="w-72 rounded-2xl overflow-hidden"
+            style={{
+              position: "fixed",
+              top: "88px",
+              left: "24px",
+              zIndex: 15,
+              background: "rgba(11,14,20,0.75)",
+              backdropFilter: "blur(20px)",
+              WebkitBackdropFilter: "blur(20px)",
+              border: "1px solid rgba(255,255,255,0.12)",
+              boxShadow: "0 4px 16px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.06)",
+            }}
+          >
+            <div className="p-5 space-y-5">
             {/* Search bar */}
             <div className="flex items-center gap-3 rounded-xl px-4 py-3 bg-black/20 border border-white/8">
               <SearchIcon className="w-4 h-4 text-white/30 shrink-0" />
@@ -441,10 +446,11 @@ function SearchPageContent() {
                 </span>
               </div>
             </div>
+            </div>
           </aside>
 
           {/* Main content — results */}
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0" style={{ marginLeft: "304px", maskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)", WebkitMaskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)" }}>
             <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden">
               {results.length === 0 && !loading ? (
                 <div className="flex flex-col items-center justify-center py-20">

@@ -496,11 +496,11 @@ export default function Home() {
     ? `rgba(0, 0, 0, ${Math.min(0.08, glassOpacity * 0.1)})`
     : `rgba(255, 255, 255, ${Math.min(0.08, glassOpacity * 0.11)})`;
   const cardBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.3})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.3})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.15})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.15})`;
   const cardHoverBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.25})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.25})`;
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
@@ -613,24 +613,25 @@ export default function Home() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Fade gradient below header */}
-        <div
-          className="fixed top-0 left-0 right-0 z-10 pointer-events-none"
-          style={{
-            height: "140px",
-            background: isGlassLight
-              ? "linear-gradient(to bottom, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.7) 40%, transparent 100%)"
-              : "linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 40%, transparent 100%)",
-          }}
-        />
+        {/* Scrollable content with mask fade at top */}
 
         {/* Search mode */}
         {searchMode ? (
-          <div className="flex gap-6 px-6 pb-6 flex-1 mt-4">
-            {/* Filter sidebar */}
+          <>
+            {/* Filter sidebar — fixed, never scrolls */}
             <aside
-              className="filter-sidebar glass w-72 shrink-0 rounded-2xl overflow-hidden self-start sticky top-6"
-              style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, boxShadow: glassShadowStyle }}
+              className="filter-sidebar glass w-72 rounded-2xl overflow-hidden"
+              style={{
+                position: "fixed",
+                top: "88px",
+                left: "24px",
+                zIndex: 15,
+                background: glassBg,
+                backdropFilter: `blur(${glassBlur}px)`,
+                WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                borderColor: glassBorder,
+                boxShadow: glassShadowStyle,
+              }}
             >
               {/* Header */}
               <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)" }}>
@@ -941,7 +942,7 @@ export default function Home() {
             </aside>
 
             {/* Main content */}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px", maskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)", WebkitMaskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)" }}>
               <div className="rounded-2xl overflow-hidden" style={{ background: "transparent" }}>
                 {(searchLoading || editLoading) ? (
                   <div className="flex flex-col items-center justify-center py-20" key="loading">
@@ -1106,11 +1107,11 @@ export default function Home() {
                         <span className="text-xs" style={{ color: glassTextMuted }}>Loading more...</span>
                       </div>
                     )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+                   </div>
+                 )}
+               </div>
+             </div>
+          </>
         ) : (
           /* Collection grid */
           <main className="flex-1 px-8 pt-4 pb-8" ref={containerRef}>
