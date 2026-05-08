@@ -73,6 +73,7 @@ function SearchPageContent() {
   const [bgOpacity, setBgOpacity] = useState(40);
   const [bgReady, setBgReady] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadingRef = useRef(false);
 
   const PAGE_SIZE = 50;
 
@@ -117,25 +118,30 @@ function SearchPageContent() {
     } else {
       setLoadingMore(true);
     }
-    const res = await fetch("/api/collections/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filterRules: filters, limit: PAGE_SIZE, offset, totalCount: offset === 0 }),
-    });
-    const data = await res.json();
-    if (offset === 0) {
-      setResults(data.links ?? []);
-      setTotal(data.total ?? (data.links ?? []).length);
-      setLoading(false);
-    } else {
-      setResults((prev) => {
-        const existingIds = new Set(prev.map((l) => l.id));
-        const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
-        return [...prev, ...newLinks];
+    loadingRef.current = true;
+    try {
+      const res = await fetch("/api/collections/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filterRules: filters, limit: PAGE_SIZE, offset, totalCount: offset === 0 }),
       });
-      setLoadingMore(false);
+      const data = await res.json();
+      if (offset === 0) {
+        setResults(data.links ?? []);
+        setTotal(data.total ?? (data.links ?? []).length);
+        setLoading(false);
+      } else {
+        setResults((prev) => {
+          const existingIds = new Set(prev.map((l) => l.id));
+          const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
+          return [...prev, ...newLinks];
+        });
+        setLoadingMore(false);
+      }
+      setHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
+    } finally {
+      loadingRef.current = false;
     }
-    setHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
   }, [filters]);
 
   useEffect(() => {
@@ -145,28 +151,22 @@ function SearchPageContent() {
     loadPage(0, false);
   }, [loadPage]);
 
-  // Stable infinite scroll observer — only depends on sentinel ref
+  // Stable infinite scroll observer — never recreates
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
-          // Read current state directly from DOM/refs to avoid stale closures
+        if (entries[0].isIntersecting && !loadingRef.current) {
           const sentinel = sentinelRef.current;
           if (!sentinel) return;
-          // Use a data attribute to track state without re-creating observer
-          const shouldLoad = sentinel.dataset.hasMore === "true";
-          const isLoading = sentinel.dataset.isLoading === "true";
+          if (sentinel.dataset.hasMore !== "true") return;
           const currentOffset = parseInt(sentinel.dataset.offset || "0");
-
-          if (shouldLoad && !isLoading) {
-            sentinel.dataset.isLoading = "true";
-            loadPage(currentOffset, true).then(() => {
-              sentinel.dataset.isLoading = "false";
-            });
-          }
+          loadingRef.current = true;
+          loadPage(currentOffset, true).finally(() => {
+            loadingRef.current = false;
+          });
         }
       },
       { rootMargin: "300px" }
@@ -174,7 +174,23 @@ function SearchPageContent() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadPage, results.length]);
+  }, [loadPage]);
+
+  // After results update, re-check if sentinel needs more
+  useEffect(() => {
+    if (!sentinelRef.current) return;
+    const sentinel = sentinelRef.current;
+    if (sentinel.dataset.hasMore !== "true") return;
+    if (loadingRef.current) return;
+    const rect = sentinel.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 300) {
+      loadingRef.current = true;
+      const offset = parseInt(sentinel.dataset.offset || "0");
+      loadPage(offset, true).finally(() => {
+        loadingRef.current = false;
+      });
+    }
+  }, [results.length, loadPage]);
 
   async function handleSave() {
     if (!collectionName.trim()) return;
@@ -265,6 +281,27 @@ function SearchPageContent() {
 
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
+
+        {/* Fade strip — matches root background */}
+        <div
+          className="fixed left-0 right-0 pointer-events-none"
+          style={{
+            top: "56px",
+            height: "80px",
+            zIndex: 14,
+            backgroundImage: bgReady ? (bgImage || DEFAULT_BG) : "var(--sb-bg-deep)",
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            backgroundRepeat: "no-repeat",
+            maskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
+          }}
+        >
+          <div
+            className="absolute inset-0"
+            style={{ background: `rgba(0, 0, 0, ${bgOpacity / 100})` }}
+          />
+        </div>
 
         <div className="flex gap-6 pb-6 flex-1" style={{ paddingLeft: "24px", paddingRight: "24px" }}>
           {/* Sidebar — filters — fixed */}
@@ -450,7 +487,7 @@ function SearchPageContent() {
           </aside>
 
           {/* Main content — results */}
-          <div className="flex-1 min-w-0" style={{ marginLeft: "304px", maskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)", WebkitMaskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)" }}>
+          <div className="flex-1 min-w-0" style={{ marginLeft: "304px" }}>
             <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden">
               {results.length === 0 && !loading ? (
                 <div className="flex flex-col items-center justify-center py-20">

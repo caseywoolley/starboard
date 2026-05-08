@@ -144,6 +144,7 @@ export default function Home() {
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSentinelRef = useRef<HTMLDivElement | null>(null);
+  const searchLoadingRef = useRef(false);
 
   const SEARCH_PAGE_SIZE = 50;
 
@@ -224,26 +225,31 @@ export default function Home() {
     } else {
       setSearchLoadingMore(true);
     }
-    const res = await fetch("/api/collections/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filterRules: searchFilters, limit: SEARCH_PAGE_SIZE, offset, totalCount: offset === 0 }),
-    });
-    const data = await res.json();
-    if (offset === 0) {
-      setSearchResults(data.links ?? []);
-      setSearchTotal(data.total ?? (data.links ?? []).length);
-      setSearchLoading(false);
-    } else {
-      setSearchResults((prev) => {
-        const existingIds = new Set(prev.map((l) => l.id));
-        const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
-        return [...prev, ...newLinks];
+    searchLoadingRef.current = true;
+    try {
+      const res = await fetch("/api/collections/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filterRules: searchFilters, limit: SEARCH_PAGE_SIZE, offset, totalCount: offset === 0 }),
       });
-      setSearchLoadingMore(false);
+      const data = await res.json();
+      if (offset === 0) {
+        setSearchResults(data.links ?? []);
+        setSearchTotal(data.total ?? (data.links ?? []).length);
+        setSearchLoading(false);
+      } else {
+        setSearchResults((prev) => {
+          const existingIds = new Set(prev.map((l) => l.id));
+          const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
+          return [...prev, ...newLinks];
+        });
+        setSearchLoadingMore(false);
+      }
+      setSearchHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
+      setHasSearched(true);
+    } finally {
+      searchLoadingRef.current = false;
     }
-    setSearchHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
-    setHasSearched(true);
   }, [searchFilters, searchMode]);
 
   useEffect(() => {
@@ -252,26 +258,22 @@ export default function Home() {
     loadSearchPage(0, false);
   }, [loadSearchPage, searchMode]);
 
-  // Stable infinite scroll for dashboard search
+  // Stable infinite scroll for dashboard search — observer never recreates
   useEffect(() => {
     const el = searchSentinelRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
+        if (entries[0].isIntersecting && !searchLoadingRef.current) {
           const sentinel = searchSentinelRef.current;
           if (!sentinel) return;
-          const shouldLoad = sentinel.dataset.hasMore === "true";
-          const isLoading = sentinel.dataset.isLoading === "true";
+          if (sentinel.dataset.hasMore !== "true") return;
           const currentOffset = parseInt(sentinel.dataset.offset || "0");
-
-          if (shouldLoad && !isLoading) {
-            sentinel.dataset.isLoading = "true";
-            loadSearchPage(currentOffset, true).then(() => {
-              sentinel.dataset.isLoading = "false";
-            });
-          }
+          searchLoadingRef.current = true;
+          loadSearchPage(currentOffset, true).finally(() => {
+            searchLoadingRef.current = false;
+          });
         }
       },
       { rootMargin: "300px" }
@@ -279,7 +281,24 @@ export default function Home() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadSearchPage, searchResults.length]);
+  }, [loadSearchPage]);
+
+  // After results update, re-check if sentinel needs to load more
+  useEffect(() => {
+    if (!searchMode || !searchSentinelRef.current) return;
+    const sentinel = searchSentinelRef.current;
+    if (sentinel.dataset.hasMore !== "true") return;
+    if (searchLoadingRef.current) return;
+    // Check if sentinel is near viewport
+    const rect = sentinel.getBoundingClientRect();
+    if (rect.top < window.innerHeight + 300) {
+      searchLoadingRef.current = true;
+      const offset = parseInt(sentinel.dataset.offset || "0");
+      loadSearchPage(offset, true).finally(() => {
+        searchLoadingRef.current = false;
+      });
+    }
+  }, [searchResults.length, searchMode, loadSearchPage]);
 
   useEffect(() => {
     if (!editingId || editingName) return;
@@ -496,11 +515,11 @@ export default function Home() {
     ? `rgba(0, 0, 0, ${Math.min(0.08, glassOpacity * 0.1)})`
     : `rgba(255, 255, 255, ${Math.min(0.08, glassOpacity * 0.11)})`;
   const cardBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.15})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.15})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
   const cardHoverBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.25})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.25})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.7})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.7})`;
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
@@ -613,7 +632,26 @@ export default function Home() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Scrollable content with mask fade at top */}
+        {/* Fade strip — matches root background, creates illusion of content dissolving behind header */}
+        <div
+          className="fixed left-0 right-0 pointer-events-none"
+          style={{
+            top: "56px",
+            height: "80px",
+            zIndex: 14,
+            backgroundImage: bgImage ? `url(${bgImage})` : "var(--sb-bg-deep)",
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+            backgroundRepeat: "no-repeat",
+            maskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
+          }}
+        >
+          <div
+            className="absolute inset-0"
+            style={{ background: `rgba(0, 0, 0, ${overlayOpacity})` }}
+          />
+        </div>
 
         {/* Search mode */}
         {searchMode ? (
@@ -942,7 +980,7 @@ export default function Home() {
             </aside>
 
             {/* Main content */}
-            <div className="flex-1 min-w-0" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px", maskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)", WebkitMaskImage: "linear-gradient(to bottom, transparent 0px, transparent 30px, black 90px)" }}>
+            <div className="flex-1 min-w-0" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px" }}>
               <div className="rounded-2xl overflow-hidden" style={{ background: "transparent" }}>
                 {(searchLoading || editLoading) ? (
                   <div className="flex flex-col items-center justify-center py-20" key="loading">
