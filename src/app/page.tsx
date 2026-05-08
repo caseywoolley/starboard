@@ -9,7 +9,7 @@ import {
 } from "react-grid-layout";
 import { absoluteStrategy } from "react-grid-layout/core";
 import {
-  SearchIcon, XIcon, GridIcon, ListIcon, ExternalLinkIcon, EyeIcon, SettingsIcon, ArrowLeftIcon, InboxIcon, SaveIcon,
+  SearchIcon, XIcon, GridIcon, ListIcon, ExternalLinkIcon, EyeIcon, SettingsIcon, ArrowLeftIcon, InboxIcon, SaveIcon, ImportIcon,
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
@@ -508,14 +508,33 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Right: settings button */}
-          <button
-            onClick={() => {
-              if (!showSettings) {
-                setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
-              }
-              setShowSettings(!showSettings);
-            }}
+          {/* Right: import and settings buttons */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => window.location.href = "/import"}
+              className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+              style={{
+                background: glassBtnBg,
+                color: glassBtnText,
+                borderColor: glassBtnBorder,
+                borderWidth: "1px",
+                boxShadow: glassShadowStyle,
+                backdropFilter: `blur(${glassBlur}px)`,
+                WebkitBackdropFilter: `blur(${glassBlur}px)`,
+              }}
+              onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity})` : `rgba(11,14,20,${glassOpacity})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = glassBtnBg; e.currentTarget.style.color = glassBtnText; }}
+              title="Import"
+            >
+              <ImportIcon className="w-4.5 h-4.5" />
+            </button>
+            <button
+              onClick={() => {
+                if (!showSettings) {
+                  setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
+                }
+                setShowSettings(!showSettings);
+              }}
             className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
             style={{
               background: glassBtnBg,
@@ -531,7 +550,8 @@ export default function Home() {
             title="Settings"
           >
             <SettingsIcon className="w-4.5 h-4.5" />
-          </button>
+            </button>
+          </div>
         </header>
 
         {/* Search mode */}

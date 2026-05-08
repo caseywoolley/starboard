@@ -1,0 +1,355 @@
+import { db } from "@/lib/db";
+import { links, facetDefinitions, linkFacets, smartCollections } from "@/db/schema";
+import { eq, and } from "drizzle-orm";
+
+const TEMP_USER_ID = "dev-user";
+
+interface StarmarkRow {
+  id: number;
+  url: string;
+  title: string;
+  originalTitle?: string;
+  noteText?: string;
+  note?: string;
+  rating: number;
+  dateAdded: number;
+  lastVisited: number;
+  lastModified: number;
+  visitCount: number;
+  tags?: string[];
+  $types?: Record<string, string>;
+  domain?: string;
+  bookmarkIds?: string[];
+  dateArchived?: number;
+}
+
+interface TagRow {
+  id: number;
+  name: string;
+  folderId?: string;
+}
+
+interface StarmarkTagRow {
+  id: number;
+  tagId: number;
+  starmarkId: number;
+}
+
+interface CollectionRow {
+  id: number;
+  name: string;
+  rating?: { start: number; end: number };
+  tags?: string[];
+  query?: string;
+  sortBy?: string;
+  sortOrder?: string;
+  archived?: boolean;
+  $types?: Record<string, string>;
+}
+
+interface ImportResult {
+  linksImported: number;
+  linksSkipped: number;
+  ratingFacetCreated: boolean;
+  tagFacetsCreated: number;
+  ratingFacetsCreated: number;
+  collectionsImported: number;
+  collectionsSkipped: number;
+  errors: string[];
+}
+
+function parseStarmarksExport(raw: string): {
+  starmarks: StarmarkRow[];
+  tags: TagRow[];
+  starmarkTags: StarmarkTagRow[];
+  collections: CollectionRow[];
+} {
+  const parsed = JSON.parse(raw);
+  const tables = parsed.data?.data ?? [];
+
+  const starmarksTable = tables.find((t: { tableName: string }) => t.tableName === "starmarks");
+  const tagsTable = tables.find((t: { tableName: string }) => t.tableName === "tags");
+  const starmarkTagsTable = tables.find((t: { tableName: string }) => t.tableName === "starmarkTags");
+  const collectionsTable = tables.find((t: { tableName: string }) => t.tableName === "collections");
+
+  return {
+    starmarks: starmarksTable?.rows ?? [],
+    tags: tagsTable?.rows ?? [],
+    starmarkTags: starmarkTagsTable?.rows ?? [],
+    collections: collectionsTable?.rows ?? [],
+  };
+}
+
+function getOrCreateTagFacet(tagName: string): string | null {
+  const trimmed = tagName.trim();
+  if (!trimmed) return null;
+
+  const existing = db
+    .select()
+    .from(facetDefinitions)
+    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, trimmed)))
+    .get();
+
+  if (existing) return existing.id;
+
+  const created = db
+    .insert(facetDefinitions)
+    .values({
+      userId: TEMP_USER_ID,
+      name: trimmed,
+      type: "tag",
+      isPublic: false,
+    })
+    .returning()
+    .get();
+
+  return created.id;
+}
+
+export async function importStarmarks(fileContent: string): Promise<ImportResult> {
+  const result: ImportResult = {
+    linksImported: 0,
+    linksSkipped: 0,
+    ratingFacetCreated: false,
+    tagFacetsCreated: 0,
+    ratingFacetsCreated: 0,
+    collectionsImported: 0,
+    collectionsSkipped: 0,
+    errors: [],
+  };
+
+  let parsed: ReturnType<typeof parseStarmarksExport>;
+  try {
+    parsed = parseStarmarksExport(fileContent);
+  } catch (e) {
+    result.errors.push(`Failed to parse JSON: ${e instanceof Error ? e.message : String(e)}`);
+    return result;
+  }
+
+  const { starmarks, tags, starmarkTags, collections } = parsed;
+
+  if (starmarks.length === 0) {
+    result.errors.push("No starmarks found in export");
+    return result;
+  }
+
+  // ── Build tag lookup from starmarkTags junction table ──
+  // tagId -> tagName (split comma-separated names)
+  const tagIdToNames = new Map<number, string[]>();
+  for (const tag of tags) {
+    const names = tag.name.split(",").map((n) => n.trim()).filter(Boolean);
+    tagIdToNames.set(tag.id, names);
+  }
+
+  // starmarkId -> Set of tag names (from junction table)
+  const starmarkTagMap = new Map<number, Set<string>>();
+  for (const st of starmarkTags) {
+    const tagNames = tagIdToNames.get(st.tagId) ?? [];
+    for (const name of tagNames) {
+      if (!starmarkTagMap.has(st.starmarkId)) {
+        starmarkTagMap.set(st.starmarkId, new Set());
+      }
+      starmarkTagMap.get(st.starmarkId)!.add(name);
+    }
+  }
+
+  // ── Ensure rating facet definition exists ──
+
+  let ratingFacetId: string | null = null;
+  const existingRatingFacet = db
+    .select()
+    .from(facetDefinitions)
+    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, "Starmarks Rating")))
+    .get();
+
+  if (existingRatingFacet) {
+    ratingFacetId = existingRatingFacet.id;
+  } else {
+    const created = db
+      .insert(facetDefinitions)
+      .values({
+        userId: TEMP_USER_ID,
+        name: "Starmarks Rating",
+        type: "rating",
+        color: "#FBBF24",
+        icon: "⭐",
+        description: "Rating imported from Starmarks (1-5 scale)",
+        isPublic: false,
+      })
+      .returning()
+      .get();
+    ratingFacetId = created.id;
+    result.ratingFacetCreated = true;
+  }
+
+  // ── Import starmarks as links ──
+
+  const ratingMap: Record<number, number> = { 1: 20, 2: 40, 3: 60, 4: 80, 5: 100 };
+  const tagFacetCache = new Map<string, string | null>();
+
+  for (const sm of starmarks) {
+    if (sm.url.startsWith("chrome-extension://")) {
+      result.linksSkipped++;
+      continue;
+    }
+
+    const existing = db
+      .select()
+      .from(links)
+      .where(and(eq(links.userId, TEMP_USER_ID), eq(links.url, sm.url)))
+      .get();
+
+    if (existing) {
+      result.linksSkipped++;
+      continue;
+    }
+
+    const title = sm.originalTitle && sm.originalTitle.trim() ? sm.originalTitle : sm.title || "Untitled";
+    const description = sm.noteText && sm.noteText.trim() ? sm.noteText : null;
+
+    const capturedAt = sm.dateAdded > 0 ? new Date(sm.dateAdded) : undefined;
+    const lastVisitedAt = sm.lastVisited > 0 ? new Date(sm.lastVisited) : undefined;
+    const lastModifiedAt = sm.lastModified > 0 ? new Date(sm.lastModified) : undefined;
+
+    // Combine tags from inline array and junction table
+    const allTagNames = new Set<string>();
+    for (const t of sm.tags ?? []) {
+      if (t.trim()) allTagNames.add(t.trim());
+    }
+    for (const t of starmarkTagMap.get(sm.id) ?? new Set<string>()) {
+      allTagNames.add(t);
+    }
+
+    try {
+      const link = db
+        .insert(links)
+        .values({
+          userId: TEMP_USER_ID,
+          url: sm.url,
+          title,
+          description,
+          source: "import_starmarks",
+          capturedAt: capturedAt ?? new Date(),
+          lastVisitedAt: lastVisitedAt ?? null,
+          lastModifiedAt: lastModifiedAt ?? null,
+          visitCount: sm.visitCount ?? 0,
+          isPublic: false,
+        })
+        .returning()
+        .get();
+
+      result.linksImported++;
+
+      // Rating facet
+      if (sm.rating > 0 && ratingFacetId) {
+        const numericValue = ratingMap[sm.rating] ?? 0;
+        db.insert(linkFacets).values({
+          linkId: link.id,
+          facetDefinitionId: ratingFacetId,
+          userId: TEMP_USER_ID,
+          numericValue,
+        }).run();
+        result.ratingFacetsCreated++;
+      }
+
+      // Tag facets
+      for (const tagName of allTagNames) {
+        let facetId = tagFacetCache.get(tagName);
+        if (facetId === undefined) {
+          facetId = getOrCreateTagFacet(tagName);
+          tagFacetCache.set(tagName, facetId);
+          if (facetId) result.tagFacetsCreated++;
+        }
+        if (facetId) {
+          db.insert(linkFacets).values({
+            linkId: link.id,
+            facetDefinitionId: facetId,
+            userId: TEMP_USER_ID,
+          }).run();
+        }
+      }
+    } catch (e) {
+      result.errors.push(`Failed to import starmark ${sm.id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // ── Import collections as smart collections ──
+
+  const existingCollections = db
+    .select({ name: smartCollections.name })
+    .from(smartCollections)
+    .where(eq(smartCollections.userId, TEMP_USER_ID))
+    .all();
+  const existingCollectionNames = new Set(existingCollections.map((c) => c.name));
+
+  for (const col of collections) {
+    if (col.archived) {
+      result.collectionsSkipped++;
+      continue;
+    }
+
+    if (existingCollectionNames.has(col.name || "Imported Collection")) {
+      result.collectionsSkipped++;
+      continue;
+    }
+
+    try {
+      const filterRules: Record<string, unknown> = {};
+
+      if (col.query && col.query.trim()) {
+        filterRules.textQuery = col.query.trim();
+      }
+
+      if (col.tags && col.tags.length > 0) {
+        filterRules.tags = col.tags;
+      }
+
+      if (col.rating) {
+        filterRules.ratingFilters = [
+          {
+            facetName: "Starmarks Rating",
+            min: col.rating.start > 0 ? ratingMap[col.rating.start] : undefined,
+            max: col.rating.end > 0 ? ratingMap[col.rating.end] : undefined,
+          },
+        ];
+      }
+
+      const sortField = col.sortBy === "visitCount" ? "visit_count" : col.sortBy === "lastVisited" ? "last_visited" : "date_captured";
+
+      if (col.sortBy) {
+        filterRules.sort = {
+          field: sortField,
+          direction: (col.sortOrder === "asc" ? "asc" : "desc") as "asc" | "desc",
+        };
+      }
+
+      if (Object.keys(filterRules).length === 0) {
+        filterRules.textQuery = "";
+      }
+
+      db.insert(smartCollections).values({
+        userId: TEMP_USER_ID,
+        name: col.name || "Imported Collection",
+        description: `Imported from Starmarks (id: ${col.id})`,
+        filterRules,
+        displaySettings: {
+          viewMode: "icons",
+          showFavicon: true,
+          showTitle: true,
+          showDescription: false,
+          showRating: true,
+          showDates: false,
+          showVisitCount: false,
+          showSource: false,
+        },
+      }).run();
+
+      existingCollectionNames.add(col.name || "Imported Collection");
+      result.collectionsImported++;
+    } catch (e) {
+      result.errors.push(`Failed to import collection "${col.name}": ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  return result;
+}

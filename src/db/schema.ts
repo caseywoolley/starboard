@@ -21,7 +21,7 @@ export const links = sqliteTable(
     lastModifiedAt: integer("last_modified_at", { mode: "timestamp" }),
     visitCount: integer("visit_count").notNull().default(0),
     source: text("source", {
-      enum: ["extension", "import_twitter", "import_reddit", "manual", "api"],
+      enum: ["extension", "import_twitter", "import_reddit", "import_starmarks", "manual", "api"],
     }).notNull(),
     extractedContent: text("extracted_content"),
     isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),

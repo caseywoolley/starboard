@@ -43,7 +43,7 @@ export type UserSettings = InferSelectModel<typeof userSettings>;
 export type NewUserSettings = InferInsertModel<typeof userSettings>;
 
 export type FacetType = "rating" | "tag" | "text" | "rating_text" | "link";
-export type LinkSource = "extension" | "import_twitter" | "import_reddit" | "manual" | "api";
+export type LinkSource = "extension" | "import_twitter" | "import_reddit" | "import_starmarks" | "manual" | "api";
 export type SortBy = "date_captured" | "date_rated" | "visit_count" | "random";
 
 export type DisplaySettings = {
