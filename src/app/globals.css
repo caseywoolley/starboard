@@ -36,7 +36,7 @@
   --sb-radius-md: 10px;
   --sb-radius-lg: 14px;
 
-  --font-display: var(--font-instrument), Georgia, serif;
+  --font-display: var(--font-display), serif;
   --font-body: var(--font-dm-sans), system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), monospace;
 }

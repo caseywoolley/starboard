@@ -470,9 +470,9 @@ export default function Home() {
           <button
             onClick={() => searchMode ? exitSearch() : window.location.href = "/"}
             className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
-            style={{ fontFamily: "system-ui, -apple-system, sans-serif", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
+            style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
           >
-            Starboard
+            starboard
           </button>
 
           {/* Centered search bar */}
