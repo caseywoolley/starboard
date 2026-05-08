@@ -156,13 +156,14 @@ export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
   }
 
   const sortDir = rules.sort?.direction === "asc" ? asc : desc;
-  let orderBy: ReturnType<typeof desc>;
-  switch (rules.sort?.field) {
-    case "last_visited": orderBy = sortDir(links.lastVisitedAt); break;
-    case "visit_count": orderBy = sortDir(links.visitCount); break;
-    case "title": orderBy = sortDir(links.title); break;
-    default: orderBy = sortDir(links.capturedAt);
-  }
+  const primarySort = (() => {
+    switch (rules.sort?.field) {
+      case "last_visited": return sortDir(links.lastVisitedAt);
+      case "visit_count": return sortDir(links.visitCount);
+      case "title": return sortDir(links.title);
+      default: return sortDir(links.capturedAt);
+    }
+  })();
 
   // Tag filter — post-filter approach
   let taggedLinkIds: Set<string> | null = null;
@@ -175,7 +176,7 @@ export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
     .select()
     .from(links)
     .where(and(...conditions))
-    .orderBy(orderBy)
+    .orderBy(primarySort, desc(links.id))
     .limit(limit)
     .offset(offset)
     .all();

@@ -235,7 +235,11 @@ export default function Home() {
       setSearchTotal(data.total ?? (data.links ?? []).length);
       setSearchLoading(false);
     } else {
-      setSearchResults((prev) => [...prev, ...(data.links ?? [])]);
+      setSearchResults((prev) => {
+        const existingIds = new Set(prev.map((l) => l.id));
+        const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
+        return [...prev, ...newLinks];
+      });
       setSearchLoadingMore(false);
     }
     setSearchHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
@@ -275,7 +279,7 @@ export default function Home() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadSearchPage]);
+  }, [loadSearchPage, searchResults.length]);
 
   useEffect(() => {
     if (!editingId || editingName) return;
@@ -469,32 +473,34 @@ export default function Home() {
   const glassShadow = (pendingGlass.shadow ?? 30) / 100;
   const isGlassLight = pendingGlass.theme === "glass-light";
   const glassBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.9})`
-    : `rgba(11, 14, 20, ${glassOpacity})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
   const glassBorder = isGlassLight
-    ? `rgba(0, 0, 0, ${Math.min(0.15, glassOpacity * 0.15)})`
-    : `rgba(255, 255, 255, ${Math.min(0.12, glassOpacity * 0.16)})`;
+    ? `rgba(0, 0, 0, ${Math.min(0.12, glassOpacity * 0.12)})`
+    : `rgba(255, 255, 255, ${Math.min(0.1, glassOpacity * 0.13)})`;
   const glassInset = isGlassLight
-    ? `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.5})`
-    : `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.06})`;
+    ? `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.3})`
+    : `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.04})`;
   const glassText = isGlassLight ? "#1a1a2e" : "#e2e8f0";
-  const glassTextSecondary = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.6)";
-  const glassTextMuted = isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.4)";
-  const glassContentBg = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.04})` : `rgba(255,255,255,${glassOpacity * 0.04})`;
+  const glassTextSecondary = isGlassLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.6)";
+  const glassTextMuted = isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)";
+  const glassContentBg = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.03})` : `rgba(255,255,255,${glassOpacity * 0.03})`;
   const glassShadowStyle = isGlassLight
-    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.2}), ${glassInset}`
-    : `0 4px 16px rgba(0, 0, 0, ${glassShadow}), ${glassInset}`;
+    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.15}), ${glassInset}`
+    : `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.8}), ${glassInset}`;
   const glassBtnBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.7})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.7})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
   const glassBtnText = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)";
   const glassBtnBorder = isGlassLight
-    ? `rgba(0, 0, 0, ${Math.min(0.1, glassOpacity * 0.12)})`
-    : `rgba(255, 255, 255, ${Math.min(0.1, glassOpacity * 0.14)})`;
-  const cardBg = glassBg;
+    ? `rgba(0, 0, 0, ${Math.min(0.08, glassOpacity * 0.1)})`
+    : `rgba(255, 255, 255, ${Math.min(0.08, glassOpacity * 0.11)})`;
+  const cardBg = isGlassLight
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.3})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.3})`;
   const cardHoverBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.85})`
-    : `rgba(11, 14, 20, ${glassOpacity + 0.05})`;
+    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
+    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
@@ -514,8 +520,8 @@ export default function Home() {
 
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
-        {/* Header */}
-        <header className="flex items-center gap-4 px-8 py-4 mx-6 mt-4" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
+        {/* Header — fixed, always visible */}
+        <header className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
           {/* Left: Starboard name */}
           <button
             onClick={() => searchMode ? exitSearch() : window.location.href = "/"}
@@ -603,6 +609,20 @@ export default function Home() {
             </button>
           </div>
         </header>
+
+        {/* Spacer for fixed header */}
+        <div className="shrink-0" style={{ height: "88px" }} />
+
+        {/* Fade gradient below header */}
+        <div
+          className="fixed top-0 left-0 right-0 z-10 pointer-events-none"
+          style={{
+            height: "140px",
+            background: isGlassLight
+              ? "linear-gradient(to bottom, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.7) 40%, transparent 100%)"
+              : "linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 40%, transparent 100%)",
+          }}
+        />
 
         {/* Search mode */}
         {searchMode ? (

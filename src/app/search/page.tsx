@@ -128,7 +128,11 @@ function SearchPageContent() {
       setTotal(data.total ?? (data.links ?? []).length);
       setLoading(false);
     } else {
-      setResults((prev) => [...prev, ...(data.links ?? [])]);
+      setResults((prev) => {
+        const existingIds = new Set(prev.map((l) => l.id));
+        const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
+        return [...prev, ...newLinks];
+      });
       setLoadingMore(false);
     }
     setHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
@@ -170,7 +174,7 @@ function SearchPageContent() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadPage]);
+  }, [loadPage, results.length]);
 
   async function handleSave() {
     if (!collectionName.trim()) return;
@@ -243,8 +247,8 @@ function SearchPageContent() {
 
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
-        {/* Header */}
-        <header className="glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl mb-6">
+        {/* Header — fixed, always visible */}
+        <header className="fixed top-0 left-0 right-0 z-20 glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push("/")}
@@ -258,6 +262,18 @@ function SearchPageContent() {
             </span>
           </div>
         </header>
+
+        {/* Spacer for fixed header */}
+        <div className="shrink-0" style={{ height: "88px" }} />
+
+        {/* Fade gradient below header */}
+        <div
+          className="fixed top-0 left-0 right-0 z-10 pointer-events-none"
+          style={{
+            height: "140px",
+            background: "linear-gradient(to bottom, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.3) 40%, transparent 100%)",
+          }}
+        />
 
         <div className="flex gap-6 px-6 pb-6 flex-1">
           {/* Sidebar — filters */}
