@@ -356,6 +356,17 @@ export function CollectionCard({
               </div>
             )}
           </>
+        ) : ds.viewMode === "list" ? (
+          <>
+            <ListView links={links} ds={ds} theme={glassTheme} />
+            {hasMore && (
+              <div ref={sentinelRef} className="flex items-center justify-center py-3">
+                {loadingMore && (
+                  <div className="w-3 h-3 border border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                )}
+              </div>
+            )}
+          </>
         ) : (
           <>
             <CardsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} opacity={glassOpacity} />

@@ -82,7 +82,7 @@ const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
     const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=${size}`;
+    return `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=${size}`;
   } catch {
     return "";
   }
@@ -526,7 +526,7 @@ export default function Home() {
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
       {/* Background image */}
       <div
-        className="fixed inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
+        className="fixed inset-0 bg-cover bg-center bg-no-repeat"
         style={{
           backgroundImage: bgImage ? `url(${bgImage})` : "none",
           opacity: bgImage ? 1 : 0,
@@ -633,19 +633,20 @@ export default function Home() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Fade strip — matches root background, creates illusion of content dissolving behind header */}
+        {/* Fade strip — perfectly aligned background with mask dissolve */}
         <div
           className="fixed left-0 right-0 pointer-events-none"
           style={{
-            top: "56px",
-            height: "80px",
+            top: "0px",
+            height: "140px",
             zIndex: 14,
             backgroundImage: bgImage ? `url(${bgImage})` : "var(--sb-bg-deep)",
             backgroundSize: "cover",
             backgroundPosition: "center",
+            backgroundAttachment: "fixed",
             backgroundRepeat: "no-repeat",
-            maskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
-            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
+            maskImage: "linear-gradient(to bottom, black 0%, black 30%, black 70%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 30%, black 70%, transparent 100%)",
           }}
         >
           <div
@@ -662,7 +663,7 @@ export default function Home() {
               className="filter-sidebar glass w-72 rounded-2xl overflow-hidden"
               style={{
                 position: "fixed",
-                top: "88px",
+                top: "140px",
                 left: "24px",
                 zIndex: 15,
                 background: glassBg,
@@ -981,7 +982,7 @@ export default function Home() {
             </aside>
 
             {/* Main content */}
-            <div className="flex-1 min-w-0" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px" }}>
+            <div className="flex-1 min-w-0" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px", paddingTop: "48px" }}>
               <div className="rounded-2xl overflow-hidden" style={{ background: "transparent" }}>
                 {(searchLoading || editLoading) ? (
                   <div className="flex flex-col items-center justify-center py-20" key="loading">
@@ -1153,7 +1154,7 @@ export default function Home() {
           </>
         ) : (
           /* Collection grid */
-          <main className="flex-1 px-8 pt-4 pb-8" ref={containerRef}>
+          <main className="flex-1 px-8 pt-[48] pb-8" ref={containerRef}>
             {loading ? (
               <div className="flex items-center justify-center h-[60vh]">
                 <span className="text-[14px] text-white/30">Loading...</span>

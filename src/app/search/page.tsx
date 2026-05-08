@@ -3,7 +3,7 @@
 import { ChevronRightIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
 import type { DisplaySettings, FilterRules, Link, LinkSource } from "@/types";
 import { ExternalLinkIcon, EyeIcon } from "@/components/icons";
-import { Suspense, useCallback, useEffect, useState, useRef } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 const defaultDisplay: DisplaySettings = {
@@ -47,7 +47,7 @@ const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
     const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=${size}`;
+    return `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=${size}`;
   } catch {
     return "";
   }
@@ -282,19 +282,20 @@ function SearchPageContent() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Fade strip — matches root background */}
+        {/* Fade strip — perfectly aligned background with mask dissolve */}
         <div
           className="fixed left-0 right-0 pointer-events-none"
           style={{
-            top: "56px",
-            height: "80px",
+            top: "0px",
+            height: "140px",
             zIndex: 14,
             backgroundImage: bgReady ? (bgImage || DEFAULT_BG) : "var(--sb-bg-deep)",
             backgroundSize: "cover",
             backgroundPosition: "center",
+            backgroundAttachment: "fixed",
             backgroundRepeat: "no-repeat",
-            maskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
-            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 40%, transparent 100%)",
+            maskImage: "linear-gradient(to bottom, black 0%, black 30%, black 70%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 30%, black 70%, transparent 100%)",
           }}
         >
           <div
