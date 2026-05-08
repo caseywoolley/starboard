@@ -2,16 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { smartCollections } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
-import { executeFilterRules } from "@/lib/query-builder";
+import { executeFilterRules, enrichWithFacets, countFilterRules } from "@/lib/query-builder";
 import type { FilterRules } from "@/types";
 
 const TEMP_USER_ID = "dev-user";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  const { searchParams } = new URL(request.url);
 
   const collection = db
     .select()
@@ -24,7 +25,18 @@ export async function GET(
   }
 
   const filterRules = collection.filterRules as FilterRules;
-  const results = executeFilterRules(filterRules);
+  const limit = Math.min(parseInt(searchParams.get("limit") ?? "20"), 100);
+  const offset = parseInt(searchParams.get("offset") ?? "0");
+  const countOnly = searchParams.get("count") === "true";
 
-  return NextResponse.json({ links: results, count: results.length });
+  if (countOnly) {
+    const total = countFilterRules(filterRules);
+    return NextResponse.json({ total });
+  }
+
+  const results = executeFilterRules(filterRules, limit, offset);
+  const enriched = enrichWithFacets(results);
+  const total = countFilterRules(filterRules);
+
+  return NextResponse.json({ links: enriched, count: enriched.length, total });
 }

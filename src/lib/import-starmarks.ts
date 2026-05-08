@@ -301,7 +301,19 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
       }
 
       if (col.tags && col.tags.length > 0) {
-        filterRules.tags = col.tags;
+        // Convert tag IDs to names (split comma-separated)
+        const tagNames = new Set<string>();
+        for (const tagId of col.tags) {
+          const names = tagIdToNames.get(tagId as unknown as number);
+          if (names) {
+            for (const n of names) tagNames.add(n);
+          } else if (typeof tagId === "string") {
+            tagNames.add(tagId);
+          }
+        }
+        if (tagNames.size > 0) {
+          filterRules.tags = [...tagNames];
+        }
       }
 
       if (col.rating) {

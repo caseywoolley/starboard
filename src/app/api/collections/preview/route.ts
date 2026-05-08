@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { executeFilterRules, enrichWithFacets } from "@/lib/query-builder";
+import { executeFilterRules, enrichWithFacets, countFilterRules } from "@/lib/query-builder";
 import type { FilterRules } from "@/types";
 
 export async function POST(request: NextRequest) {
@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const total = totalCount ? executeFilterRules(filterRules, 100000, 0).length : undefined;
+  const total = totalCount ? countFilterRules(filterRules) : undefined;
   const results = executeFilterRules(filterRules, limit, offset);
   const enriched = enrichWithFacets(results);
   return NextResponse.json({ links: enriched, count: enriched.length, total });

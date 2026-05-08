@@ -248,23 +248,34 @@ export default function Home() {
     loadSearchPage(0, false);
   }, [loadSearchPage, searchMode]);
 
-  // Infinite scroll for dashboard search
+  // Stable infinite scroll for dashboard search
   useEffect(() => {
     const el = searchSentinelRef.current;
-    if (!el || !searchHasMore || searchLoadingMore || searchLoading) return;
+    if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting) {
-          loadSearchPage(searchResults.length, true);
+          const sentinel = searchSentinelRef.current;
+          if (!sentinel) return;
+          const shouldLoad = sentinel.dataset.hasMore === "true";
+          const isLoading = sentinel.dataset.isLoading === "true";
+          const currentOffset = parseInt(sentinel.dataset.offset || "0");
+
+          if (shouldLoad && !isLoading) {
+            sentinel.dataset.isLoading = "true";
+            loadSearchPage(currentOffset, true).then(() => {
+              sentinel.dataset.isLoading = "false";
+            });
+          }
         }
       },
-      { rootMargin: "200px" }
+      { rootMargin: "300px" }
     );
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [searchHasMore, searchLoadingMore, searchLoading, searchResults.length, loadSearchPage]);
+  }, [loadSearchPage]);
 
   useEffect(() => {
     if (!editingId || editingName) return;
@@ -829,7 +840,7 @@ export default function Home() {
                   {availableTags.length > 0 && (
                     <div className="p-3 rounded-xl mb-3" style={{ background: glassContentBg, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)" }`, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
                       <span className="text-[10px] uppercase tracking-wider font-semibold block mb-2" style={{ color: isGlassLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)" }}>Tags</span>
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1" style={{ scrollbarWidth: "thin" }}>
                         {availableTags.map((tag) => (
                           <button
                             key={tag}
@@ -1062,7 +1073,13 @@ export default function Home() {
                   </div>
                 )}
                 {searchResults.length > 0 && (
-                  <div ref={searchSentinelRef} className="flex items-center justify-center py-6">
+                  <div
+                    ref={searchSentinelRef}
+                    className="flex items-center justify-center py-6"
+                    data-has-more={searchHasMore ? "true" : "false"}
+                    data-is-loading={searchLoadingMore ? "true" : "false"}
+                    data-offset={searchResults.length}
+                  >
                     {searchLoadingMore && (
                       <div className="flex items-center gap-2">
                         <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />

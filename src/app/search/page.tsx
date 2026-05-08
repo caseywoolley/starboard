@@ -136,26 +136,41 @@ function SearchPageContent() {
 
   useEffect(() => {
     setResults([]);
+    setTotal(0);
+    setHasMore(false);
     loadPage(0, false);
   }, [loadPage]);
 
-  // Infinite scroll observer
+  // Stable infinite scroll observer — only depends on sentinel ref
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !hasMore || loadingMore || loading) return;
+    if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting) {
-          loadPage(results.length, true);
+          // Read current state directly from DOM/refs to avoid stale closures
+          const sentinel = sentinelRef.current;
+          if (!sentinel) return;
+          // Use a data attribute to track state without re-creating observer
+          const shouldLoad = sentinel.dataset.hasMore === "true";
+          const isLoading = sentinel.dataset.isLoading === "true";
+          const currentOffset = parseInt(sentinel.dataset.offset || "0");
+
+          if (shouldLoad && !isLoading) {
+            sentinel.dataset.isLoading = "true";
+            loadPage(currentOffset, true).then(() => {
+              sentinel.dataset.isLoading = "false";
+            });
+          }
         }
       },
-      { rootMargin: "200px" }
+      { rootMargin: "300px" }
     );
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, loadingMore, loading, results.length, loadPage]);
+  }, [loadPage]);
 
   async function handleSave() {
     if (!collectionName.trim()) return;
@@ -272,7 +287,7 @@ function SearchPageContent() {
             {availableTags.length > 0 && (
               <div>
                 <span className="text-[11px] uppercase tracking-wider text-white/30 font-semibold block mb-2">Tags</span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1" style={{ scrollbarWidth: "thin" }}>
                   {availableTags.map((tag) => (
                     <button
                       key={tag}
@@ -535,7 +550,13 @@ function SearchPageContent() {
                 </div>
               )}
               {results.length > 0 && (
-                <div ref={sentinelRef} className="flex items-center justify-center py-6">
+                <div
+                  ref={sentinelRef}
+                  className="flex items-center justify-center py-6"
+                  data-has-more={hasMore ? "true" : "false"}
+                  data-is-loading={loadingMore ? "true" : "false"}
+                  data-offset={results.length}
+                >
                   {loadingMore && (
                     <div className="flex items-center gap-2">
                       <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />

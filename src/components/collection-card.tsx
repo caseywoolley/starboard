@@ -1,14 +1,13 @@
 "use client";
 
+import { useEffect, useState, useRef, useCallback } from "react";
 import { ExternalLinkIcon, EyeIcon } from "./icons";
-import { useEffect, useState } from "react";
-
-import type { DisplaySettings } from "@/types";
-import type { Link } from "@/types";
+import type { DisplaySettings, Link } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
+const CARD_PAGE_SIZE = 15;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
@@ -99,24 +98,34 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
               </span>
             )}
             {ds.showDescription && link.description && (
-              <span className="text-[11px] text-white/60 truncate block">
+              <span className="text-[11px] text-white/40 truncate block">
                 {link.description}
               </span>
             )}
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            {ds.showVisitCount && link.visitCount > 0 && (
-              <span className="flex items-center gap-1 text-[10px] text-white/55">
+            {ds.showRating && (
+              <span className="text-[12px] text-yellow-400">
+                {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+              </span>
+            )}
+            {ds.showSource && (
+              <span className="text-[10px] uppercase text-white/25 font-medium">
+                {link.source?.replace("import_", "")}
+              </span>
+            )}
+            {ds.showVisitCount && (
+              <span className="flex items-center gap-1 text-[11px] text-white/30">
                 <EyeIcon className="w-3 h-3" />
                 {link.visitCount}
               </span>
             )}
             {ds.showDates && (
-              <span className="text-[10px] text-white/50">
+              <span className="text-[11px] text-white/25">
                 {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
               </span>
             )}
-            <ExternalLinkIcon className="w-3 h-3 text-white/0 group-hover:text-white/60 transition-colors" />
+            <ExternalLinkIcon className="w-3.5 h-3.5 text-white/0 group-hover:text-white/40 transition-colors" />
           </div>
         </a>
       ))}
@@ -125,63 +134,59 @@ function ListView({ links, ds, theme = "dark" }: { links: Link[]; ds: DisplaySet
 }
 
 function CardsView({ links, ds, theme = "dark", blur = 20, opacity = 75 }: { links: Link[]; ds: DisplaySettings; theme?: "dark" | "light"; blur?: number; opacity?: number }) {
-  const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
   const isLight = theme === "light";
+  const favSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
   const cardBg = isLight
-    ? `rgba(255, 255, 255, ${(opacity / 100) * 0.7})`
-    : `rgba(11, 14, 20, ${(opacity / 100) * 0.7})`;
-  const cardBorder = isLight ? "border-black/10" : "border-white/10";
-  const cardHoverBg = isLight ? "hover:bg-white/90" : "hover:bg-white/12";
-  const cardHoverBorder = isLight ? "hover:border-black/15" : "hover:border-white/14";
-  const titleColor = isLight ? "text-[#1a1a2e]" : "text-white";
-  const descColor = isLight ? "text-black/55" : "text-white/75";
-  const metaColor = isLight ? "text-black/45" : "text-white/65";
-  const titleShadow = isLight ? "none" : "0 1px 2px rgba(0,0,0,0.4)";
+    ? `rgba(255, 255, 255, ${(opacity / 100) * 0.15})`
+    : `rgba(255, 255, 255, ${(opacity / 100) * 0.04})`;
+  const cardBorder = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
 
   return (
-    <div
-      className="p-3 content-start"
-      style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(auto-fill, minmax(160px, 1fr))`,
-        gap: 8,
-      }}
-    >
+    <div className="flex flex-wrap gap-3 p-3">
       {links.map((link) => (
         <a
           key={link.id}
           href={link.url}
           target="_blank"
           rel="noopener noreferrer"
-          className={`p-3 rounded-lg border transition-all group ${cardBorder} ${cardHoverBg} ${cardHoverBorder}`}
-          style={{ background: cardBg }}
+          className="p-3 rounded-xl border transition-all group shrink-0"
+          style={{
+            background: cardBg,
+            borderColor: cardBorder,
+            backdropFilter: `blur(${blur}px)`,
+            WebkitBackdropFilter: `blur(${blur}px)`,
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}
         >
           <div className="flex items-center gap-2 mb-1.5">
             {ds.showFavicon && (
               <img
-                src={getFaviconUrl(link.url, cardFavSize)}
+                src={getFaviconUrl(link.url, favSize)}
                 alt=""
-                style={{ width: cardFavSize, height: cardFavSize }}
-                className="rounded-sm shrink-0"
+                style={{ width: favSize, height: favSize }}
+                className="rounded-sm"
                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
               />
             )}
             {ds.showTitle && (
-              <span className={`text-[12px] font-medium truncate group-hover:opacity-100 transition-colors ${titleColor}`} style={{ textShadow: titleShadow }}>
+              <span className="text-[12px] font-medium text-white/85 truncate group-hover:text-white transition-colors max-w-[140px]">
                 {link.title}
               </span>
             )}
           </div>
-          {ds.showDescription && link.description && (
-            <p className={`text-[11px] line-clamp-2 ${descColor}`}>{link.description}</p>
-          )}
-          <div className="flex items-center gap-2 mt-2">
-            {ds.showVisitCount && link.visitCount > 0 && (
-              <span className={`text-[10px] ${metaColor}`}>{link.visitCount} visits</span>
+          <div className="flex items-center gap-2 mt-1">
+            {ds.showRating && (
+              <span className="text-[10px] text-yellow-400">
+                {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+              </span>
             )}
-            {ds.showDates && (
-              <span className={`text-[10px] ${metaColor}`}>
-                {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
+            {ds.showVisitCount && link.visitCount > 0 && (
+              <span className="text-[10px] text-white/30">{link.visitCount}</span>
+            )}
+            {ds.showSource && (
+              <span className="text-[9px] uppercase text-white/20">
+                {link.source?.replace("import_", "")}
               </span>
             )}
           </div>
@@ -213,12 +218,59 @@ export function CollectionCard({
   glassShadow?: number;
 }) {
   const [links, setLinks] = useState<Link[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const loadedRef = useRef(false);
 
-  useEffect(() => {
-    fetch(`/api/collections/${collection.id}/links`)
-      .then((r) => r.json())
-      .then((data) => setLinks(data.links ?? []));
+  const loadLinks = useCallback(async (offset = 0, append = false) => {
+    if (offset === 0) {
+      setLoading(true);
+    } else {
+      setLoadingMore(true);
+    }
+    try {
+      const res = await fetch(`/api/collections/${collection.id}/links?limit=${CARD_PAGE_SIZE}&offset=${offset}`);
+      const data = await res.json();
+      if (offset === 0) {
+        setLinks(data.links ?? []);
+      } else {
+        setLinks((prev) => [...prev, ...(data.links ?? [])]);
+      }
+      setTotal(data.total ?? 0);
+      setHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
   }, [collection.id]);
+
+  // Initial load — only once
+  useEffect(() => {
+    if (loadedRef.current) return;
+    loadedRef.current = true;
+    loadLinks(0, false);
+  }, [loadLinks]);
+
+  // Infinite scroll within card
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loadingMore) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          loadLinks(links.length, true);
+        }
+      },
+      { rootMargin: "100px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, links.length, loadLinks]);
 
   const ds = collection.displaySettings;
   const isIconOnly = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
@@ -235,12 +287,12 @@ export function CollectionCard({
     ? `0 4px 16px rgba(0, 0, 0, ${shadowPct * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
     : `0 4px 16px rgba(0, 0, 0, ${shadowPct}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
   const cardText = isLight ? "#1a1a2e" : "#fff";
-  const cardTextSecondary = isLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.65)";
-  const cardTextMuted = isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.5)";
   const cardContentBg = isLight ? `rgba(0,0,0,${opacityPct * 0.04})` : `rgba(255,255,255,${opacityPct * 0.04})`;
   const cardHoverBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.95})`
     : `rgba(11, 14, 20, ${opacityPct + 0.05})`;
+
+  const displayTotal = total > 0 ? total : links.length;
 
   return (
     <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
@@ -254,7 +306,7 @@ export function CollectionCard({
             color: isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.6)",
             border: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`,
           }}>
-            {links.length}
+            {loading ? "..." : displayTotal}
           </span>
         </div>
         <button
@@ -280,14 +332,36 @@ export function CollectionCard({
       </div>
 
       <div className="flex-1 overflow-y-auto" style={{ background: cardContentBg }}>
-        {links.length === 0 ? (
+        {loading && links.length === 0 ? (
           <div className="flex items-center justify-center py-8">
-            <span className="text-[12px] text-white/50">No matching links</span>
+            <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+          </div>
+        ) : links.length === 0 ? (
+          <div className="flex items-center justify-center py-8">
+            <span className="text-[12px]" style={{ color: isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.5)" }}>No matching links</span>
           </div>
         ) : isIconOnly ? (
-          <IconsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} />
+          <>
+            <IconsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} />
+            {hasMore && (
+              <div ref={sentinelRef} className="flex items-center justify-center py-3">
+                {loadingMore && (
+                  <div className="w-3 h-3 border border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                )}
+              </div>
+            )}
+          </>
         ) : (
-          <CardsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} opacity={glassOpacity} />
+          <>
+            <CardsView links={links} ds={ds} theme={glassTheme} blur={glassBlur} opacity={glassOpacity} />
+            {hasMore && (
+              <div ref={sentinelRef} className="flex items-center justify-center py-3">
+                {loadingMore && (
+                  <div className="w-3 h-3 border border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
