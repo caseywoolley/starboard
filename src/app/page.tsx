@@ -390,6 +390,7 @@ export default function Home() {
 
   function doExitSearch() {
     setShowUnsavedModal(false);
+    searchLoadingRef.current = false;
     setSearchMode(false);
     setEditingId(null);
     setSearchFilters(defaultFilters);
