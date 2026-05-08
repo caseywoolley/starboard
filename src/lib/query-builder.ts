@@ -1,11 +1,11 @@
 import { db } from "@/lib/db";
 import { links, linkFacets, facetDefinitions } from "@/db/schema";
 import { eq, and, gte, lte, desc, asc, like, sql, inArray } from "drizzle-orm";
-import type { FilterRules, LinkSource } from "@/types";
+import type { FilterRules, LinkSource, Link } from "@/types";
 
 const TEMP_USER_ID = "dev-user";
 
-export function executeFilterRules(rules: FilterRules, limit = 50) {
+export function executeFilterRules(rules: FilterRules, limit = 10000) {
   const conditions = [eq(links.userId, TEMP_USER_ID)];
 
   // Source filter
@@ -132,4 +132,55 @@ export function executeFilterRules(rules: FilterRules, limit = 50) {
   }
 
   return results;
+}
+
+const RATING_SCALE = 20;
+
+type EnrichedLink = Link & { rating: number; facets: { name: string; type: string; numericValue: number | null; textContent: string | null; color: string | null; icon: string | null }[] };
+
+export function enrichWithFacets(linkRows: Link[]): EnrichedLink[] {
+  if (linkRows.length === 0) return [];
+
+  const linkIds = linkRows.map((l) => l.id);
+  const facets = db
+    .select()
+    .from(linkFacets)
+    .where(inArray(linkFacets.linkId, linkIds))
+    .all();
+
+  const facetDefMap = new Map<string, { name: string; type: string; color: string | null; icon: string | null }>();
+
+  const defs = db.select().from(facetDefinitions).all();
+  for (const def of defs) {
+    facetDefMap.set(def.id, { name: def.name, type: def.type, color: def.color, icon: def.icon });
+  }
+
+  const linkFacetMap = new Map<string, { name: string; type: string; numericValue: number | null; textContent: string | null; color: string | null; icon: string | null }[]>();
+
+  for (const facet of facets) {
+    const def = facetDefMap.get(facet.facetDefinitionId);
+    if (!def) continue;
+
+    if (!linkFacetMap.has(facet.linkId)) {
+      linkFacetMap.set(facet.linkId, []);
+    }
+    linkFacetMap.get(facet.linkId)!.push({
+      name: def.name,
+      type: def.type,
+      numericValue: facet.numericValue,
+      textContent: facet.textContent,
+      color: def.color,
+      icon: def.icon,
+    });
+  }
+
+  return linkRows.map((link) => {
+    const linkFacetsList = linkFacetMap.get(link.id) ?? [];
+    const ratingFacet = linkFacetsList.find((f) => f.type === "rating" && f.numericValue !== null);
+    return {
+      ...link,
+      rating: ratingFacet ? Math.round((ratingFacet.numericValue ?? 0) / RATING_SCALE) : 0,
+      facets: linkFacetsList,
+    };
+  });
 }

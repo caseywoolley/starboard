@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { executeFilterRules } from "@/lib/query-builder";
+import { executeFilterRules, enrichWithFacets } from "@/lib/query-builder";
 import type { FilterRules } from "@/types";
 
 export async function POST(request: NextRequest) {
@@ -14,5 +14,6 @@ export async function POST(request: NextRequest) {
   }
 
   const results = executeFilterRules(filterRules);
-  return NextResponse.json({ links: results, count: results.length });
+  const enriched = enrichWithFacets(results);
+  return NextResponse.json({ links: enriched, count: enriched.length });
 }

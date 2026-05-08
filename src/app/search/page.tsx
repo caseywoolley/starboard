@@ -38,6 +38,7 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
   { value: "api", label: "API" },
   { value: "import_twitter", label: "Twitter" },
   { value: "import_reddit", label: "Reddit" },
+  { value: "import_starmarks", label: "Starmarks" },
 ];
 
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
@@ -411,8 +412,13 @@ function SearchPageContent() {
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-4 shrink-0">
-                        {display.showSource && (
+                        <div className="flex items-center gap-4 shrink-0">
+                          {display.showRating && (
+                            <span className="text-[12px] text-yellow-400">
+                              {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+                            </span>
+                          )}
+                          {display.showSource && (
                           <span className="text-[10px] uppercase text-white/25 font-medium">
                             {link.source.replace("import_", "")}
                           </span>
@@ -470,6 +476,11 @@ function SearchPageContent() {
                         <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>
                       )}
                       <div className="flex items-center gap-3 mt-auto">
+                        {display.showRating && (
+                          <span className="text-[12px] text-yellow-400">
+                            {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+                          </span>
+                        )}
                         {display.showVisitCount && link.visitCount > 0 && (
                           <span className="text-[10px] text-white/30">{link.visitCount} visits</span>
                         )}
