@@ -106,6 +106,64 @@ function getOrCreateTagFacet(tagName: string): string | null {
   return created.id;
 }
 
+function allTagNamesFromStarmark(sm: StarmarkRow, starmarkTagMap: Map<number, Set<string>>): Set<string> {
+  const names = new Set<string>();
+  for (const t of sm.tags ?? []) {
+    if (t.trim()) names.add(t.trim());
+  }
+  for (const t of starmarkTagMap.get(sm.id) ?? new Set<string>()) {
+    names.add(t);
+  }
+  return names;
+}
+
+function attachFacetsToLink(
+  linkId: string,
+  sm: StarmarkRow,
+  allTagNames: Set<string>,
+  tagFacetCache: Map<string, string | null>,
+  ratingFacetId: string | null,
+  ratingMap: Record<number, number>
+): void {
+  // Rating facet
+  if (sm.rating > 0 && ratingFacetId) {
+    // Check if already attached
+    const existing = db
+      .select()
+      .from(linkFacets)
+      .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, ratingFacetId)))
+      .get();
+    if (!existing) {
+      const numericValue = ratingMap[sm.rating] ?? 0;
+      db.insert(linkFacets).values({
+        linkId, facetDefinitionId: ratingFacetId, userId: TEMP_USER_ID, numericValue,
+      }).run();
+    }
+  }
+
+  // Tag facets
+  for (const tagName of allTagNames) {
+    let facetId = tagFacetCache.get(tagName);
+    if (facetId === undefined) {
+      facetId = getOrCreateTagFacet(tagName);
+      tagFacetCache.set(tagName, facetId);
+    }
+    if (facetId) {
+      // Check if already attached
+      const existing = db
+        .select()
+        .from(linkFacets)
+        .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, facetId)))
+        .get();
+      if (!existing) {
+        db.insert(linkFacets).values({
+          linkId, facetDefinitionId: facetId, userId: TEMP_USER_ID,
+        }).run();
+      }
+    }
+  }
+}
+
 export async function importStarmarks(fileContent: string): Promise<ImportResult> {
   const result: ImportResult = {
     linksImported: 0,
@@ -201,6 +259,8 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
 
     if (existing) {
       result.linksSkipped++;
+      // Still ensure tags and ratings exist for this link
+      attachFacetsToLink(existing.id, sm, allTagNamesFromStarmark(sm, starmarkTagMap), tagFacetCache, ratingFacetId, ratingMap);
       continue;
     }
 
@@ -212,13 +272,7 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
     const lastModifiedAt = sm.lastModified > 0 ? new Date(sm.lastModified) : undefined;
 
     // Combine tags from inline array and junction table
-    const allTagNames = new Set<string>();
-    for (const t of sm.tags ?? []) {
-      if (t.trim()) allTagNames.add(t.trim());
-    }
-    for (const t of starmarkTagMap.get(sm.id) ?? new Set<string>()) {
-      allTagNames.add(t);
-    }
+    const allTagNames = allTagNamesFromStarmark(sm, starmarkTagMap);
 
     try {
       const link = db
@@ -239,35 +293,7 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
         .get();
 
       result.linksImported++;
-
-      // Rating facet
-      if (sm.rating > 0 && ratingFacetId) {
-        const numericValue = ratingMap[sm.rating] ?? 0;
-        db.insert(linkFacets).values({
-          linkId: link.id,
-          facetDefinitionId: ratingFacetId,
-          userId: TEMP_USER_ID,
-          numericValue,
-        }).run();
-        result.ratingFacetsCreated++;
-      }
-
-      // Tag facets
-      for (const tagName of allTagNames) {
-        let facetId = tagFacetCache.get(tagName);
-        if (facetId === undefined) {
-          facetId = getOrCreateTagFacet(tagName);
-          tagFacetCache.set(tagName, facetId);
-          if (facetId) result.tagFacetsCreated++;
-        }
-        if (facetId) {
-          db.insert(linkFacets).values({
-            linkId: link.id,
-            facetDefinitionId: facetId,
-            userId: TEMP_USER_ID,
-          }).run();
-        }
-      }
+      attachFacetsToLink(link.id, sm, allTagNames, tagFacetCache, ratingFacetId, ratingMap);
     } catch (e) {
       result.errors.push(`Failed to import starmark ${sm.id}: ${e instanceof Error ? e.message : String(e)}`);
     }
