@@ -5,7 +5,7 @@ import type { FilterRules, LinkSource, Link } from "@/types";
 
 const TEMP_USER_ID = "dev-user";
 
-export function executeFilterRules(rules: FilterRules, limit = 10000) {
+export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
   const conditions = [eq(links.userId, TEMP_USER_ID)];
 
   // Source filter

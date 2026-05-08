@@ -4,7 +4,7 @@ import type { FilterRules } from "@/types";
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { filterRules } = body as { filterRules: FilterRules };
+  const { filterRules, limit = 50, offset = 0, totalCount = false } = body as { filterRules: FilterRules; limit?: number; offset?: number; totalCount?: boolean };
 
   if (!filterRules) {
     return NextResponse.json(
@@ -13,7 +13,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const results = executeFilterRules(filterRules);
+  const total = totalCount ? executeFilterRules(filterRules, 100000, 0).length : undefined;
+  const results = executeFilterRules(filterRules, limit, offset);
   const enriched = enrichWithFacets(results);
-  return NextResponse.json({ links: enriched, count: enriched.length });
+  return NextResponse.json({ links: enriched, count: enriched.length, total });
 }

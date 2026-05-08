@@ -129,7 +129,10 @@ export default function Home() {
   const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
   const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
   const [searchResults, setSearchResults] = useState<Link[]>([]);
+  const [searchTotal, setSearchTotal] = useState(0);
   const [searchLoading, setSearchLoading] = useState(false);
+  const [searchLoadingMore, setSearchLoadingMore] = useState(false);
+  const [searchHasMore, setSearchHasMore] = useState(false);
   const [collectionName, setCollectionName] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -140,6 +143,9 @@ export default function Home() {
   const [hasEditChanges, setHasEditChanges] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const SEARCH_PAGE_SIZE = 50;
 
   const gridCols = gridWidth > 0
     ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / COL_UNIT))
@@ -211,25 +217,54 @@ export default function Home() {
     return () => window.removeEventListener("keydown", handler);
   }, [searchMode]);
 
-  const runSearch = useCallback(async () => {
+  const loadSearchPage = useCallback(async (offset = 0, append = false) => {
     if (!searchMode) return;
-    setSearchLoading(true);
+    if (offset === 0) {
+      setSearchLoading(true);
+    } else {
+      setSearchLoadingMore(true);
+    }
     const res = await fetch("/api/collections/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filterRules: searchFilters }),
+      body: JSON.stringify({ filterRules: searchFilters, limit: SEARCH_PAGE_SIZE, offset, totalCount: offset === 0 }),
     });
     const data = await res.json();
-    setSearchResults(data.links ?? []);
-    setSearchLoading(false);
+    if (offset === 0) {
+      setSearchResults(data.links ?? []);
+      setSearchTotal(data.total ?? (data.links ?? []).length);
+      setSearchLoading(false);
+    } else {
+      setSearchResults((prev) => [...prev, ...(data.links ?? [])]);
+      setSearchLoadingMore(false);
+    }
+    setSearchHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
     setHasSearched(true);
   }, [searchFilters, searchMode]);
 
   useEffect(() => {
     if (!searchMode) return;
-    const debounce = setTimeout(runSearch, 200);
-    return () => clearTimeout(debounce);
-  }, [runSearch, searchMode]);
+    setSearchResults([]);
+    loadSearchPage(0, false);
+  }, [loadSearchPage, searchMode]);
+
+  // Infinite scroll for dashboard search
+  useEffect(() => {
+    const el = searchSentinelRef.current;
+    if (!el || !searchHasMore || searchLoadingMore || searchLoading) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          loadSearchPage(searchResults.length, true);
+        }
+      },
+      { rootMargin: "200px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [searchHasMore, searchLoadingMore, searchLoading, searchResults.length, loadSearchPage]);
 
   useEffect(() => {
     if (!editingId || editingName) return;
@@ -326,6 +361,9 @@ export default function Home() {
     setSearchFilters(defaultFilters);
     setSearchDisplay(defaultDisplay);
     setSearchResults([]);
+    setSearchTotal(0);
+    setSearchHasMore(false);
+    setSearchLoadingMore(false);
     setCollectionName("");
     setOriginalCollectionName("");
     setEditingName(false);
@@ -706,7 +744,7 @@ export default function Home() {
                   {/* Search results count + view toggle */}
                   <div className="flex items-center justify-between mb-3">
                     <span className="text-[11px]" style={{ color: glassTextMuted }}>
-                      {searchLoading ? "Searching..." : `${searchResults.length} links`}
+                      {searchLoading ? "Searching..." : `${searchResults.length}${searchTotal > searchResults.length ? ` / ${searchTotal}` : ""} links`}
                     </span>
                     <div className="flex items-center gap-1">
                       <button
@@ -1020,6 +1058,16 @@ export default function Home() {
                       <p className="text-[12px] mt-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
                         Start searching to find your links
                       </p>
+                    )}
+                  </div>
+                )}
+                {searchResults.length > 0 && (
+                  <div ref={searchSentinelRef} className="flex items-center justify-center py-6">
+                    {searchLoadingMore && (
+                      <div className="flex items-center gap-2">
+                        <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-xs" style={{ color: glassTextMuted }}>Loading more...</span>
+                      </div>
                     )}
                   </div>
                 )}

@@ -3,7 +3,7 @@
 import { ChevronRightIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
 import type { DisplaySettings, FilterRules, Link, LinkSource } from "@/types";
 import { ExternalLinkIcon, EyeIcon } from "@/components/icons";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
 const defaultDisplay: DisplaySettings = {
@@ -61,7 +61,10 @@ function SearchPageContent() {
   const [filters, setFilters] = useState<FilterRules>(defaultFilters);
   const [display, setDisplay] = useState<DisplaySettings>(defaultDisplay);
   const [results, setResults] = useState<Link[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [collectionName, setCollectionName] = useState("");
   const [showSave, setShowSave] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -69,6 +72,9 @@ function SearchPageContent() {
   const [bgImage, setBgImage] = useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = useState(40);
   const [bgReady, setBgReady] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const PAGE_SIZE = 50;
 
   useEffect(() => {
     fetch("/api/settings")
@@ -105,22 +111,51 @@ function SearchPageContent() {
       });
   }, [editId]);
 
-  const runSearch = useCallback(async () => {
-    setLoading(true);
+  const loadPage = useCallback(async (offset = 0, append = false) => {
+    if (offset === 0) {
+      setLoading(true);
+    } else {
+      setLoadingMore(true);
+    }
     const res = await fetch("/api/collections/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filterRules: filters }),
+      body: JSON.stringify({ filterRules: filters, limit: PAGE_SIZE, offset, totalCount: offset === 0 }),
     });
     const data = await res.json();
-    setResults(data.links ?? []);
-    setLoading(false);
+    if (offset === 0) {
+      setResults(data.links ?? []);
+      setTotal(data.total ?? (data.links ?? []).length);
+      setLoading(false);
+    } else {
+      setResults((prev) => [...prev, ...(data.links ?? [])]);
+      setLoadingMore(false);
+    }
+    setHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
   }, [filters]);
 
   useEffect(() => {
-    const debounce = setTimeout(runSearch, 200);
-    return () => clearTimeout(debounce);
-  }, [runSearch]);
+    setResults([]);
+    loadPage(0, false);
+  }, [loadPage]);
+
+  // Infinite scroll observer
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loadingMore || loading) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          loadPage(results.length, true);
+        }
+      },
+      { rootMargin: "200px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loading, results.length, loadPage]);
 
   async function handleSave() {
     if (!collectionName.trim()) return;
@@ -371,7 +406,7 @@ function SearchPageContent() {
                   <GridIcon className="w-4 h-4" />
                 </button>
                 <span className="text-[12px] text-white/30 ml-2">
-                  {loading ? "..." : `${results.length} links`}
+                  {loading ? "..." : `${results.length}${total > results.length ? ` / ${total}` : ""} links`}
                 </span>
               </div>
             </div>
@@ -497,6 +532,16 @@ function SearchPageContent() {
                       </div>
                     </a>
                   ))}
+                </div>
+              )}
+              {results.length > 0 && (
+                <div ref={sentinelRef} className="flex items-center justify-center py-6">
+                  {loadingMore && (
+                    <div className="flex items-center gap-2">
+                      <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
+                      <span className="text-xs text-white/40">Loading more...</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
