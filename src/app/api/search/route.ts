@@ -8,7 +8,7 @@ const TEMP_USER_ID = "dev-user";
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q");
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "50"), 200);
+  const limit = Math.min(parseInt(searchParams.get("limit") ?? "1000"), 1000);
 
   if (!query || query.trim().length === 0) {
     return NextResponse.json(

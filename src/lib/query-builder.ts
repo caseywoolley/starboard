@@ -127,7 +127,7 @@ export function countFilterRules(rules: FilterRules): number {
   return count;
 }
 
-export function executeFilterRules(rules: FilterRules, limit = 50, offset = 0) {
+export function executeFilterRules(rules: FilterRules, limit = 1000, offset = 0) {
   const conditions: ReturnType<typeof sql>[] = [eq(links.userId, TEMP_USER_ID)];
 
   if (rules.sources && rules.sources.length > 0) {

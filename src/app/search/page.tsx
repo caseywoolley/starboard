@@ -1,10 +1,10 @@
 "use client";
 
-import { ChevronRightIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
-import type { DisplaySettings, FilterRules, Link, LinkSource } from "@/types";
-import { ExternalLinkIcon, EyeIcon } from "@/components/icons";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
+import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useSettings, useFacets, useCollection, usePreviewInfinite, useSaveCollection } from "@/lib/queries";
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -53,120 +53,77 @@ function getFaviconUrl(url: string, size: number = 32): string {
   }
 }
 
+const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
+
+export default function SearchPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen flex items-center justify-center" style={{ background: "var(--sb-bg-deep)" }}><span className="text-white/30">Loading...</span></div>}>
+      <SearchPageContent />
+    </Suspense>
+  );
+}
+
 function SearchPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const editId = searchParams.get("edit");
 
+  const { data: settings } = useSettings();
+  const { data: facets } = useFacets();
+  const { data: editCollection } = useCollection(editId);
+  const saveCollection = useSaveCollection();
+
+  const bgImage = settings?.backgroundImage ?? null;
+  const bgOpacity = settings?.backgroundOverlayOpacity ?? 40;
+  const bgReady = !!settings;
+  const availableTags = (facets ?? [])
+    .filter((f: { type: string }) => f.type === "tag")
+    .map((f: { name: string }) => f.name);
+
   const [filters, setFilters] = useState<FilterRules>(defaultFilters);
   const [display, setDisplay] = useState<DisplaySettings>(defaultDisplay);
-  const [results, setResults] = useState<Link[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
   const [collectionName, setCollectionName] = useState("");
   const [showSave, setShowSave] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [availableTags, setAvailableTags] = useState<string[]>([]);
-  const [bgImage, setBgImage] = useState<string | null>(null);
-  const [bgOpacity, setBgOpacity] = useState(40);
-  const [bgReady, setBgReady] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const loadingRef = useRef(false);
 
-  const PAGE_SIZE = 50;
+  const {
+    data: previewData,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
+    isFetchingNextPage,
+  } = usePreviewInfinite(filters);
 
-  useEffect(() => {
-    fetch("/api/settings")
-      .then((r) => r.json())
-      .then((s) => {
-        setBgImage(s.backgroundImage);
-        setBgOpacity(s.backgroundOverlayOpacity ?? 40);
-        setBgReady(true);
-      });
-  }, []);
-
-  useEffect(() => {
-    fetch("/api/facets")
-      .then((r) => r.json())
-      .then((data) => {
-        const tags = (data.facets ?? [])
-          .filter((f: { type: string }) => f.type === "tag")
-          .map((f: { name: string }) => f.name);
-        setAvailableTags(tags);
-      });
-  }, []);
+  const loading = isFetching && !isFetchingNextPage;
+  const loadingMore = isFetchingNextPage;
+  const results = previewData?.pages.flatMap((p) => p.links) ?? [];
+  const total = previewData?.pages[0]?.total ?? results.length;
 
   useEffect(() => {
-    if (!editId) return;
-    fetch(`/api/collections/${editId}`)
-      .then((r) => r.json())
-      .then((col) => {
-        if (col.error) return;
-        const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-        const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-        setFilters({ ...defaultFilters, ...fr });
-        setDisplay({ ...defaultDisplay, ...ds });
-        setCollectionName(col.name ?? "");
-      });
-  }, [editId]);
+    if (!editId || !editCollection) return;
+    const col = editCollection as unknown as Record<string, unknown>;
+    if (col.error) return;
+    const fr = typeof col.filterRules === "string"
+      ? JSON.parse(col.filterRules as string)
+      : col.filterRules as FilterRules;
+    const ds = typeof col.displaySettings === "string"
+      ? JSON.parse(col.displaySettings as string)
+      : col.displaySettings as DisplaySettings;
+    setFilters({ ...defaultFilters, ...fr });
+    setDisplay({ ...defaultDisplay, ...ds });
+    setCollectionName((col.name as string) ?? "");
+  }, [editCollection, editId]);
 
-  const loadPage = useCallback(async (offset = 0, append = false) => {
-    if (offset === 0) {
-      setLoading(true);
-    } else {
-      setLoadingMore(true);
-    }
-    loadingRef.current = true;
-    try {
-      const res = await fetch("/api/collections/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filterRules: filters, limit: PAGE_SIZE, offset, totalCount: offset === 0 }),
-      });
-      const data = await res.json();
-      if (offset === 0) {
-        setResults(data.links ?? []);
-        setTotal(data.total ?? (data.links ?? []).length);
-        setLoading(false);
-      } else {
-        setResults((prev) => {
-          const existingIds = new Set(prev.map((l) => l.id));
-          const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
-          return [...prev, ...newLinks];
-        });
-        setLoadingMore(false);
-      }
-      setHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
-    } finally {
-      loadingRef.current = false;
-    }
-  }, [filters]);
-
-  useEffect(() => {
-    setResults([]);
-    setTotal(0);
-    setHasMore(false);
-    loadPage(0, false);
-  }, [loadPage]);
-
-  // Stable infinite scroll observer — never recreates
+  // Stable infinite scroll observer
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !loadingRef.current) {
-          const sentinel = sentinelRef.current;
-          if (!sentinel) return;
-          if (sentinel.dataset.hasMore !== "true") return;
-          const currentOffset = parseInt(sentinel.dataset.offset || "0");
-          loadingRef.current = true;
-          loadPage(currentOffset, true).finally(() => {
-            loadingRef.current = false;
-          });
+        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
         }
       },
       { rootMargin: "300px" }
@@ -174,50 +131,31 @@ function SearchPageContent() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadPage]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // After results update, re-check if sentinel needs more
   useEffect(() => {
-    if (!sentinelRef.current) return;
-    const sentinel = sentinelRef.current;
-    if (sentinel.dataset.hasMore !== "true") return;
-    if (loadingRef.current) return;
-    const rect = sentinel.getBoundingClientRect();
+    if (!sentinelRef.current || !hasNextPage || isFetchingNextPage) return;
+    const rect = sentinelRef.current.getBoundingClientRect();
     if (rect.top < window.innerHeight + 300) {
-      loadingRef.current = true;
-      const offset = parseInt(sentinel.dataset.offset || "0");
-      loadPage(offset, true).finally(() => {
-        loadingRef.current = false;
-      });
+      fetchNextPage();
     }
-  }, [results.length, loadPage]);
+  }, [results.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   async function handleSave() {
     if (!collectionName.trim()) return;
     setSaving(true);
-
-    if (editId) {
-      await fetch(`/api/collections/${editId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: collectionName,
-          filterRules: filters,
-          displaySettings: display,
-        }),
+    try {
+      await saveCollection.mutateAsync({
+        id: editId ?? undefined,
+        name: collectionName,
+        filterRules: filters,
+        displaySettings: display,
       });
-    } else {
-      await fetch("/api/collections", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: collectionName,
-          filterRules: filters,
-          displaySettings: display,
-        }),
-      });
+      router.push("/");
+    } finally {
+      setSaving(false);
     }
-    router.push("/");
   }
 
   function toggleTag(tag: string) {
@@ -242,12 +180,11 @@ function SearchPageContent() {
     setDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
   const bgUrl = bgReady ? (bgImage || DEFAULT_BG) : null;
 
   return (
     <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
-      {/* Background image — fades in after settings load */}
+      {/* Background image */}
       <div
         className="fixed inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
         style={{
@@ -263,7 +200,7 @@ function SearchPageContent() {
 
       {/* Content */}
       <div className="relative z-10 min-h-screen flex flex-col">
-        {/* Header — fixed, always visible */}
+        {/* Header */}
         <header className="fixed top-0 left-0 right-0 z-20 glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
           <div className="flex items-center gap-3">
             <button
@@ -282,7 +219,7 @@ function SearchPageContent() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Fade strip — perfectly aligned background with mask dissolve */}
+        {/* Fade strip */}
         <div
           className="fixed left-0 right-0 pointer-events-none"
           style={{
@@ -408,7 +345,7 @@ function SearchPageContent() {
                   }
                   className="glass-button bg-white/10 backdrop-blur-sm rounded-lg px-3 py-1.5 text-[12px] text-white/60"
                 >
-                  {filters.sort?.direction === "asc" ? "↑" : "↓"}
+                  {filters.sort?.direction === "asc" ? "\u2191" : "\u2193"}
                 </button>
               </div>
             </div>
@@ -525,7 +462,7 @@ function SearchPageContent() {
                         <div className="flex items-center gap-4 shrink-0">
                           {display.showRating && (
                             <span className="text-[12px] text-yellow-400">
-                              {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+                              {"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}
                             </span>
                           )}
                           {display.showSource && (
@@ -588,7 +525,7 @@ function SearchPageContent() {
                       <div className="flex items-center gap-3 mt-auto">
                         {display.showRating && (
                           <span className="text-[12px] text-yellow-400">
-                            {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+                            {"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}
                           </span>
                         )}
                         {display.showVisitCount && link.visitCount > 0 && (
@@ -613,7 +550,7 @@ function SearchPageContent() {
                 <div
                   ref={sentinelRef}
                   className="flex items-center justify-center py-6"
-                  data-has-more={hasMore ? "true" : "false"}
+                  data-has-more={hasNextPage ? "true" : "false"}
                   data-is-loading={loadingMore ? "true" : "false"}
                   data-offset={results.length}
                 >
@@ -684,13 +621,5 @@ function SearchPageContent() {
         </div>
       </div>
     </div>
-  );
-}
-
-export default function SearchPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center" style={{ background: "var(--sb-bg-deep)" }}><span className="text-white/30">Loading...</span></div>}>
-      <SearchPageContent />
-    </Suspense>
   );
 }

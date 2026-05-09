@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const search = searchParams.get("q");
   const source = searchParams.get("source");
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "50"), 200);
+  const limit = Math.min(parseInt(searchParams.get("limit") ?? "1000"), 1000);
   const offset = parseInt(searchParams.get("offset") ?? "0");
 
   const conditions = [eq(links.userId, TEMP_USER_ID)];

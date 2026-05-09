@@ -25,7 +25,7 @@ export async function GET(
   }
 
   const filterRules = collection.filterRules as FilterRules;
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "20"), 100);
+  const limit = Math.min(parseInt(searchParams.get("limit") ?? "1000"), 1000);
   const offset = parseInt(searchParams.get("offset") ?? "0");
   const countOnly = searchParams.get("count") === "true";
 

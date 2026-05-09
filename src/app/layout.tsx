@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DM_Sans, JetBrains_Mono, Shrikhand } from "next/font/google";
 import "./globals.css";
+import { QueryProvider } from "@/components/query-provider";
 
 const dmSans = DM_Sans({
   variable: "--font-dm-sans",
@@ -35,7 +36,7 @@ export default function RootLayout({
       lang="en"
       className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}
     >
-      <body className="min-h-full flex">{children}</body>
+      <body className="min-h-full flex"><QueryProvider>{children}</QueryProvider></body>
     </html>
   );
 }

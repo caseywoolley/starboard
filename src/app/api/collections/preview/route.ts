@@ -4,7 +4,7 @@ import type { FilterRules } from "@/types";
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { filterRules, limit = 50, offset = 0, totalCount = false } = body as { filterRules: FilterRules; limit?: number; offset?: number; totalCount?: boolean };
+  const { filterRules, limit = 1000, offset = 0, totalCount = false } = body as { filterRules: FilterRules; limit?: number; offset?: number; totalCount?: boolean };
 
   if (!filterRules) {
     return NextResponse.json(

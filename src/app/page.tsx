@@ -9,22 +9,23 @@ import {
 } from "react-grid-layout";
 import { absoluteStrategy } from "react-grid-layout/core";
 import {
-  SearchIcon, XIcon, GridIcon, ListIcon, ExternalLinkIcon, EyeIcon, SettingsIcon, ArrowLeftIcon, InboxIcon, SaveIcon, ImportIcon,
+  SearchIcon, XIcon, GridIcon, ListIcon, EyeIcon, SettingsIcon, ArrowLeftIcon, InboxIcon, SaveIcon, ImportIcon,
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
-import type { DisplaySettings, FilterRules, LayoutPosition, Link, LinkSource } from "@/types";
+import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
+import {
+  useCollections,
+  useSettings,
+  useFacets,
+  useCollection,
+  usePreviewInfinite,
+  useSaveCollection,
+  useSaveLayout,
+  useSaveSettings,
+} from "@/lib/queries";
 
 import "react-grid-layout/css/styles.css";
-
-type SmartCollection = {
-  id: string;
-  name: string;
-  description: string | null;
-  filterRules?: FilterRules;
-  displaySettings: DisplaySettings;
-  layoutPosition: LayoutPosition | null;
-};
 
 type Settings = {
   backgroundImage: string | null;
@@ -88,30 +89,24 @@ function getFaviconUrl(url: string, size: number = 32): string {
   }
 }
 
-function defaultLayoutItem(id: string, index: number): LayoutItem {
-  return {
-    i: id,
-    x: (index * 2) % 6,
-    y: Math.floor((index * 2) / 6) * 2,
-    w: 2,
-    h: 3,
-    minW: 1,
-    minH: 2,
-  };
-}
-
-function collectionsEqual(a: SmartCollection[], b: SmartCollection[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].id !== b[i].id || a[i].name !== b[i].name ||
-        a[i].layoutPosition?.x !== b[i].layoutPosition?.x ||
-        a[i].layoutPosition?.y !== b[i].layoutPosition?.y) return false;
-  }
-  return true;
-}
-
 export default function Home() {
-  const [collections, setCollections] = useState<SmartCollection[]>([]);
+  const { data: queryCollections = [], isLoading: collectionsLoading } = useCollections();
+  const { data: settingsData } = useSettings();
+  const { data: facets } = useFacets();
+  const saveCollection = useSaveCollection();
+  const saveLayoutMutation = useSaveLayout();
+  const saveSettings = useSaveSettings();
+
+  // Local copy of collections for optimistic layout updates
+  const [collections, setCollections] = useState<any[]>([]);
+
+  // Sync from TanStack Query data
+  useEffect(() => {
+    if (queryCollections.length > 0) {
+      setCollections(queryCollections);
+    }
+  }, [queryCollections]);
+
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [loading, setLoading] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
@@ -128,25 +123,31 @@ export default function Home() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
   const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
-  const [searchResults, setSearchResults] = useState<Link[]>([]);
-  const [searchTotal, setSearchTotal] = useState(0);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchLoadingMore, setSearchLoadingMore] = useState(false);
-  const [searchHasMore, setSearchHasMore] = useState(false);
   const [collectionName, setCollectionName] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
-  const [originalCollectionName, setOriginalCollectionName] = useState("");
   const [hasEditChanges, setHasEditChanges] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSentinelRef = useRef<HTMLDivElement | null>(null);
-  const searchLoadingRef = useRef(false);
 
-  const SEARCH_PAGE_SIZE = 50;
+  const { data: editCollection } = useCollection(searchMode ? editingId : null);
+
+  const {
+    data: previewData,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
+    isFetchingNextPage,
+  } = usePreviewInfinite(searchFilters, searchMode);
+
+  const searchLoading = isFetching && !isFetchingNextPage;
+  const searchLoadingMore = isFetchingNextPage;
+  const searchResults = previewData?.pages.flatMap((p) => p.links) ?? [];
+  const searchTotal = previewData?.pages[0]?.total ?? searchResults.length;
+  const searchHasMore = !!hasNextPage;
 
   const gridCols = gridWidth > 0
     ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / COL_UNIT))
@@ -154,60 +155,53 @@ export default function Home() {
   const gridColsRef = useRef(gridCols);
   gridColsRef.current = gridCols;
 
+  const availableTags = useMemo(() => {
+    if (!facets) return [];
+    return facets
+      .filter((f: { type: string }) => f.type === "tag")
+      .map((f: { name: string }) => f.name);
+  }, [facets]);
+
+  // Sync settings from query result
   useEffect(() => {
-    Promise.all([
-      fetch("/api/collections").then((r) => r.json()),
-      fetch("/api/settings").then((r) => r.json()),
-    ]).then(([colData, settingsData]) => {
-      const themeStr = settingsData.theme ?? "glass-dark";
-      const themeVal = (themeStr === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light";
-      setCollections(colData.collections ?? []);
-      setSettings({
-        backgroundImage: settingsData.backgroundImage,
-        backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
-        theme: themeStr,
-        glassOpacity: settingsData.glassOpacity ?? 75,
-        glassBlur: settingsData.glassBlur ?? 20,
-      });
-      setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: settingsData.glassShadow ?? 30 });
-      setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
-      setLoading(false);
+    if (!settingsData) return;
+    const themeStr = settingsData.theme ?? "glass-dark";
+    const themeVal = (themeStr === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light";
+    setSettings({
+      backgroundImage: settingsData.backgroundImage,
+      backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
+      theme: themeStr,
+      glassOpacity: settingsData.glassOpacity ?? 75,
+      glassBlur: settingsData.glassBlur ?? 20,
     });
-  }, []);
+    setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: (settingsData as any).glassShadow ?? 30 });
+    setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
+    setLoading(false);
+  }, [settingsData]);
 
-  useEffect(() => {
-    fetch("/api/facets")
-      .then((r) => r.json())
-      .then((data) => {
-        const tags = (data.facets ?? [])
-          .filter((f: { type: string }) => f.type === "tag")
-          .map((f: { name: string }) => f.name);
-        setAvailableTags(tags);
-      });
-  }, []);
-
+  // Handle edit from URL params
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const editId = params.get("edit");
     if (editId) {
       setEditingId(editId);
       setEditLoading(true);
-      fetch(`/api/collections/${editId}`)
-        .then((r) => r.json())
-        .then((col) => {
-          if (col.error) return;
-          const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-          const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-          setSearchFilters({ ...defaultFilters, ...fr });
-          setSearchDisplay({ ...defaultDisplay, ...ds });
-          setCollectionName(col.name ?? "");
-          setOriginalCollectionName(col.name ?? "");
-          setSearchMode(true);
-          setEditLoading(false);
-          setEditingName(false);
-        });
+      setSearchMode(true);
     }
   }, []);
+
+  // Sync edit collection data
+  useEffect(() => {
+    if (!editingId || !editCollection || (editCollection as any).error) return;
+    const col = editCollection as any;
+    const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
+    const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
+    setSearchFilters({ ...defaultFilters, ...fr });
+    setSearchDisplay({ ...defaultDisplay, ...ds });
+    setCollectionName(col.name ?? "");
+    setEditLoading(false);
+    setEditingName(false);
+  }, [editCollection, editingId]);
 
   useEffect(() => {
     if (!searchMode) return;
@@ -218,62 +212,22 @@ export default function Home() {
     return () => window.removeEventListener("keydown", handler);
   }, [searchMode]);
 
-  const loadSearchPage = useCallback(async (offset = 0, append = false) => {
-    if (!searchMode) return;
-    if (offset === 0) {
-      setSearchLoading(true);
-    } else {
-      setSearchLoadingMore(true);
-    }
-    searchLoadingRef.current = true;
-    try {
-      const res = await fetch("/api/collections/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filterRules: searchFilters, limit: SEARCH_PAGE_SIZE, offset, totalCount: offset === 0 }),
-      });
-      const data = await res.json();
-      if (offset === 0) {
-        setSearchResults(data.links ?? []);
-        setSearchTotal(data.total ?? (data.links ?? []).length);
-        setSearchLoading(false);
-      } else {
-        setSearchResults((prev) => {
-          const existingIds = new Set(prev.map((l) => l.id));
-          const newLinks = (data.links ?? []).filter((l: Link) => !existingIds.has(l.id));
-          return [...prev, ...newLinks];
-        });
-        setSearchLoadingMore(false);
-      }
-      setSearchHasMore((offset + (data.links ?? []).length) < (data.total ?? 0));
-      setHasSearched(true);
-    } finally {
-      searchLoadingRef.current = false;
-    }
-  }, [searchFilters, searchMode]);
-
+  // Mark search as started when preview data is first received
   useEffect(() => {
-    if (!searchMode) return;
-    setSearchResults([]);
-    loadSearchPage(0, false);
-  }, [loadSearchPage, searchMode]);
+    if (previewData && !hasSearched) {
+      setHasSearched(true);
+    }
+  }, [previewData, hasSearched]);
 
-  // Stable infinite scroll for dashboard search — observer never recreates
+  // Stable infinite scroll for dashboard search
   useEffect(() => {
     const el = searchSentinelRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !searchLoadingRef.current) {
-          const sentinel = searchSentinelRef.current;
-          if (!sentinel) return;
-          if (sentinel.dataset.hasMore !== "true") return;
-          const currentOffset = parseInt(sentinel.dataset.offset || "0");
-          searchLoadingRef.current = true;
-          loadSearchPage(currentOffset, true).finally(() => {
-            searchLoadingRef.current = false;
-          });
+        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
         }
       },
       { rootMargin: "300px" }
@@ -281,24 +235,16 @@ export default function Home() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadSearchPage]);
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // After results update, re-check if sentinel needs to load more
   useEffect(() => {
-    if (!searchMode || !searchSentinelRef.current) return;
-    const sentinel = searchSentinelRef.current;
-    if (sentinel.dataset.hasMore !== "true") return;
-    if (searchLoadingRef.current) return;
-    // Check if sentinel is near viewport
-    const rect = sentinel.getBoundingClientRect();
+    if (!searchMode || !searchSentinelRef.current || !hasNextPage || isFetchingNextPage) return;
+    const rect = searchSentinelRef.current.getBoundingClientRect();
     if (rect.top < window.innerHeight + 300) {
-      searchLoadingRef.current = true;
-      const offset = parseInt(sentinel.dataset.offset || "0");
-      loadSearchPage(offset, true).finally(() => {
-        searchLoadingRef.current = false;
-      });
+      fetchNextPage();
     }
-  }, [searchResults.length, searchMode, loadSearchPage]);
+  }, [searchResults.length, searchMode, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   useEffect(() => {
     if (!editingId || editingName) return;
@@ -324,44 +270,18 @@ export default function Home() {
     if (!editingId && !collectionName.trim()) return;
     setSaving(true);
 
+    const payload = {
+      name: collectionName,
+      filterRules: searchFilters,
+      displaySettings: searchDisplay,
+    };
+
     if (editingId) {
-      await fetch(`/api/collections/${editingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: collectionName,
-          filterRules: searchFilters,
-          displaySettings: searchDisplay,
-        }),
-      });
-      setCollections((prev) =>
-        prev.map((col) =>
-          col.id === editingId
-            ? { ...col, name: collectionName, filterRules: searchFilters, displaySettings: searchDisplay }
-            : col
-        )
-      );
-      setEditingName(false);
-      setOriginalCollectionName(collectionName);
+      await saveCollection.mutateAsync({ id: editingId, ...payload });
     } else {
-      const res = await fetch("/api/collections", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: collectionName,
-          filterRules: searchFilters,
-          displaySettings: searchDisplay,
-        }),
-      });
-      const newCol = await res.json();
-      if (newCol && newCol.id) {
-        setCollections((prev) => [...prev, {
-          id: newCol.id,
-          name: newCol.name,
-          description: newCol.description,
-          displaySettings: typeof newCol.displaySettings === "string" ? JSON.parse(newCol.displaySettings) : newCol.displaySettings,
-          layoutPosition: newCol.layoutPosition ? (typeof newCol.layoutPosition === "string" ? JSON.parse(newCol.layoutPosition) : newCol.layoutPosition) : null,
-        }]);
+      const newCol = await saveCollection.mutateAsync(payload);
+      if (newCol && (newCol as any).id) {
+        // The invalidation in the mutation will refresh the collections list
       }
     }
     setSaving(false);
@@ -370,9 +290,7 @@ export default function Home() {
     setEditingId(null);
     setSearchFilters(defaultFilters);
     setSearchDisplay(defaultDisplay);
-    setSearchResults([]);
     setCollectionName("");
-    setOriginalCollectionName("");
     setHasSearched(false);
     setEditLoading(false);
     if (window.location.search.includes("edit=")) {
@@ -390,17 +308,11 @@ export default function Home() {
 
   function doExitSearch() {
     setShowUnsavedModal(false);
-    searchLoadingRef.current = false;
     setSearchMode(false);
     setEditingId(null);
     setSearchFilters(defaultFilters);
     setSearchDisplay(defaultDisplay);
-    setSearchResults([]);
-    setSearchTotal(0);
-    setSearchHasMore(false);
-    setSearchLoadingMore(false);
     setCollectionName("");
-    setOriginalCollectionName("");
     setEditingName(false);
     setHasEditChanges(false);
     setHasSearched(false);
@@ -432,7 +344,7 @@ export default function Home() {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  const collectionLayouts: LayoutItem[] = useMemo(() => collections.map((col, i) => {
+  const collectionLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
     if (col.layoutPosition) {
       const scale = gridCols / REFERENCE_COLS;
       return {
@@ -456,7 +368,7 @@ export default function Home() {
     };
   }), [collections, gridCols]);
 
-  const saveLayout = useCallback(
+  const saveLayoutDebounced = useCallback(
     (layout: Layout) => {
       const scale = gridColsRef.current / REFERENCE_COLS;
       const updates = layout.map((l) => ({
@@ -465,8 +377,8 @@ export default function Home() {
       }));
 
       setCollections((prev) =>
-        prev.map((col) => {
-          const updated = updates.find((u) => u.id === col.id);
+        prev.map((col: any) => {
+          const updated = updates.find((u: any) => u.id === col.id);
           return updated ? { ...col, layoutPosition: updated.layoutPosition } : col;
         })
       );
@@ -474,19 +386,15 @@ export default function Home() {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
         if (updates.length > 0) {
-          fetch("/api/collections/layout", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ layouts: updates }),
-          });
+          saveLayoutMutation.mutate(updates);
         }
       }, 300);
     },
-    []
+    [saveLayoutMutation]
   );
 
-  const bgReady = !loading;
-  const bgImage = bgReady ? (pendingBg.backgroundImage || settings.backgroundImage || DEFAULT_BG) : null;
+  const bgInitialized = !loading && !collectionsLoading;
+  const bgImage = bgInitialized ? (pendingBg.backgroundImage || settings.backgroundImage || DEFAULT_BG) : null;
   const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
   const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
   const glassBlur = pendingGlass.blur ?? 20;
@@ -973,7 +881,7 @@ export default function Home() {
                         className="px-2.5 py-1.5 rounded-lg text-[11px] transition-colors"
                         style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)", color: glassTextSecondary, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)"}` }}
                       >
-                        {searchFilters.sort?.direction === "asc" ? "↑" : "↓"}
+                        {searchFilters.sort?.direction === "asc" ? "\u2191" : "\u2193"}
                       </button>
                     </div>
                   </div>
@@ -1034,7 +942,7 @@ export default function Home() {
                           <div className="flex items-center gap-4 shrink-0">
                             {searchDisplay.showRating && (
                               <span className="text-[12px] text-yellow-400">
-                                {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+                                {"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}
                               </span>
                             )}
                             {searchDisplay.showSource && (
@@ -1099,7 +1007,7 @@ export default function Home() {
                           <div className="flex items-center gap-3 mt-auto">
                             {searchDisplay.showRating && (
                               <span className="text-[12px] text-yellow-400">
-                                {"★".repeat((link as any).rating ?? 0)}{"☆".repeat(5 - ((link as any).rating ?? 0))}
+                                {"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}
                               </span>
                             )}
                             {searchDisplay.showVisitCount && link.visitCount > 0 && (
@@ -1150,7 +1058,7 @@ export default function Home() {
                    </div>
                  )}
                </div>
-             </div>
+            </div>
           </>
         ) : (
           /* Collection grid */
@@ -1191,11 +1099,11 @@ export default function Home() {
                   dragConfig={{ handle: ".collection-drag-handle" }}
                   resizeConfig={{ handles: ["se"] }}
                   layout={collectionLayouts}
-                  onDragStop={(layout) => saveLayout(layout)}
-                  onResizeStop={(layout) => saveLayout(layout)}
+                  onDragStop={(layout) => saveLayoutDebounced(layout)}
+                  onResizeStop={(layout) => saveLayoutDebounced(layout)}
                   positionStrategy={absoluteStrategy}
                 >
-                {collections.map((col) => (
+                {collections.map((col: any) => (
                   <div key={col.id} className="collection-grid-item">
                     <CollectionCard
                       collection={{
@@ -1203,7 +1111,7 @@ export default function Home() {
                         name: col.name,
                         displaySettings:
                           typeof col.displaySettings === "string"
-                            ? JSON.parse(col.displaySettings as unknown as string)
+                            ? JSON.parse(col.displaySettings)
                             : col.displaySettings,
                       }}
                       glassTheme={pendingGlass.theme === "glass-light" ? "light" : "dark"}
@@ -1213,20 +1121,7 @@ export default function Home() {
                       onEdit={(id) => {
                         setEditingId(id);
                         setEditLoading(true);
-                        fetch(`/api/collections/${id}`)
-                          .then((r) => r.json())
-                          .then((col) => {
-                            if (col.error) return;
-                            const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-                            const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-                            setSearchFilters({ ...defaultFilters, ...fr });
-                            setSearchDisplay({ ...defaultDisplay, ...ds });
-                            setCollectionName(col.name ?? "");
-                            setOriginalCollectionName(col.name ?? "");
-                            setSearchMode(true);
-                            setEditLoading(false);
-                            setEditingName(false);
-                          });
+                        setSearchMode(true);
                       }}
                     />
                   </div>
@@ -1242,17 +1137,13 @@ export default function Home() {
         open={showSettings}
         onClose={(save) => {
           if (save) {
-            fetch("/api/settings", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                theme: pendingGlass.theme,
-                glassOpacity: pendingGlass.opacity,
-                glassBlur: pendingGlass.blur,
-                glassShadow: pendingGlass.shadow,
-                backgroundImage: pendingBg.backgroundImage,
-                backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
-              }),
+            saveSettings.mutate({
+              theme: pendingGlass.theme,
+              glassOpacity: pendingGlass.opacity,
+              glassBlur: pendingGlass.blur,
+              glassShadow: pendingGlass.shadow,
+              backgroundImage: pendingBg.backgroundImage,
+              backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
             });
             setSettings((prev) => ({
               ...prev,
