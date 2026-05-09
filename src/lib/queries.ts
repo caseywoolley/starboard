@@ -1,7 +1,10 @@
 import { useQuery, useMutation, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { FilterRules, Link, DisplaySettings, LayoutPosition } from "@/types";
 
-export const PAGE_SIZE = 1000;
+// Use a high page limit for batch operations like loading all collections,
+// but a lower one for interactive search where responsiveness matters more.
+export const BATCH_SIZE = 1000;
+export const SEARCH_PAGE_SIZE = 50;
 
 type SmartCollection = {
   id: string;
@@ -105,7 +108,7 @@ export function usePreviewInfinite(filters: FilterRules, enabled: boolean = true
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           filterRules: filters,
-          limit: PAGE_SIZE,
+          limit: SEARCH_PAGE_SIZE,
           offset: pageParam,
           totalCount: true,
         }),
@@ -131,7 +134,7 @@ export function useCollectionLinks(collectionId: string) {
     queryKey: queryKeys.collectionLinks(collectionId),
     queryFn: async () => {
       const data = await fetchJson<{ links: Link[]; total: number }>(
-        `/api/collections/${collectionId}/links?limit=${PAGE_SIZE}&offset=0`
+        `/api/collections/${collectionId}/links?limit=${BATCH_SIZE}&offset=0`
       );
       cacheLinks(queryClient, data.links ?? []);
       return data;
