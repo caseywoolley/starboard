@@ -208,7 +208,7 @@ function SearchPageContent() {
   const bgUrl = bgReady ? (bgImage || DEFAULT_BG) : null;
 
   return (
-    <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
+    <div className="relative w-full min-h-screen custom-scrollbar" style={{ background: "var(--sb-bg-deep)", overflowY: "scroll" }}>
       {/* Background image */}
       <div
         className="fixed inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
@@ -451,7 +451,7 @@ function SearchPageContent() {
 
           {/* Main content — results */}
           <div className="flex-1 min-w-0" style={{ marginLeft: "304px" }}>
-            <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden">
+            <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden" style={{ minHeight: "200px" }}>
               {results.length === 0 && !loading ? (
                 <div className="flex flex-col items-center justify-center py-20">
                   <span className="text-[28px] mb-2">&#9875;</span>

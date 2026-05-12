@@ -444,7 +444,7 @@ export default function Home() {
     : `rgba(11, 14, 20, ${glassOpacity * 0.7})`;
 
   return (
-    <div className="relative w-full min-h-screen" style={{ background: "var(--sb-bg-deep)" }}>
+    <div className="relative w-full min-h-screen custom-scrollbar" style={{ background: "var(--sb-bg-deep)", overflowY: "scroll" }}>
       {/* Background image */}
       <div
         className="fixed inset-0 bg-cover bg-center bg-no-repeat"
@@ -904,7 +904,7 @@ export default function Home() {
 
             {/* Main content */}
             <div className="flex-1 min-w-0" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px", paddingTop: "48px" }}>
-              <div className="rounded-2xl overflow-hidden" style={{ background: "transparent" }}>
+              <div className="rounded-2xl overflow-hidden" style={{ background: "transparent", minHeight: "200px" }}>
                 {(searchLoading || editLoading) ? (
                   <div className="flex flex-col items-center justify-center py-20" key="loading">
                     <span className="text-[14px]" style={{ color: glassTextMuted }}>Loading...</span>
