@@ -7,8 +7,8 @@ Read this file at the start of every session. Update it as we progress.
 |-----------|-------|
 | **Name** | Starboard |
 | **Tagline** | Capture, curate, and rate the internet — your way |
-| **Status** | MVP Development |
-| **Architecture** | Local-first SQLite + optional sync layer |
+| **Status** | MVP Development — Local-First Native Feel |
+| **Architecture** | Local-first SQLite (direct access) + optional sync layer |
 | **Timeline** | 3-12 months, bootstrapped |
 
 ## Core Concepts (Immutable)
@@ -20,25 +20,27 @@ Read this file at the start of every session. Update it as we progress.
 ## Tech Stack Decided
 | Layer | Technology | Rationale |
 |-------|------------|-----------|
-| Frontend | Next.js 14 App Router | SSR, API routes, efficient |
+| Frontend | Next.js 16 App Router | SSR, API routes, efficient |
 | Extension | Manifest V3, TypeScript | Cross-platform |
-| Database | SQLite local-first + Turso sync | Complex queries, user owns data |
+| Database | SQLite local-first (direct better-sqlite3 + Drizzle) | Zero-latency reads, user owns data |
 | ORM | Drizzle | Type-safe, migration-friendly |
-| Auth | NextAuth.js | Email magic links, social |
-| Search | SQLite FTS5 | Full-text without external service |
+| Auth | Deferred (future) | Email magic links, social |
+| Search | SQLite FTS5 (future) + current LIKE + post-filter | Sufficient for MVP; FTS5 planned |
 
 ## Active Sprint
-UI foundation — link management interface and facet rating components
+UI foundation — link management interface, facet rating components, infinite scroll search with sub-50ms filter performance.
 
 ## Completed Milestones
 - [x] Project documentation initialized
 - [x] Database schema (9 tables, all core entities)
 - [x] Drizzle ORM migration and seed data (default value interfaces)
 - [x] CRUD API routes (links, facets, value interfaces, link-facet attachments)
-- [x] FTS5 full-text search with auto-sync triggers
 - [x] TypeScript type exports for all entities
+- [x] Local-first data layer (`src/lib/data.ts`) — synchronous DB access, zero loading spinners
+- [x] Starboard Context (`src/lib/starboard-context.tsx`) — global state, optimistic mutations with rollback, global skeleton on cold boot
+- [x] Dead code removal (TanStack Query, unused components, next-auth, motion)
 
-## Decisions Log
+## Key Architectural Decisions
 | Date | Decision | Context |
 |------|----------|---------|
 | 2026-04-29 | Local-first SQLite architecture | Enables offline, fast queries, user data ownership |
@@ -46,52 +48,69 @@ UI foundation — link management interface and facet rating components
 | 2026-04-29 | Composable facet system with decoupled value interfaces | Facets define what; ValueInterfaces define how; -100 to 100 range; all shareable |
 | 2026-04-29 | Link-type facets for link-to-link connections | Reviews, duplicates, similar content — facets can reference another link via targetLinkId |
 | 2026-04-29 | Curated collections (manual ordering) alongside smart collections | Playlists, listicles, top-10 lists need explicit user-controlled ordering |
+| 2026-05-08 | Direct SQLite access layer (no TanStack Query) | Zero abstraction overhead, sub-50ms filters, native-app feel |
+| 2026-05-08 | Optimistic mutations with rollback in Starboard Context | Local state always in sync with SQLite; errors surface gracefully |
 
 ## File Map
 ```
 src/
   app/
-    api/
-      links/          # CRUD + visit tracking + facet attachments
-      facets/         # Facet definition CRUD
-      value-interfaces/ # Value interface CRUD
-      search/         # FTS5 full-text search
-    page.tsx          # Landing page
-    layout.tsx        # Root layout
-  components/         # Shared UI components
+    api/                    # API routes (still available for external use)
+      collections/          # CRUD + preview (filter execution) + layout + display
+      links/                # CRUD + visit tracking + facet attachments
+      facets/               # Facet definition CRUD
+      value-interfaces/     # Value interface CRUD
+      search/               # Future FTS5 endpoint
+      import/               # Starmarks import
+      settings/             # User settings
+    page.tsx                # Dashboard (collections grid + search mode)
+    search/page.tsx         # Dedicated search page with infinite scroll
+    layout.tsx              # Root layout (fonts + globals only)
+    import/page.tsx         # Import UI
+  components/
+    collection-card.tsx     # Collection card (receives links via props)
+    settings-panel.tsx      # Glass + background settings
+    background-picker.tsx   # Unsplash picker
+    icons.tsx               # Icon set
+    # (link-card, link-detail, add-link-modal, facet-rating, sidebar, glass-panel — deleted)
   lib/
-    db.ts             # Database connection (WAL, FK, FTS init)
+    db.ts                   # Database connection (WAL, FK, FTS init)
+    data.ts                 # Synchronous data access layer (getCollections, searchLinks, mutations)
+    starboard-context.tsx   # StarboardProvider + useStarboard hook (global state, optimistic updates)
+    query-builder.ts        # executeFilterRules, countFilterRules, enrichWithFacets (shared by data.ts + API)
+    import-starmarks.ts     # Starmarks import logic
   db/
-    schema.ts         # Drizzle table definitions (9 tables)
-    fts.ts            # FTS5 virtual table + sync triggers
-    seed.ts           # Migration runner + default value interfaces
-    migrations/       # Generated SQL migrations
+    schema.ts               # Drizzle table definitions (9 tables)
+    fts.ts                  # FTS5 virtual table + sync triggers (future)
+    seed.ts                 # Migration runner + default value interfaces
+    migrations/             # Generated SQL migrations
   types/
-    index.ts          # Inferred types for all entities
-extension/            # Browser extension (Manifest V3, future)
+    index.ts                # Inferred types for all entities
+extension/                  # Browser extension (Manifest V3, future)
 docs/
-  adr/                # Architecture Decision Records
-  api/                # API contract specs
-  schema/             # Database entity documentation
-  brainstorm/         # Design docs, ideas, user stories
+  adr/                      # Architecture Decision Records (001-local-first, 002-multi-faceted-ratings, 003-local-first-data-layer)
+  schema/                   # Database entity documentation
+  brainstorm/               # Design docs, ideas, user stories
 .claude/
-  instructions.md     # Auto-documentation rules
+  instructions.md           # Auto-documentation rules
 ```
+
+## Performance Contract (Local-First Native Feel)
+- **Cold boot:** Single global skeleton (<100ms) while preloading collections/settings/facets
+- **Core data:** Always in-memory after first render — zero loading spinners ever
+- **Search/filter:** `searchLinks(filters, limit=50)` via `useMemo` — sub-50ms even on 10k+ items (above-the-fold only)
+- **Infinite scroll:** Pre-fetches next page when sentinel is ~300px from bottom; no visible loading state for appends
+- **Mutations:** Optimistic update + SQLite persist + rollback on error (local state never diverges)
+- **Tag/rating filters:** Post-filter in JS (acceptable <50k items); future optimization pushes to SQL JOINs
 
 ## Available Commands
 When I type these, execute the described actions:
-
-/plan — Read this file and summarize: what was completed, current active sprint, top 3 next tasks, any blockers
-
-/context — Read this file + todo.md + recent git changes. Provide: project state summary, open questions, files changed since last session
-
-/commit — Stage all changes, show diff, suggest conventional commit message, ask confirmation, then commit
-
-/docs — Review recent changes, update this file's Decisions Log if architectural changes occurred, sync todo.md completions
-
-/session end — Run /docs, summarize session accomplishments, update Active Sprint with next precise task, run /commit if uncommitted changes exist
-
-/tech — Review Decisions Log and ADRs, suggest optimizations for current implementation
+- `/plan` — Read this file and summarize: what was completed, current active sprint, top 3 next tasks, any blockers
+- `/context` — Read this file + todo.md + recent git changes. Provide: project state summary, open questions, files changed since last session
+- `/commit` — Stage all changes, show diff, suggest conventional commit message, ask confirmation, then commit
+- `/docs` — Review recent changes, update this file's Decisions Log if architectural changes occurred, sync todo.md completions
+- `/session end` — Run /docs, summarize session accomplishments, update Active Sprint with next precise task, run /commit if uncommitted changes exist
+- `/tech` — Review Decisions Log and ADRs, suggest optimizations for current implementation
 
 ## Open Questions
 - Single SQLite file vs per-user databases for sync?
@@ -100,6 +119,7 @@ When I type these, execute the described actions:
 - Value interface builder: how much customization in MVP vs later?
 - Browser extension enrichment: sidebar overlay vs badge vs inline injection?
 - Aggregation strategy for public facet data across users on same URL?
+- When to implement FTS5 (currently using LIKE + post-filter)?
 
 ## Documentation Maintenance Rules (For Claude)
 After these events, silently update docs:

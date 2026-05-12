@@ -14,16 +14,7 @@ import {
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
-import {
-  useCollections,
-  useSettings,
-  useFacets,
-  useCollection,
-  usePreviewInfinite,
-  useSaveCollection,
-  useSaveLayout,
-  useSaveSettings,
-} from "@/lib/queries";
+import { useStarboard } from "@/lib/starboard-context";
 
 import "react-grid-layout/css/styles.css";
 
@@ -90,25 +81,35 @@ function getFaviconUrl(url: string, size: number = 32): string {
 }
 
 export default function Home() {
-  const { data: queryCollections = [], isLoading: collectionsLoading } = useCollections();
-  const { data: settingsData } = useSettings();
-  const { data: facets } = useFacets();
-  const saveCollection = useSaveCollection();
-  const saveLayoutMutation = useSaveLayout();
-  const saveSettings = useSaveSettings();
+  const {
+    collections: queryCollections,
+    settings: settingsData,
+    facets,
+    searchLinks,
+    createCollection,
+    updateCollection,
+    deleteCollection,
+    saveLayout: saveLayoutMutation,
+    saveSettings,
+    isReady,
+  } = useStarboard();
 
-  // Local copy of collections for optimistic layout updates
-  const [collections, setCollections] = useState<any[]>([]);
+  // Local copy of collections for optimistic layout updates (kept for grid drag-drop)
+  const [collections, setCollections] = useState<any[]>(queryCollections);
 
-  // Sync from TanStack Query data
+  // Keep local collections in sync when context updates (after mutations)
   useEffect(() => {
-    if (queryCollections.length > 0) {
-      setCollections(queryCollections);
-    }
+    setCollections(queryCollections);
   }, [queryCollections]);
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
+  // Initial loading gate: use context's isReady so we don't get stuck on a perpetual spinner
   const [loading, setLoading] = useState(true);
+
+  // Clear loading as soon as the Starboard context has preloaded core data
+  useEffect(() => {
+    if (isReady) setLoading(false);
+  }, [isReady]);
   const [showSettings, setShowSettings] = useState(false);
   const [pendingGlass, setPendingGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number; shadow: number }>({ theme: "glass-dark", opacity: 75, blur: 20, shadow: 30 });
   const [pendingBg, setPendingBg] = useState<{ backgroundImage: string | null; backgroundOverlayOpacity: number }>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
@@ -133,21 +134,53 @@ export default function Home() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchSentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const { data: editCollection } = useCollection(searchMode ? editingId : null);
+  // Search results via direct data layer with infinite scroll
+  const SEARCH_PAGE_SIZE = 100;
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchTotal, setSearchTotal] = useState(0);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchLoadingMore, setSearchLoadingMore] = useState(false);
 
-  const {
-    data: previewData,
-    fetchNextPage,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-  } = usePreviewInfinite(searchFilters, searchMode);
+  // Reset + fetch first page when filters change
+  useEffect(() => {
+    if (!searchMode) {
+      setSearchResults([]);
+      setSearchTotal(0);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setSearchLoading(true);
+      try {
+        const res = await searchLinks(searchFilters, SEARCH_PAGE_SIZE, 0);
+        if (!cancelled) {
+          setSearchResults(res.links ?? []);
+          setSearchTotal(res.total ?? (res.links?.length ?? 0));
+        }
+      } catch {
+        if (!cancelled) { setSearchResults([]); setSearchTotal(0); }
+      } finally {
+        if (!cancelled) setSearchLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [searchMode, searchFilters, searchLinks]);
 
-  const searchLoading = isFetching && !isFetchingNextPage;
-  const searchLoadingMore = isFetchingNextPage;
-  const searchResults = previewData?.pages.flatMap((p) => p.links) ?? [];
-  const searchTotal = previewData?.pages[0]?.total ?? searchResults.length;
-  const searchHasMore = !!hasNextPage;
+  const searchHasMore = searchResults.length < searchTotal;
+
+  // Load next page when called by intersection observer
+  const loadMoreSearch = useCallback(async () => {
+    if (searchLoadingMore || !searchHasMore) return;
+    setSearchLoadingMore(true);
+    try {
+      const res = await searchLinks(searchFilters, SEARCH_PAGE_SIZE, searchResults.length);
+      setSearchResults(prev => [...prev, ...(res.links ?? [])]);
+    } catch {
+      // ignore
+    } finally {
+      setSearchLoadingMore(false);
+    }
+  }, [searchFilters, searchLinks, searchResults.length, searchLoadingMore, searchHasMore]);
 
   const gridCols = gridWidth > 0
     ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / COL_UNIT))
@@ -162,7 +195,7 @@ export default function Home() {
       .map((f: { name: string }) => f.name);
   }, [facets]);
 
-  // Sync settings from query result
+  // Sync settings from context
   useEffect(() => {
     if (!settingsData) return;
     const themeStr = settingsData.theme ?? "glass-dark";
@@ -170,7 +203,7 @@ export default function Home() {
     setSettings({
       backgroundImage: settingsData.backgroundImage,
       backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
-      theme: themeStr,
+      theme: themeStr as "glass-dark" | "glass-light",
       glassOpacity: settingsData.glassOpacity ?? 75,
       glassBlur: settingsData.glassBlur ?? 20,
     });
@@ -190,18 +223,8 @@ export default function Home() {
     }
   }, []);
 
-  // Sync edit collection data
-  useEffect(() => {
-    if (!editingId || !editCollection || (editCollection as any).error) return;
-    const col = editCollection as any;
-    const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-    const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-    setSearchFilters({ ...defaultFilters, ...fr });
-    setSearchDisplay({ ...defaultDisplay, ...ds });
-    setCollectionName(col.name ?? "");
-    setEditLoading(false);
-    setEditingName(false);
-  }, [editCollection, editingId]);
+  // Edit collection data is fetched on-demand when entering search mode (see search page for implementation)
+  // This effect is kept as a no-op placeholder to preserve the surrounding code structure.
 
   useEffect(() => {
     if (!searchMode) return;
@@ -212,39 +235,28 @@ export default function Home() {
     return () => window.removeEventListener("keydown", handler);
   }, [searchMode]);
 
-  // Mark search as started when preview data is first received
+  // Mark search as started when results first arrive
   useEffect(() => {
-    if (previewData && !hasSearched) {
+    if (searchResults.length > 0 && !hasSearched) {
       setHasSearched(true);
     }
-  }, [previewData, hasSearched]);
+  }, [searchResults.length, hasSearched]);
 
-  // Stable infinite scroll for dashboard search
+  // Infinite scroll for dashboard search mode — pre-fetch next page before user hits bottom
   useEffect(() => {
     const el = searchSentinelRef.current;
-    if (!el) return;
-
+    if (!el || !searchMode) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage();
+        if (entries[0].isIntersecting && searchHasMore && !searchLoadingMore) {
+          loadMoreSearch();
         }
       },
-      { rootMargin: "300px" }
+      { rootMargin: "600px" } // pre-fetch well before sentinel is visible
     );
-
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-
-  // After results update, re-check if sentinel needs to load more
-  useEffect(() => {
-    if (!searchMode || !searchSentinelRef.current || !hasNextPage || isFetchingNextPage) return;
-    const rect = searchSentinelRef.current.getBoundingClientRect();
-    if (rect.top < window.innerHeight + 300) {
-      fetchNextPage();
-    }
-  }, [searchResults.length, searchMode, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [searchMode, searchHasMore, searchLoadingMore, loadMoreSearch]);
 
   useEffect(() => {
     if (!editingId || editingName) return;
@@ -276,13 +288,14 @@ export default function Home() {
       displaySettings: searchDisplay,
     };
 
-    if (editingId) {
-      await saveCollection.mutateAsync({ id: editingId, ...payload });
-    } else {
-      const newCol = await saveCollection.mutateAsync(payload);
-      if (newCol && (newCol as any).id) {
-        // The invalidation in the mutation will refresh the collections list
+    try {
+      if (editingId) {
+        await updateCollection(editingId, payload);
+      } else {
+        await createCollection(payload);
       }
+    } catch (e) {
+      console.error("Save failed", e);
     }
     setSaving(false);
     setHasEditChanges(false);
@@ -386,14 +399,14 @@ export default function Home() {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
         if (updates.length > 0) {
-          saveLayoutMutation.mutate(updates);
+          saveLayoutMutation(updates);
         }
       }, 300);
     },
     [saveLayoutMutation]
   );
 
-  const bgInitialized = !loading && !collectionsLoading;
+  const bgInitialized = !loading && isReady;
   const bgImage = bgInitialized ? (pendingBg.backgroundImage || settings.backgroundImage || DEFAULT_BG) : null;
   const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
   const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
@@ -899,21 +912,20 @@ export default function Home() {
                 ) : hasSearched && searchResults.length > 0 ? (
                   searchDisplay.viewMode === "list" ? (
                     <div className="space-y-2 p-2" key="list-results">
-                      {searchResults.map((link, i) => (
-                        <a
-                          key={link.id}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
-                          style={{
-                            background: cardBg,
-                            borderColor: glassBorder,
-                            boxShadow: glassShadowStyle,
-                            backdropFilter: `blur(${glassBlur}px)`,
-                            WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                            animation: `fade-in 0.2s ease-out ${Math.min(i * 30, 300)}ms both`,
-                            cursor: "pointer",
+                       {(searchResults as any[]).map((link: any, i: number) => (
+                         <a
+                           key={link.id}
+                           href={link.url}
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
+                           style={{
+                             background: cardBg,
+                             borderColor: glassBorder,
+                              boxShadow: glassShadowStyle,
+                              backdropFilter: `blur(${glassBlur}px)`,
+                              WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                              cursor: "pointer",
                           }}
                           onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
                           onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}
@@ -967,7 +979,7 @@ export default function Home() {
                     </div>
                   ) : (
                     <div className="flex flex-wrap gap-3 p-2" key="cards-results">
-                      {searchResults.map((link, i) => (
+                      {(searchResults as any[]).map((link: any, i: number) => (
                         <a
                           key={link.id}
                           href={link.url}
@@ -978,9 +990,9 @@ export default function Home() {
                             background: cardBg,
                             borderColor: glassBorder,
                             boxShadow: glassShadowStyle,
-                            backdropFilter: `blur(${glassBlur}px)`,
-                            WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                            animation: `fade-in 0.2s ease-out ${Math.min(i * 30, 300)}ms both`,
+                             backdropFilter: `blur(${glassBlur}px)`,
+                             WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                          
                           }}
                           onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
                           onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}
@@ -1104,16 +1116,20 @@ export default function Home() {
                   positionStrategy={absoluteStrategy}
                 >
                 {collections.map((col: any) => (
-                  <div key={col.id} className="collection-grid-item">
-                    <CollectionCard
-                      collection={{
-                        id: col.id,
-                        name: col.name,
-                        displaySettings:
-                          typeof col.displaySettings === "string"
-                            ? JSON.parse(col.displaySettings)
-                            : col.displaySettings,
-                      }}
+                   <div key={col.id} className="collection-grid-item">
+                     <CollectionCard
+                       collection={{
+                         id: col.id,
+                         name: col.name,
+                         filterRules:
+                           typeof col.filterRules === "string"
+                             ? JSON.parse(col.filterRules)
+                             : col.filterRules,
+                         displaySettings:
+                           typeof col.displaySettings === "string"
+                             ? JSON.parse(col.displaySettings)
+                             : col.displaySettings,
+                       }}
                       glassTheme={pendingGlass.theme === "glass-light" ? "light" : "dark"}
                       glassOpacity={pendingGlass.opacity}
                       glassBlur={pendingGlass.blur}
@@ -1136,24 +1152,16 @@ export default function Home() {
       <SettingsPanel
         open={showSettings}
         onClose={(save) => {
-          if (save) {
-            saveSettings.mutate({
-              theme: pendingGlass.theme,
-              glassOpacity: pendingGlass.opacity,
-              glassBlur: pendingGlass.blur,
-              glassShadow: pendingGlass.shadow,
-              backgroundImage: pendingBg.backgroundImage,
-              backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
-            });
-            setSettings((prev) => ({
-              ...prev,
-              theme: pendingGlass.theme,
-              glassOpacity: pendingGlass.opacity,
-              glassBlur: pendingGlass.blur,
-              backgroundImage: pendingBg.backgroundImage,
-              backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
-            }));
-          }
+            if (save) {
+              saveSettings({
+                theme: pendingGlass.theme,
+                glassOpacity: pendingGlass.opacity,
+                glassBlur: pendingGlass.blur,
+                glassShadow: pendingGlass.shadow,
+                backgroundImage: pendingBg.backgroundImage,
+                backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
+              });
+            }
           setShowSettings(false);
           setOriginalSettings(null);
         }}

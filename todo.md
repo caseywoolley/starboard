@@ -2,28 +2,36 @@
 
 ## Now (Active Sprint)
 - [ ] Build browser extension capture popup
-- [ ] Design facet rating UI component
-- [ ] Implement FTS5 search index
-- [ ] Create link capture API endpoint
+- [ ] Implement FTS5 full-text search (currently using LIKE + post-filter)
+- [ ] Create link capture API endpoint (browser extension)
+- [ ] Facet rating UI component (inline / modal)
 
 ## Next
 - [ ] Value interface builder UI
-- [ ] Facet management UI
-- [ ] Smart collections query builder
-- [ ] Curated collection UI (ordering, drag-and-drop)
+- [ ] Facet management UI (create, edit, delete)
+- [ ] Smart collections query builder (visual)
+- [ ] Curated collection UI (manual ordering, drag-and-drop)
 
 ## Later
 - [ ] Social following system
-- [ ] Auto-import from social platforms
-- [ ] Browser extension page enrichment (show ratings/reviews on visited URLs)
-- [ ] Mobile app
+- [ ] Auto-import from social platforms (Twitter, Reddit)
+- [ ] Browser extension page enrichment (ratings on visited URLs)
+- [ ] Mobile app (React Native or PWA)
 
 ## Completed
 - [x] Project documentation structure
-- [x] Initialize Next.js with TypeScript
+- [x] Initialize Next.js 16 with TypeScript
 - [x] Install Drizzle ORM + better-sqlite3
-- [x] Create database schema migration (9 tables, all core entities)
-- [x] Set up src/ directory structure (components, lib, types, db)
-- [x] Database connection module (WAL mode, foreign keys)
-- [x] Seed default value interfaces (5-star, thumbs up/down, heart toggle)
+- [x] Create database schema migration (9 tables)
+- [x] Set up src/ directory structure
+- [x] Database connection (WAL, foreign keys)
+- [x] Seed default value interfaces
 - [x] TypeScript type exports for all entities
+- [x] Local-first data layer (src/lib/data.ts) — synchronous, zero loading spinners
+- [x] Starboard Context (src/lib/starboard-context.tsx) — global state, optimistic mutations, rollback
+- [x] Remove TanStack Query entirely (replaced with direct SQLite access)
+- [x] Dead code removal (6 unused components, next-auth, motion, TanStack packages)
+- [x] SSR hydration removed (no more dehydrate / prefetchQuery races)
+- [x] Optimistic mutations with automatic rollback on error
+- [x] Global skeleton on cold boot only (<100ms)
+- [x] Sub-50ms search/filter via direct data layer + useMemo

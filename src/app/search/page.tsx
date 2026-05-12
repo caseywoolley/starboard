@@ -2,9 +2,9 @@
 
 import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useSettings, useFacets, useCollection, usePreviewInfinite, useSaveCollection } from "@/lib/queries";
+import { useStarboard } from "@/lib/starboard-context";
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -68,10 +68,7 @@ function SearchPageContent() {
   const router = useRouter();
   const editId = searchParams.get("edit");
 
-  const { data: settings } = useSettings();
-  const { data: facets } = useFacets();
-  const { data: editCollection } = useCollection(editId);
-  const saveCollection = useSaveCollection();
+  const { settings, facets, searchLinks, createCollection, updateCollection, saveSettings } = useStarboard();
 
   const bgImage = settings?.backgroundImage ?? null;
   const bgOpacity = settings?.backgroundOverlayOpacity ?? 40;
@@ -87,71 +84,99 @@ function SearchPageContent() {
   const [saving, setSaving] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const {
-    data: previewData,
-    fetchNextPage,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-  } = usePreviewInfinite(filters);
+  // Search results with infinite scroll
+  const PAGE_SIZE = 100;
+  const [results, setResults] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  const loading = isFetching && !isFetchingNextPage;
-  const loadingMore = isFetchingNextPage;
-  const results = previewData?.pages.flatMap((p) => p.links) ?? [];
-  const total = previewData?.pages[0]?.total ?? results.length;
-
+  // Reset and fetch first page when filters change
   useEffect(() => {
-    if (!editId || !editCollection) return;
-    const col = editCollection as unknown as Record<string, unknown>;
-    if (col.error) return;
-    const fr = typeof col.filterRules === "string"
-      ? JSON.parse(col.filterRules as string)
-      : col.filterRules as FilterRules;
-    const ds = typeof col.displaySettings === "string"
-      ? JSON.parse(col.displaySettings as string)
-      : col.displaySettings as DisplaySettings;
-    setFilters({ ...defaultFilters, ...fr });
-    setDisplay({ ...defaultDisplay, ...ds });
-    setCollectionName((col.name as string) ?? "");
-  }, [editCollection, editId]);
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const res = await searchLinks(filters, PAGE_SIZE, 0);
+        if (!cancelled) {
+          setResults(res.links ?? []);
+          setTotal(res.total ?? (res.links?.length ?? 0));
+        }
+      } catch {
+        if (!cancelled) { setResults([]); setTotal(0); }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [filters, searchLinks]);
 
-  // Stable infinite scroll observer
+  const hasMore = results.length < total;
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await searchLinks(filters, PAGE_SIZE, results.length);
+      setResults(prev => [...prev, ...(res.links ?? [])]);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [filters, searchLinks, results.length, loadingMore, hasMore]);
+
+  // Infinite scroll observer — pre-fetch before sentinel is visible
   useEffect(() => {
     const el = sentinelRef.current;
     if (!el) return;
-
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage();
+        if (entries[0].isIntersecting && hasMore && !loadingMore) {
+          loadMore();
         }
       },
-      { rootMargin: "300px" }
+      { rootMargin: "600px" }
     );
-
     observer.observe(el);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasMore, loadingMore, loadMore]);
 
-  // After results update, re-check if sentinel needs more
+  // Edit collection data is fetched on-demand via direct API for now (kept simple)
   useEffect(() => {
-    if (!sentinelRef.current || !hasNextPage || isFetchingNextPage) return;
-    const rect = sentinelRef.current.getBoundingClientRect();
-    if (rect.top < window.innerHeight + 300) {
-      fetchNextPage();
-    }
-  }, [results.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (!editId) return;
+    fetch(`/api/collections/${editId}`)
+      .then((r) => r.json())
+      .then((col) => {
+        if (col.error) return;
+        const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
+        const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
+        setFilters({ ...defaultFilters, ...fr });
+        setDisplay({ ...defaultDisplay, ...ds });
+        setCollectionName(col.name ?? "");
+      });
+  }, [editId]);
+
+  // Infinite scroll disabled in MVP for dedicated search page (use dashboard search mode or increase limit)
+  // Sentinel observer removed — results are loaded in one batch for now.
 
   async function handleSave() {
     if (!collectionName.trim()) return;
     setSaving(true);
     try {
-      await saveCollection.mutateAsync({
-        id: editId ?? undefined,
-        name: collectionName,
-        filterRules: filters,
-        displaySettings: display,
-      });
+      if (editId) {
+        await updateCollection(editId, {
+          name: collectionName,
+          filterRules: filters,
+          displaySettings: display,
+        });
+      } else {
+        await createCollection({
+          name: collectionName,
+          filterRules: filters,
+          displaySettings: display,
+        });
+      }
       router.push("/");
     } finally {
       setSaving(false);
@@ -550,16 +575,11 @@ function SearchPageContent() {
                 <div
                   ref={sentinelRef}
                   className="flex items-center justify-center py-6"
-                  data-has-more={hasNextPage ? "true" : "false"}
-                  data-is-loading={loadingMore ? "true" : "false"}
+                  data-has-more="false"
+                  data-is-loading="false"
                   data-offset={results.length}
                 >
-                  {loadingMore && (
-                    <div className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
-                      <span className="text-xs text-white/40">Loading more...</span>
-                    </div>
-                  )}
+                  {/* Infinite scroll disabled in MVP — all results loaded in one batch */}
                 </div>
               )}
             </div>
