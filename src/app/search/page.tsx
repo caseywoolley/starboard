@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, GridIcon, ListIcon, SearchIcon, XIcon } from "@/components/icons";
+import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, GridIcon, ListIcon, MasonryIcon, SearchIcon, XIcon } from "@/components/icons";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStarboard } from "@/lib/starboard-context";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -43,6 +44,7 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
 
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
+const ICON_FAV_SIZE = { sm: 32, md: 48, lg: 64 } as const;
 
 function getFaviconUrl(url: string, size: number = 32): string {
   try {
@@ -52,6 +54,155 @@ function getFaviconUrl(url: string, size: number = 32): string {
     return "";
   }
 }
+
+const SearchPageResultsList = memo(function SearchPageResultsList({
+  results,
+  total,
+  loading,
+  display,
+}: {
+  results: any[];
+  total: number;
+  loading: boolean;
+  display: DisplaySettings;
+}) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) setContainerWidth(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const searchGAP = 8;
+  const searchIconSize = ICON_FAV_SIZE[display.faviconSize ?? "sm"];
+  const searchIsIconsOnly = display.showFavicon && !display.showTitle && !display.showDescription && !display.showVisitCount && !display.showDates && !display.showSource;
+  const searchColWidth = display.viewMode === "list" ? 1
+    : searchIsIconsOnly ? searchIconSize + 16
+    : display.viewMode === "masonry" ? 240
+    : 200;
+  const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (searchColWidth + searchGAP)));
+  const searchRowHeight = display.viewMode === "list" ? 48
+    : searchIsIconsOnly ? searchIconSize + 24
+    : 100;
+
+  const searchGetScrollElement = useCallback(() => contentRef.current, []);
+  const searchEstimateSize = useCallback(() => searchRowHeight + searchGAP, [searchRowHeight, searchGAP]);
+
+  const searchVirtualizer = useVirtualizer({
+    count: results.length === 0 ? 0 : Math.ceil(results.length / searchColumns),
+    getScrollElement: searchGetScrollElement,
+    estimateSize: searchEstimateSize,
+    overscan: 2,
+  });
+
+  const searchVirtualItems = searchVirtualizer.getVirtualItems();
+
+  return (
+    <div ref={contentRef} className="glass bg-white/10 backdrop-blur-sm rounded-2xl flex-1 custom-scrollbar" style={{ overflowY: "auto", minHeight: "200px" }}>
+      {loading ? (
+        <div className="flex flex-col items-center justify-center py-20">
+          <span className="text-[13px] text-white/40">Loading...</span>
+        </div>
+      ) : results.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-20">
+          <span className="text-[28px] mb-2">&#9875;</span>
+          <p className="text-[13px] text-white/40">
+            All your links will appear here
+          </p>
+        </div>
+      ) : (
+        <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
+          {searchVirtualItems.map((virtualRow) => {
+            const rowIndex = virtualRow.index;
+            const start = rowIndex * searchColumns;
+            const rowItems = results.slice(start, start + searchColumns);
+            if (display.viewMode === "list") {
+              const link = rowItems[0];
+              return (
+                <div key={link.id}
+                  data-index={rowIndex}
+                  ref={searchVirtualizer.measureElement}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                  <div className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
+                    {display.showFavicon && (
+                      <img src={getFaviconUrl(link.url, LIST_FAV_SIZES[display.faviconSize ?? "sm"])} alt=""
+                           style={{ width: LIST_FAV_SIZES[display.faviconSize ?? "sm"], height: LIST_FAV_SIZES[display.faviconSize ?? "sm"] }}
+                           className="rounded-sm shrink-0"
+                           onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      {display.showTitle && <span className="text-[13px] text-white/85 font-medium truncate block">{link.title}</span>}
+                      {display.showDescription && link.description && <span className="text-[11px] text-white/40 truncate block">{link.description}</span>}
+                    </div>
+                    <div className="flex items-center gap-4 shrink-0">
+                      {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
+                      {display.showSource && <span className="text-[10px] uppercase text-white/25 font-medium">{link.source.replace("import_", "")}</span>}
+                      {display.showVisitCount && <span className="flex items-center gap-1 text-[11px] text-white/30"><EyeIcon className="w-3 h-3" />{link.visitCount}</span>}
+                      {display.showDates && <span className="text-[11px] text-white/25">{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            if (searchIsIconsOnly) {
+              return (
+                <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "flex", gap: `${searchGAP}px`, padding: "8px" }}>
+                  {rowItems.map(link => (
+                    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
+                       title={link.title}
+                       className="flex items-center justify-center transition-all duration-150 hover:scale-110 rounded-lg">
+                      <img src={getFaviconUrl(link.url, searchIconSize)} alt=""
+                           style={{ width: searchIconSize, height: searchIconSize }} className="rounded-lg shrink-0"
+                           onError={(e) => {
+                             (e.target as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${searchIconSize} ${searchIconSize}'%3E%3Crect width='${searchIconSize}' height='${searchIconSize}' rx='6' fill='%23252e3f'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' fill='%238494a7' font-size='${Math.round(searchIconSize * 0.44)}'%3E%E2%9A%93%3C/text%3E%3C/svg%3E`;
+                           }} />
+                    </a>
+                  ))}
+                </div>
+              );
+            }
+
+            return (
+              <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
+                style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "flex", gap: `${searchGAP}px`, padding: "0 12px 12px" }}>
+                {rowItems.map(link => (
+                  <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
+                     className="flex-1 min-w-0 p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group"
+                  >
+                    <div className="flex items-center gap-2 mb-2">
+                      {display.showFavicon && (
+                        <img src={getFaviconUrl(link.url, CARD_FAV_SIZES[display.faviconSize ?? "sm"])} alt=""
+                             style={{ width: CARD_FAV_SIZES[display.faviconSize ?? "sm"], height: CARD_FAV_SIZES[display.faviconSize ?? "sm"] }}
+                             className="rounded-sm"
+                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      )}
+                      {display.showTitle && <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">{link.title}</span>}
+                    </div>
+                    {display.showDescription && link.description && <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>}
+                    <div className="flex items-center gap-3 mt-auto">
+                      {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
+                      {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px] text-white/30">{link.visitCount} visits</span>}
+                      {display.showDates && <span className="text-[10px] text-white/25">{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+                      {display.showSource && <span className="text-[10px] uppercase text-white/20">{link.source.replace("import_", "")}</span>}
+                    </div>
+                  </a>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+});
 
 const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
 
@@ -68,7 +219,7 @@ function SearchPageContent() {
   const router = useRouter();
   const editId = searchParams.get("edit");
 
-  const { settings, facets, searchLinks, createCollection, updateCollection, saveSettings } = useStarboard();
+  const { settings, facets, collections, searchLinks, createCollection, updateCollection, saveSettings } = useStarboard();
 
   const bgImage = settings?.backgroundImage ?? null;
   const bgOpacity = settings?.backgroundOverlayOpacity ?? 40;
@@ -82,80 +233,23 @@ function SearchPageContent() {
   const [collectionName, setCollectionName] = useState("");
   const [showSave, setShowSave] = useState(false);
   const [saving, setSaving] = useState(false);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  // Search results — synchronous from in-memory TanStack DB
+  const resultsData = useMemo(() => searchLinks(filters, -1, 0), [filters, searchLinks, collections]);
+  const results = resultsData.links;
+  const total = resultsData.total;
+  const loading = false;
 
-  // Search results with infinite scroll
-  const PAGE_SIZE = 100;
-  const [results, setResults] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  // Reset and fetch first page when filters change
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      try {
-        const res = await searchLinks(filters, PAGE_SIZE, 0);
-        if (!cancelled) {
-          setResults(res.links ?? []);
-          setTotal(res.total ?? (res.links?.length ?? 0));
-        }
-      } catch {
-        if (!cancelled) { setResults([]); setTotal(0); }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [filters, searchLinks]);
-
-  const hasMore = results.length < total;
-
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const res = await searchLinks(filters, PAGE_SIZE, results.length);
-      setResults(prev => [...prev, ...(res.links ?? [])]);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [filters, searchLinks, results.length, loadingMore, hasMore]);
-
-  // Infinite scroll observer — pre-fetch before sentinel is visible
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loadingMore) {
-          loadMore();
-        }
-      },
-      { rootMargin: "600px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore]);
-
-  // Edit collection data is fetched on-demand via direct API for now (kept simple)
+  // Edit collection data from TanStack DB (synchronous, in-memory)
   useEffect(() => {
     if (!editId) return;
-    fetch(`/api/collections/${editId}`)
-      .then((r) => r.json())
-      .then((col) => {
-        if (col.error) return;
-        const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-        const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-        setFilters({ ...defaultFilters, ...fr });
-        setDisplay({ ...defaultDisplay, ...ds });
-        setCollectionName(col.name ?? "");
-      });
-  }, [editId]);
+    const col = collections.find((c: any) => c.id === editId);
+    if (!col) return;
+    const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
+    const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
+    setFilters({ ...defaultFilters, ...fr });
+    setDisplay({ ...defaultDisplay, ...ds });
+    setCollectionName(col.name ?? "");
+  }, [editId, collections]);
 
   // Infinite scroll disabled in MVP for dedicated search page (use dashboard search mode or increase limit)
   // Sentinel observer removed — results are loaded in one batch for now.
@@ -207,8 +301,9 @@ function SearchPageContent() {
 
   const bgUrl = bgReady ? (bgImage || DEFAULT_BG) : null;
 
+
   return (
-    <div className="relative w-full min-h-screen custom-scrollbar" style={{ background: "var(--sb-bg-deep)", overflowY: "scroll" }}>
+    <div className="relative w-full h-screen overflow-hidden" style={{ background: "var(--sb-bg-deep)" }}>
       {/* Background image */}
       <div
         className="fixed inset-0 bg-cover bg-center bg-no-repeat transition-opacity duration-700 ease-out"
@@ -224,7 +319,7 @@ function SearchPageContent() {
       />
 
       {/* Content */}
-      <div className="relative z-10 min-h-screen flex flex-col">
+      <div className="relative z-10 h-full flex flex-col">
         {/* Header */}
         <header className="fixed top-0 left-0 right-0 z-20 glass bg-white/10 backdrop-blur-sm flex items-center justify-between px-8 py-4 mx-6 mt-4 rounded-2xl">
           <div className="flex items-center gap-3">
@@ -266,7 +361,7 @@ function SearchPageContent() {
           />
         </div>
 
-        <div className="flex gap-6 pb-6 flex-1" style={{ paddingLeft: "24px", paddingRight: "24px" }}>
+        <div className="flex gap-6 pb-6 flex-1 min-h-0" style={{ paddingLeft: "24px", paddingRight: "24px" }}>
           {/* Sidebar — filters — fixed */}
           <aside
             className="w-72 rounded-2xl overflow-hidden"
@@ -441,6 +536,16 @@ function SearchPageContent() {
                 >
                   <GridIcon className="w-4 h-4" />
                 </button>
+                <button
+                  onClick={() => setDisplay((d) => ({ ...d, viewMode: "masonry" }))}
+                  className="p-1.5 rounded-lg transition-colors"
+                  style={{
+                    background: display.viewMode === "masonry" ? "var(--sb-bg-active)" : "transparent",
+                    color: display.viewMode === "masonry" ? "var(--sb-text-primary)" : "var(--sb-text-tertiary)",
+                  }}
+                >
+                  <MasonryIcon className="w-4 h-4" />
+                </button>
                 <span className="text-[12px] text-white/30 ml-2">
                   {loading ? "..." : `${results.length}${total > results.length ? ` / ${total}` : ""} links`}
                 </span>
@@ -450,139 +555,13 @@ function SearchPageContent() {
           </aside>
 
           {/* Main content — results */}
-          <div className="flex-1 min-w-0" style={{ marginLeft: "304px" }}>
-            <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl overflow-hidden" style={{ minHeight: "200px" }}>
-              {results.length === 0 && !loading ? (
-                <div className="flex flex-col items-center justify-center py-20">
-                  <span className="text-[28px] mb-2">&#9875;</span>
-                  <p className="text-[13px] text-white/40">
-                    {filters.textQuery ? "No matches found" : "All your links will appear here"}
-                  </p>
-                </div>
-              ) : display.viewMode === "list" ? (
-                <div className="divide-y divide-white/5">
-                  {results.map((link) => (
-                    <div key={link.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
-                      {display.showFavicon && (
-                        <img
-                          src={getFaviconUrl(link.url, LIST_FAV_SIZES[display.faviconSize ?? "sm"])}
-                          alt=""
-                          style={{ width: LIST_FAV_SIZES[display.faviconSize ?? "sm"], height: LIST_FAV_SIZES[display.faviconSize ?? "sm"] }}
-                          className="rounded-sm shrink-0"
-                          onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                        />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        {display.showTitle && (
-                          <span className="text-[13px] text-white/85 font-medium truncate block">
-                            {link.title}
-                          </span>
-                        )}
-                        {display.showDescription && link.description && (
-                          <span className="text-[11px] text-white/40 truncate block">
-                            {link.description}
-                          </span>
-                        )}
-                      </div>
-                        <div className="flex items-center gap-4 shrink-0">
-                          {display.showRating && (
-                            <span className="text-[12px] text-yellow-400">
-                              {"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}
-                            </span>
-                          )}
-                          {display.showSource && (
-                          <span className="text-[10px] uppercase text-white/25 font-medium">
-                            {link.source.replace("import_", "")}
-                          </span>
-                        )}
-                        {display.showVisitCount && (
-                          <span className="flex items-center gap-1 text-[11px] text-white/30">
-                            <EyeIcon className="w-3 h-3" />
-                            {link.visitCount}
-                          </span>
-                        )}
-                        {display.showDates && (
-                          <span className="text-[11px] text-white/25">
-                            {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-                          </span>
-                        )}
-                        <a
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-white/0 group-hover:text-white/40 transition-colors"
-                        >
-                          <ExternalLinkIcon className="w-3.5 h-3.5" />
-                        </a>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-3 p-5">
-                  {results.map((link) => (
-                    <a
-                      key={link.id}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group shrink-0"
-                    >
-                      <div className="flex items-center gap-2 mb-2">
-                        {display.showFavicon && (
-                          <img
-                            src={getFaviconUrl(link.url, CARD_FAV_SIZES[display.faviconSize ?? "sm"])}
-                            alt=""
-                            style={{ width: CARD_FAV_SIZES[display.faviconSize ?? "sm"], height: CARD_FAV_SIZES[display.faviconSize ?? "sm"] }}
-                            className="rounded-sm"
-                            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                          />
-                        )}
-                        {display.showTitle && (
-                          <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">
-                            {link.title}
-                          </span>
-                        )}
-                      </div>
-                      {display.showDescription && link.description && (
-                        <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>
-                      )}
-                      <div className="flex items-center gap-3 mt-auto">
-                        {display.showRating && (
-                          <span className="text-[12px] text-yellow-400">
-                            {"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}
-                          </span>
-                        )}
-                        {display.showVisitCount && link.visitCount > 0 && (
-                          <span className="text-[10px] text-white/30">{link.visitCount} visits</span>
-                        )}
-                        {display.showDates && (
-                          <span className="text-[10px] text-white/25">
-                            {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-                          </span>
-                        )}
-                        {display.showSource && (
-                          <span className="text-[10px] uppercase text-white/20">
-                            {link.source.replace("import_", "")}
-                          </span>
-                        )}
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              )}
-              {results.length > 0 && (
-                <div
-                  ref={sentinelRef}
-                  className="flex items-center justify-center py-6"
-                  data-has-more="false"
-                  data-is-loading="false"
-                  data-offset={results.length}
-                >
-                  {/* Infinite scroll disabled in MVP — all results loaded in one batch */}
-                </div>
-              )}
-            </div>
+          <div className="flex-1 min-w-0 min-h-0" style={{ marginLeft: "304px", display: "flex", flexDirection: "column" }}>
+          <SearchPageResultsList
+            results={results}
+            total={total}
+            loading={loading}
+            display={display}
+          />
 
             {/* Save bar */}
             <div className="sticky bottom-0 pt-4 pb-6">
@@ -622,9 +601,8 @@ function SearchPageContent() {
                     onClick={() => {
                       setShowSave(true);
                       if (editId && !collectionName) {
-                        fetch(`/api/collections/${editId}`)
-                          .then((r) => r.json())
-                          .then((col) => setCollectionName(col.name ?? ""));
+                        const col = collections.find((c: any) => c.id === editId);
+                        if (col) setCollectionName(col.name ?? "");
                       }
                     }}
                     className="px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-all"

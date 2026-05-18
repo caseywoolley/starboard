@@ -13,6 +13,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@tanstack/db": "^0.6.5",
     "@tanstack/react-virtual": "^3.13.24",
     "better-sqlite3": "^12.9.0",
     "drizzle-orm": "^0.45.2",

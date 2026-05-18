@@ -47,7 +47,7 @@ export type LinkSource = "extension" | "import_twitter" | "import_reddit" | "imp
 export type SortBy = "date_captured" | "date_rated" | "visit_count" | "random";
 
 export type DisplaySettings = {
-  viewMode: "icons" | "list" | "cards";
+  viewMode: "icons" | "list" | "cards" | "masonry";
   showFavicon: boolean;
   showTitle: boolean;
   showDescription: boolean;

@@ -1,18 +1,68 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  type ReactNode,
+  useSyncExternalStore,
+} from "react";
 import type { FilterRules, DisplaySettings, LayoutPosition } from "@/types";
+import {
+  initCollections,
+  hydrateLinks,
+  hydrateCollections,
+  hydrateFacets,
+  hydrateLinkFacets,
+  hydrateSettings,
+  searchLinks as dbSearchLinks,
+  collectionsCollection,
+  facetsCollection,
+  settingsCollection,
+} from "@/lib/starboard-db";
+import type { EnrichedLink, SettingsRecord } from "@/lib/starboard-db";
 
-export type SmartCollection = any;
-export type SettingsData = any;
-export type Facet = any;
-export type Link = any;
+export type SmartCollection = {
+  id: string;
+  name: string;
+  description: string | null;
+  filterRules: FilterRules;
+  displaySettings: DisplaySettings;
+  layoutPosition: LayoutPosition | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type SettingsData = {
+  backgroundImage: string | null;
+  backgroundOverlayOpacity: number;
+  theme: string;
+  glassOpacity: number;
+  glassBlur: number;
+  glassShadow: number;
+};
+
+export type Facet = {
+  id: string;
+  name: string;
+  type: string;
+  color: string | null;
+};
+
+export type Link = EnrichedLink;
 
 interface StarboardContextValue {
   collections: SmartCollection[];
   settings: SettingsData | null;
   facets: Facet[];
-  searchLinks: (filters: FilterRules, limit?: number, offset?: number) => Promise<{ links: Link[]; total: number }>;
+  searchLinks: (
+    filters: FilterRules,
+    limit?: number,
+    offset?: number,
+  ) => { links: EnrichedLink[]; total: number };
   createCollection: (payload: any) => Promise<any>;
   updateCollection: (id: string, payload: any) => Promise<any>;
   deleteCollection: (id: string) => Promise<void>;
@@ -21,51 +71,135 @@ interface StarboardContextValue {
   isReady: boolean;
 }
 
+function settingsToData(s: SettingsRecord | null): SettingsData | null {
+  if (!s) return null;
+  return {
+    backgroundImage: s.backgroundImage,
+    backgroundOverlayOpacity: s.backgroundOverlayOpacity,
+    theme: s.theme,
+    glassOpacity: s.glassOpacity,
+    glassBlur: s.glassBlur,
+    glassShadow: s.glassShadow,
+  };
+}
+
+function collectionToData(c: any): SmartCollection {
+  return {
+    id: c.id,
+    name: c.name,
+    description: c.description,
+    filterRules: c.filterRules,
+    displaySettings: c.displaySettings,
+    layoutPosition: c.layoutPosition,
+    createdAt: new Date(c.createdAt),
+    updatedAt: new Date(c.updatedAt),
+  };
+}
+
+type Snapshot = {
+  collections: SmartCollection[];
+  settings: SettingsData | null;
+  facets: Facet[];
+};
+
+function subscribeToCollections(callback: () => void) {
+  const unsub1 = collectionsCollection.subscribeChanges(callback);
+  const unsub2 = settingsCollection.subscribeChanges(callback);
+  const unsub3 = facetsCollection.subscribeChanges(callback);
+  return () => {
+    unsub1.unsubscribe();
+    unsub2.unsubscribe();
+    unsub3.unsubscribe();
+  };
+}
+
 const StarboardContext = createContext<StarboardContextValue | null>(null);
 
+const EMPTY_SNAPSHOT: Snapshot = { collections: [], settings: null, facets: [] };
+
+let cachedSnapshot: Snapshot = EMPTY_SNAPSHOT;
+let cachedSnapshotKey = "";
+
+function getSnapshot(): Snapshot {
+  const cols = [...collectionsCollection.values()].map(collectionToData);
+  const facs = [...facetsCollection.values()].map((f) => ({
+    id: f.id,
+    name: f.name,
+    type: f.type,
+    color: f.color,
+  }));
+  const settingsArr = [...settingsCollection.values()];
+  const settings = settingsArr.length > 0 ? settingsToData(settingsArr[0] as SettingsRecord) : null;
+
+  const newSnapshot = { collections: cols, settings, facets: facs };
+  const newKey = JSON.stringify(newSnapshot);
+
+  if (newKey !== cachedSnapshotKey) {
+    cachedSnapshot = newSnapshot;
+    cachedSnapshotKey = newKey;
+  }
+
+  return cachedSnapshot;
+}
+
+function getServerSnapshot(): Snapshot {
+  return EMPTY_SNAPSHOT;
+}
+
+// Initialize in-memory TanStack DB collections before any React code runs.
+try {
+  console.log("[sb] init starting");
+  initCollections();
+  console.log("[sb] init done");
+} catch (e) {
+  console.error("[sb] init FAILED", e);
+}
+
 export function StarboardProvider({ children }: { children: ReactNode }) {
-  const [collections, setCollections] = useState<SmartCollection[]>([]);
-  const [settings, setSettings] = useState<SettingsData | null>(null);
-  const [facets, setFacets] = useState<Facet[]>([]);
   const [isReady, setIsReady] = useState(false);
 
-  // Preload core data once on mount (single global skeleton)
+  const snapshot = useSyncExternalStore(subscribeToCollections, getSnapshot, getServerSnapshot);
+
+  // Single preload on mount — after hydration, all reads are from memory
   useEffect(() => {
+    console.log("[sb] useEffect running");
     let cancelled = false;
     (async () => {
+      console.log("[sb] preload fetch starting...");
       try {
-        const [colsRes, setsRes, facsRes] = await Promise.all([
-          fetch("/api/collections"),
-          fetch("/api/settings"),
-          fetch("/api/facets"),
-        ]);
-        const [cols, sets, facs] = await Promise.all([
-          colsRes.json(),
-          setsRes.json(),
-          facsRes.json(),
-        ]);
-        if (!cancelled) {
-          setCollections(cols.collections ?? []);
-          setSettings(sets);
-          setFacets(facs.facets ?? []);
-        }
+        const res = await fetch("/api/preload");
+        console.log("[sb] preload status:", res.status);
+        const data = await res.json();
+        console.log("[sb] preload parsed, links:", data.links?.length);
+        if (cancelled) return;
+        hydrateLinks(data.links ?? []);
+        console.log("[sb] links hydrated");
+        hydrateCollections(data.collections ?? []);
+        hydrateFacets(data.facets ?? []);
+        hydrateLinkFacets(data.linkFacets ?? []);
+        hydrateSettings(data.settings ?? null);
+        console.log("[sb] hydration complete");
       } catch (e) {
-        console.error("Failed to preload core data", e);
+        console.error("[sb] preload error:", e);
       } finally {
-        if (!cancelled) setIsReady(true);
+        if (!cancelled) {
+          console.log("[sb] setting isReady");
+          setIsReady(true);
+        }
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      console.log("[sb] useEffect cleanup");
+      cancelled = true;
+    };
   }, []);
 
-  const searchLinks = useCallback(async (filters: FilterRules, limit = 50, offset = 0) => {
-    const res = await fetch("/api/collections/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filterRules: filters, limit, offset, totalCount: true }),
-    });
-    return res.json();
-  }, []);
+  const searchLinks = useCallback(
+    (filters: FilterRules, limit = 50, offset = 0) => {
+      return dbSearchLinks(filters, limit, offset);
+    },
+    [],
+  );
 
   const createCollection = useCallback(async (payload: any) => {
     const res = await fetch("/api/collections", {
@@ -74,7 +208,26 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify(payload),
     });
     const created = await res.json();
-    setCollections(prev => [...prev, created]);
+    collectionsCollection.insert({
+      id: created.id,
+      name: created.name,
+      description: created.description ?? null,
+      filterRules: payload.filterRules,
+      displaySettings: payload.displaySettings ?? {
+        viewMode: "list",
+        showFavicon: true,
+        showTitle: true,
+        showDescription: false,
+        showRating: false,
+        showDates: false,
+        showVisitCount: false,
+        showSource: false,
+        faviconSize: "sm",
+      },
+      layoutPosition: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
     return created;
   }, []);
 
@@ -85,13 +238,21 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify(payload),
     });
     const updated = await res.json();
-    setCollections(prev => prev.map(c => c.id === id ? updated : c));
+    collectionsCollection.update(id, (draft) => {
+      Object.assign(draft, {
+        name: updated.name ?? draft.name,
+        description: updated.description ?? draft.description,
+        filterRules: payload.filterRules ?? draft.filterRules,
+        displaySettings: payload.displaySettings ?? draft.displaySettings,
+        updatedAt: new Date().toISOString(),
+      });
+    });
     return updated;
   }, []);
 
   const deleteCollection = useCallback(async (id: string) => {
     await fetch(`/api/collections/${id}`, { method: "DELETE" });
-    setCollections(prev => prev.filter(c => c.id !== id));
+    collectionsCollection.delete(id);
   }, []);
 
   const saveLayout = useCallback(async (updates: any[]) => {
@@ -100,6 +261,11 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ layouts: updates }),
     });
+    for (const u of updates) {
+      collectionsCollection.update(u.id, (draft) => {
+        draft.layoutPosition = u.layoutPosition;
+      });
+    }
   }, []);
 
   const saveSettings = useCallback(async (payload: any) => {
@@ -109,24 +275,34 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify(payload),
     });
     const updated = await res.json();
-    setSettings(updated);
+    const existing = [...settingsCollection.values()];
+    if (existing.length > 0) {
+      settingsCollection.update(existing[0].id, (draft) => {
+        Object.assign(draft, payload);
+      });
+    }
     return updated;
   }, []);
 
-  const value: StarboardContextValue = {
-    collections,
-    settings,
-    facets,
-    searchLinks,
-    createCollection,
-    updateCollection,
-    deleteCollection,
-    saveLayout,
-    saveSettings,
-    isReady,
-  };
+  const value = useMemo(
+    (): StarboardContextValue => ({
+      collections: snapshot.collections,
+      settings: snapshot.settings,
+      facets: snapshot.facets,
+      searchLinks,
+      createCollection,
+      updateCollection,
+      deleteCollection,
+      saveLayout,
+      saveSettings,
+      isReady,
+    }),
+    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, isReady],
+  );
 
-  return <StarboardContext.Provider value={value}>{children}</StarboardContext.Provider>;
+  return (
+    <StarboardContext.Provider value={value}>{children}</StarboardContext.Provider>
+  );
 }
 
 export function useStarboard() {

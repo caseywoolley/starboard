@@ -1,0 +1,347 @@
+import { createCollection, type Collection } from "@tanstack/db";
+
+import type {
+  FilterRules,
+  DisplaySettings,
+  LayoutPosition,
+  LinkSource,
+} from "@/types";
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+export type LinkRecord = {
+  id: string;
+  url: string;
+  title: string;
+  description: string | null;
+  faviconUrl: string | null;
+  capturedAt: string;
+  lastVisitedAt: string | null;
+  lastModifiedAt: string | null;
+  visitCount: number;
+  source: string;
+};
+
+export type CollectionRecord = {
+  id: string;
+  name: string;
+  description: string | null;
+  filterRules: FilterRules;
+  displaySettings: DisplaySettings;
+  layoutPosition: LayoutPosition | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type FacetRecord = {
+  id: string;
+  name: string;
+  type: string;
+  color: string | null;
+};
+
+export type LinkFacetRecord = {
+  id: string;
+  linkId: string;
+  facetDefinitionId: string;
+  numericValue: number | null;
+  textContent: string | null;
+};
+
+export type SettingsRecord = {
+  id: string;
+  backgroundImage: string | null;
+  backgroundOverlayOpacity: number;
+  theme: string;
+  glassOpacity: number;
+  glassBlur: number;
+  glassShadow: number;
+};
+
+// ─── TANSTACK DB Collections ─────────────────────────────────────────────────
+
+export let linksCollection: Collection<LinkRecord, string>;
+export let collectionsCollection: Collection<CollectionRecord, string>;
+export let facetsCollection: Collection<FacetRecord, string>;
+export let linkFacetsCollection: Collection<LinkFacetRecord, string>;
+export let settingsCollection: Collection<SettingsRecord, string>;
+
+const noopSync = {
+  sync: () => () => {},
+};
+
+export function initCollections() {
+  try {
+    linksCollection = createCollection<LinkRecord, string>({
+      id: "starboard-links",
+      getKey: (l) => l.id,
+      sync: noopSync,
+    });
+  } catch (e) {
+    console.error("[sb] links collection failed", e);
+    throw e;
+  }
+
+  collectionsCollection = createCollection<CollectionRecord, string>({
+    id: "starboard-collections",
+    getKey: (c) => c.id,
+    sync: noopSync,
+  });
+
+  facetsCollection = createCollection<FacetRecord, string>({
+    id: "starboard-facets",
+    getKey: (f) => f.id,
+    sync: noopSync,
+  });
+
+  linkFacetsCollection = createCollection<LinkFacetRecord, string>({
+    id: "starboard-link-facets",
+    getKey: (lf) => lf.id,
+    sync: noopSync,
+  });
+
+  settingsCollection = createCollection<SettingsRecord, string>({
+    id: "starboard-settings",
+    getKey: (s) => s.id,
+    sync: noopSync,
+  });
+}
+
+function getState<T extends object>(collection: Collection<T, string>) {
+  return (collection as any)._state as {
+    optimisticUpserts: Map<string, T>;
+    optimisticDeletes: Set<string>;
+    pendingOptimisticUpserts: Map<string, T>;
+    pendingOptimisticDirectUpserts: Set<string>;
+    size: number;
+    recomputeOptimisticState: (v: boolean) => void;
+  };
+}
+
+export function hydrateLinks(items: LinkRecord[]) {
+  bulkLoad(linksCollection, items);
+}
+
+export function hydrateCollections(items: CollectionRecord[]) {
+  bulkLoad(collectionsCollection, items);
+}
+
+export function hydrateFacets(items: FacetRecord[]) {
+  bulkLoad(facetsCollection, items);
+}
+
+export function hydrateLinkFacets(items: LinkFacetRecord[]) {
+  bulkLoad(linkFacetsCollection, items);
+}
+
+export function hydrateSettings(item: SettingsRecord | null) {
+  if (!item) return;
+  bulkLoad(settingsCollection, [item]);
+}
+
+function bulkLoad<T extends object>(collection: Collection<T, string>, items: T[]) {
+  if (items.length === 0) return;
+  const state = getState<T>(collection);
+  const getKey = (collection as any).config.getKey as (item: T) => string;
+  for (const item of items) {
+    const key = getKey(item);
+    state.pendingOptimisticUpserts.set(key, item);
+    state.pendingOptimisticDirectUpserts.add(key);
+  }
+  state.size = items.length;
+  state.recomputeOptimisticState(true);
+}
+
+// ─── Query functions ─────────────────────────────────────────────────────────
+
+const RATING_SCALE = 20;
+
+export type EnrichedLink = LinkRecord & {
+  rating: number;
+  tags: string[];
+};
+
+// Pre-built indexes for O(1) lookups instead of O(N) spreads
+let linkFacetsByLinkId: Map<string, LinkFacetRecord[]> | null = null;
+let tagDefIds: Set<string> | null = null;
+
+function ensureIndexes() {
+  if (linkFacetsByLinkId) return;
+  linkFacetsByLinkId = new Map();
+  for (const lf of linkFacetsCollection.values()) {
+    const arr = linkFacetsByLinkId.get(lf.linkId) ?? [];
+    arr.push(lf);
+    linkFacetsByLinkId.set(lf.linkId, arr);
+  }
+  tagDefIds = new Set(
+    [...facetsCollection.values()]
+      .filter((d) => d.type === "tag")
+      .map((d) => d.id),
+  );
+}
+
+function enrichLink(link: LinkRecord): EnrichedLink {
+  ensureIndexes();
+  const facets = linkFacetsByLinkId!.get(link.id) ?? [];
+  const ratingFacet = facets.find((f) => {
+    const def = facetsCollection.get(f.facetDefinitionId);
+    return def?.type === "rating" && f.numericValue !== null;
+  });
+  const tags = facets
+    .filter((lf) => tagDefIds!.has(lf.facetDefinitionId))
+    .map((lf) => facetsCollection.get(lf.facetDefinitionId)?.name ?? "")
+    .filter(Boolean);
+
+  return {
+    ...link,
+    rating: ratingFacet
+      ? Math.round((ratingFacet.numericValue ?? 0) / RATING_SCALE)
+      : 0,
+    tags,
+  };
+}
+
+function matchTextQuery(text: string, query: string): boolean {
+  return text?.toLowerCase().includes(query.toLowerCase()) ?? false;
+}
+
+function matchLink(link: LinkRecord, filters: FilterRules): boolean {
+  if (filters.sources && filters.sources.length > 0) {
+    if (!filters.sources.includes(link.source as LinkSource)) return false;
+  }
+
+  if (filters.textQuery && filters.textQuery.trim()) {
+    const q = filters.textQuery.trim();
+    if (
+      !matchTextQuery(link.title, q) &&
+      !matchTextQuery(link.description ?? "", q)
+    ) {
+      return false;
+    }
+  }
+
+  if (filters.dateFilters) {
+    const df = filters.dateFilters;
+    const captured = new Date(link.capturedAt).getTime();
+    if (df.capturedAfter && captured < new Date(df.capturedAfter).getTime())
+      return false;
+    if (df.capturedBefore && captured > new Date(df.capturedBefore).getTime())
+      return false;
+    if (df.visitedAfter && link.lastVisitedAt) {
+      const visited = new Date(link.lastVisitedAt).getTime();
+      if (visited < new Date(df.visitedAfter).getTime()) return false;
+    }
+    if (df.lastModifiedAfter && link.lastModifiedAt) {
+      const mod = new Date(link.lastModifiedAt).getTime();
+      if (mod < new Date(df.lastModifiedAfter).getTime()) return false;
+    }
+  }
+
+  if (filters.visitCount) {
+    if (
+      filters.visitCount.min !== undefined &&
+      link.visitCount < filters.visitCount.min
+    )
+      return false;
+    if (
+      filters.visitCount.max !== undefined &&
+      link.visitCount > filters.visitCount.max
+    )
+      return false;
+  }
+
+  if (filters.tags && filters.tags.length > 0) {
+    const linkTags = getLinkTags(link.id);
+    if (!filters.tags.some((t) => linkTags.includes(t))) return false;
+  }
+
+  if (filters.ratingFilters && filters.ratingFilters.length > 0) {
+    for (const rf of filters.ratingFilters) {
+      const linkRating = getLinkRating(link.id, rf.facetName);
+      if (linkRating === null) return false;
+      if (rf.min !== undefined && linkRating < rf.min) return false;
+      if (rf.max !== undefined && linkRating > rf.max) return false;
+    }
+  }
+
+  return true;
+}
+
+function getLinkTags(linkId: string): string[] {
+  ensureIndexes();
+  const facets = linkFacetsByLinkId!.get(linkId) ?? [];
+  return facets
+    .filter((lf) => tagDefIds!.has(lf.facetDefinitionId))
+    .map((lf) => facetsCollection.get(lf.facetDefinitionId)?.name ?? "")
+    .filter(Boolean);
+}
+
+function getLinkRating(linkId: string, facetName: string): number | null {
+  ensureIndexes();
+  const facets = linkFacetsByLinkId!.get(linkId) ?? [];
+  const lf = facets.find((f) => {
+    const def = facetsCollection.get(f.facetDefinitionId);
+    return def?.name === facetName && def?.type === "rating";
+  });
+  if (!lf || lf.numericValue === null) return null;
+  return Math.round(lf.numericValue / RATING_SCALE);
+}
+
+export function searchLinks(
+  filters: FilterRules,
+  limit: number,
+  offset: number,
+): { links: EnrichedLink[]; total: number } {
+  const allLinks = [...linksCollection.values()];
+  const matching = allLinks.filter((l) => matchLink(l, filters));
+
+  // Sort
+  const sortField = filters.sort?.field ?? "date_captured";
+  const sortDir = filters.sort?.direction ?? "desc";
+  const multiplier = sortDir === "asc" ? 1 : -1;
+
+  matching.sort((a, b) => {
+    let cmp = 0;
+    switch (sortField) {
+      case "title":
+        cmp = (a.title ?? "").localeCompare(b.title ?? "");
+        break;
+      case "visit_count":
+        cmp = a.visitCount - b.visitCount;
+        break;
+      case "last_visited": {
+        const av = a.lastVisitedAt ? new Date(a.lastVisitedAt).getTime() : 0;
+        const bv = b.lastVisitedAt ? new Date(b.lastVisitedAt).getTime() : 0;
+        cmp = av - bv;
+        break;
+      }
+      case "rating": {
+        const ar = enrichLink(a).rating;
+        const br = enrichLink(b).rating;
+        cmp = ar - br;
+        break;
+      }
+      default:
+        cmp =
+          new Date(a.capturedAt).getTime() - new Date(b.capturedAt).getTime();
+    }
+    return cmp * multiplier;
+  });
+
+  const total = matching.length;
+  const slice =
+    limit === -1 ? matching : matching.slice(offset, offset + limit);
+  const enriched = slice.map(enrichLink);
+
+  return { links: enriched, total };
+}
+
+export function getCollectionLinks(
+  collectionId: string,
+  limit: number,
+  offset: number,
+): { links: EnrichedLink[]; total: number } {
+  const col = collectionsCollection.get(collectionId);
+  if (!col) return { links: [], total: 0 };
+  return searchLinks(col.filterRules, limit, offset);
+}

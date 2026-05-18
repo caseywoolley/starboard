@@ -6,11 +6,18 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## Local-First Data Layer (Critical for This Project)
 
-**Starboard is a local-first native-feeling app.** All reads and writes go through a direct synchronous data layer, **not** through API routes or React Query.
+**Starboard is a local-first native-feeling app.** All reads happen synchronously from in-memory TanStack DB collections. Writes are optimistic (instant UI update) then persisted to SQLite via API calls.
 
 ### Key Files
-- `src/lib/data.ts` — Synchronous wrappers: `getCollections()`, `searchLinks(filters, limit, offset)`, `getCollectionLinks(id, limit, offset)`, `createCollection(...)`, `updateCollection(...)`, `saveLayout(...)`, `saveSettings(...)`. All mutations return the new entity or throw.
-- `src/lib/starboard-context.tsx` — `StarboardProvider` + `useStarboard()` hook. Preloads collections/settings/facets on mount. Exposes optimistic mutations with automatic rollback on error. Provides a single global skeleton on cold boot (<100ms).
+- `src/lib/starboard-db.ts` — TanStack DB collections (`linksCollection`, `collectionsCollection`, `facetsCollection`, `linkFacetsCollection`, `settingsCollection`) + synchronous query functions: `searchLinks(filters, limit, offset)`, `getCollectionLinks(id, limit, offset)`, `enrichLink(link)`. All data is in-memory after initial preload.
+- `src/lib/starboard-context.tsx` — `StarboardProvider` + `useStarboard()` hook. Preloads ALL data via a single `/api/preload` call on mount. Hydrates TanStack DB collections. Exposes synchronous reads and optimistic mutations.
+- `src/app/api/preload/route.ts` — Single route that returns all collections, links, facets, link-facets, and settings in one response.
+
+### Data Flow
+- **Preload**: Component mounts → single `GET /api/preload` → hydrate 5 TanStack DB collections → ready
+- **Read**: `useMemo(() => searchLinks(filters, 50, 0), [filters])` → synchronous, from memory, sub-ms
+- **Write**: Component calls mutation → TanStack DB updates optimistically → API call persists to SQLite
+- **Reactivity**: `useSyncExternalStore` subscribes to TanStack DB collection changes → React re-renders on data change
 
 ### Usage Pattern
 ```tsx
@@ -19,32 +26,39 @@ import { useStarboard } from "@/lib/starboard-context";
 function MyComponent() {
   const { collections, settings, searchLinks, createCollection } = useStarboard();
 
-  // Reactive search (sub-50ms, above-the-fold only)
+  // Reactive search (synchronous, sub-ms — from in-memory TanStack DB)
   const results = useMemo(() => searchLinks(filters, 50, 0), [filters]);
 
   // Optimistic create
   const handleCreate = async (payload) => {
-    try {
-      await createCollection(payload); // updates local state immediately
-    } catch (e) {
-      // rollback happens automatically inside the hook
-    }
+    await createCollection(payload); // updates TanStack DB + persists to SQLite
   };
 }
 ```
 
 ### Performance Contract
-- Cold boot: one global skeleton while preloading core data
-- Core data (collections, settings, facets): always in-memory after first render — **zero loading spinners**
-- Search/filter: `searchLinks(filters, 50)` — sub-50ms even on 10k+ items
-- Infinite scroll: pre-fetches next page when sentinel ~300px from bottom; silent append (no spinner)
-- Mutations: optimistic + rollback on error (local state never diverges from SQLite)
+- Cold boot: one `GET /api/preload` call (single round-trip), then everything is in-memory
+- All reads: synchronous from TanStack DB collections — **zero network calls, zero loading spinners**
+- Search/filter: `searchLinks(filters, 50)` — sub-ms for 10k+ items (pure JS array operations)
+- Mutations: optimistic (immediate TanStack DB update) + persist to SQLite (no rollback on error — yet)
+- The old API routes (`/api/collections`, `/api/links`, etc.) exist for persistence but **frontend reads never call them**
 
 ### What NOT to Do
 - Do **not** import `@tanstack/react-query` or create new `useQuery` hooks
-- Do **not** call `/api/collections`, `/api/collections/preview`, or other API routes from the frontend
+- Do **not** call `/api/collections`, `/api/links`, or other API routes from the frontend for **reads** (writes still use them)
+- Do **not** use `fetch()` for reading data — read from TanStack DB collections instead
 - Do **not** add `isLoading` states for core data — they should never appear
-- Do **not** use `fetch()` for internal data access
+- Do **not** `await searchLinks(...)` — it's synchronous, use `useMemo` instead
 
-### Future Migration Path
-When TanStack DB stabilizes, the `data.ts` functions become the reactive query boundary. Component code stays unchanged.
+### TanStack DB Collections
+Each collection is keyed by `id` (string). Create new ones in `src/lib/starboard-db.ts` if needed.
+```ts
+linksCollection = createCollection<LinkRecord, string>({
+  id: "starboard-links",
+  getKey: (l) => l.id,
+  sync: { sync: () => () => {} },   // no-op sync; data loaded via hydrate*()
+})
+```
+Collections use a no-op sync config. Hydration uses `bulkLoad()` which writes directly to the collection's internal `pendingOptimisticUpserts` + `pendingOptimisticDirectUpserts`, then calls `recomputeOptimisticState(true)` once. This triggers proper event emission and subscribers are notified — O(N) instead of inserting items one-by-one via `insert()` (which is O(N²) due to `recomputeOptimisticState` running per insert). **Do NOT write to `syncedData`** in `bulkLoad` — it confuses `collectOptimisticChanges` (uses `getPreviousValue` which reads from `syncedData`) and produces zero change events.
+
+All collections are hydrated from `/api/preload` on mount. Keep mutation handlers in `starboard-context.tsx`.

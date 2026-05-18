@@ -14,7 +14,8 @@ export async function POST(request: NextRequest) {
   }
 
   const total = totalCount ? countFilterRules(filterRules) : undefined;
-  const results = executeFilterRules(filterRules, limit, offset);
+  const effectiveLimit = limit === -1 ? 1000000 : limit;
+  const results = executeFilterRules(filterRules, effectiveLimit, offset);
   const enriched = enrichWithFacets(results);
   return NextResponse.json({ links: enriched, count: enriched.length, total });
 }
