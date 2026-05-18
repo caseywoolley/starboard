@@ -291,6 +291,10 @@ const CollectionGrid = memo(function CollectionGrid({
   glassOpacity,
   glassBlur,
   glassShadow,
+  gridWidth,
+  gridCols,
+  collectionLayouts,
+  saveLayoutDebounced,
 }: {
   collections: any[];
   onEdit: (id: string, name: string) => void;
@@ -298,6 +302,10 @@ const CollectionGrid = memo(function CollectionGrid({
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  gridWidth: number;
+  gridCols: number;
+  collectionLayouts: LayoutItem[];
+  saveLayoutDebounced: (layout: Layout) => void;
 }) {
   const cards = [];
   for (const col of collections) {
@@ -321,21 +329,37 @@ const CollectionGrid = memo(function CollectionGrid({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 px-8">
+    <ReactGridLayout
+      className="collection-grid"
+      width={gridWidth || 1200}
+      gridConfig={{
+        cols: gridCols,
+        rowHeight: ROW_HEIGHT,
+        margin: [GRID_MARGIN, GRID_MARGIN],
+        containerPadding: [0, 0],
+      }}
+      dragConfig={{ handle: ".collection-drag-handle" }}
+      resizeConfig={{ handles: ["se"] }}
+      layout={collectionLayouts}
+      onDragStop={(layout) => saveLayoutDebounced(layout)}
+      onResizeStop={(layout) => saveLayoutDebounced(layout)}
+      positionStrategy={absoluteStrategy}
+    >
       {cards.map(({ key, collection, previewLinks, totalCount }) => (
-        <CollectionCard
-          key={key}
-          collection={collection}
-          links={previewLinks}
-          totalCount={totalCount}
-          onEdit={(id) => onEdit(id, collection.name)}
-          glassTheme={isGlassLight ? "light" : "dark"}
-          glassOpacity={glassOpacity * 100}
-          glassBlur={glassBlur}
-          glassShadow={glassShadow * 100}
-        />
+        <div key={key} className="collection-grid-item">
+          <CollectionCard
+            collection={collection}
+            links={previewLinks}
+            totalCount={totalCount}
+            onEdit={(id) => onEdit(id, collection.name)}
+            glassTheme={isGlassLight ? "light" : "dark"}
+            glassOpacity={glassOpacity * 100}
+            glassBlur={glassBlur}
+            glassShadow={glassShadow * 100}
+          />
+        </div>
       ))}
-    </div>
+    </ReactGridLayout>
   );
 });
 
@@ -1167,6 +1191,10 @@ export default function Home() {
                 glassOpacity={glassOpacity}
                 glassBlur={glassBlur}
                 glassShadow={glassShadow}
+                gridWidth={gridWidth}
+                gridCols={gridCols}
+                collectionLayouts={collectionLayouts}
+                saveLayoutDebounced={saveLayoutDebounced}
               />
             )} 
           </main>
