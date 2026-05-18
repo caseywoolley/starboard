@@ -315,7 +315,7 @@ const CollectionGrid = memo(function CollectionGrid({
     let totalCount = 0;
     try {
       if (filterRules) {
-        const result = dbSearchLinks(filterRules, 100, 0);
+        const result = dbSearchLinks(filterRules, -1, 0);
         previewLinks = result.links;
         totalCount = result.total;
       }

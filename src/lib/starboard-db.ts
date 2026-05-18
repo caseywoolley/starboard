@@ -86,6 +86,9 @@ export function initCollections() {
     id: "starboard-collections",
     getKey: (c) => c.id,
     sync: noopSync,
+    onInsert: async () => {},
+    onUpdate: async () => {},
+    onDelete: async () => {},
   });
 
   facetsCollection = createCollection<FacetRecord, string>({
@@ -104,6 +107,9 @@ export function initCollections() {
     id: "starboard-settings",
     getKey: (s) => s.id,
     sync: noopSync,
+    onInsert: async () => {},
+    onUpdate: async () => {},
+    onDelete: async () => {},
   });
 }
 

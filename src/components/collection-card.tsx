@@ -1,5 +1,7 @@
 "use client";
 
+import { useRef, useState, useEffect } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import type { DisplaySettings, FilterRules } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
@@ -84,6 +86,38 @@ export function CollectionCard({
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
   const iconSize = FAVICON_SIZES[ds.faviconSize ?? "sm"];
 
+  // Virtual scroll setup
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [contentWidth, setContentWidth] = useState(0);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const updateWidth = () => setContentWidth(el.clientWidth);
+    updateWidth();
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const gap = isIcons ? 6 : 8;
+  const padding = isIcons ? 12 : isList ? 0 : 12;
+
+  const columns = isIcons
+    ? Math.max(1, Math.floor((contentWidth - padding * 2) / (iconSize + gap)))
+    : isList ? 1 : 2;
+
+  const rowHeight = isIcons ? iconSize + 8 : isList ? 44 : 100;
+
+  const virtualizer = useVirtualizer({
+    count: Math.max(1, Math.ceil(previewLinks.length / columns)),
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowHeight + (gap || 0),
+    overscan: 2,
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+
   return (
     <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
@@ -113,70 +147,92 @@ export function CollectionCard({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ background: cardContentBg }}>
+      <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar" style={{ background: cardContentBg }}>
         {previewLinks.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px]" style={{ color: isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.5)" }}>No matching links</span>
           </div>
-        ) : isIcons ? (
-          <div className="flex flex-wrap gap-1.5 p-3">
-            {previewLinks.slice(0, 30).map(link => (
-              <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                 title={link.title}
-                 className="flex items-center justify-center transition-transform hover:scale-110">
-                <img src={getFaviconUrl(link.url, iconSize)} alt=""
-                     style={{ width: iconSize, height: iconSize }} className="rounded-lg shrink-0"
-                     onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-              </a>
-            ))}
-          </div>
-        ) : isList ? (
-          <div>
-            {previewLinks.slice(0, 30).map(link => (
-              <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                 className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/5 transition-colors group"
-                 style={{ borderBottom: `1px solid ${dividerColor}` }}>
-                {ds.showFavicon && (
-                  <img src={getFaviconUrl(link.url, listFavSize)} alt=""
-                       style={{ width: listFavSize, height: listFavSize, minWidth: listFavSize }} className="rounded-sm"
-                       onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-                )}
-                <div className="flex-1 min-w-0">
-                  {ds.showTitle && <span className="text-[12px] font-medium truncate block" style={{ color: titleColor }}>{link.title}</span>}
-                  {ds.showDescription && link.description && <span className="text-[10px] truncate block" style={{ color: descColor }}>{link.description}</span>}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {ds.showRating && <span className="text-[10px]" style={{ color: "#fbbf24" }}>{stars(link.rating)}</span>}
-                  {ds.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{link.source.replace("import_", "")}</span>}
-                  {ds.showVisitCount && link.visitCount > 0 && <span className="text-[10px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
-                  {ds.showDates && <span className="text-[10px]" style={{ color: metaColor }}>
-                    {link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-                  </span>}
-                </div>
-              </a>
-            ))}
-          </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2 p-3">
-            {previewLinks.slice(0, 12).map(link => (
-              <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                 className="p-2 rounded-lg transition-colors hover:bg-white/8"
-                 style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}>
-                <div className="flex items-center gap-1.5 mb-1">
-                  {ds.showFavicon && (
-                    <img src={getFaviconUrl(link.url, cardFavSize)} alt=""
-                         style={{ width: cardFavSize, height: cardFavSize, minWidth: cardFavSize }} className="rounded-sm"
-                         onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-                  )}
-                  {ds.showTitle && <span className="text-[11px] font-medium truncate" style={{ color: titleColor }}>{link.title}</span>}
+          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative" }}>
+            {virtualItems.map((virtualRow) => {
+              const rowIndex = virtualRow.index;
+              const start = rowIndex * columns;
+              const rowItems = previewLinks.slice(start, start + columns);
+              const isLastRow = start + columns >= previewLinks.length;
+
+              if (isIcons) {
+                return (
+                  <div key={rowIndex}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "flex", gap: `${gap}px`, padding: `0 ${padding}px` }}>
+                    {rowItems.map(link => (
+                      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
+                         title={link.title}
+                         className="flex items-center justify-center transition-transform hover:scale-110">
+                        <img src={getFaviconUrl(link.url, iconSize)} alt=""
+                             style={{ width: iconSize, height: iconSize }} className="rounded-lg shrink-0"
+                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      </a>
+                    ))}
+                  </div>
+                );
+              }
+
+              if (isList) {
+                return (
+                  <div key={rowIndex}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
+                    <a href={rowItems[0].url} target="_blank" rel="noopener noreferrer"
+                       className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/5 transition-colors group"
+                       style={{ borderBottom: `1px solid ${dividerColor}` }}>
+                      {ds.showFavicon && (
+                        <img src={getFaviconUrl(rowItems[0].url, listFavSize)} alt=""
+                             style={{ width: listFavSize, height: listFavSize, minWidth: listFavSize }} className="rounded-sm"
+                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        {ds.showTitle && <span className="text-[12px] font-medium truncate block" style={{ color: titleColor }}>{rowItems[0].title}</span>}
+                        {ds.showDescription && rowItems[0].description && <span className="text-[10px] truncate block" style={{ color: descColor }}>{rowItems[0].description}</span>}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {ds.showRating && <span className="text-[10px]" style={{ color: "#fbbf24" }}>{stars(rowItems[0].rating)}</span>}
+                        {ds.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{rowItems[0].source.replace("import_", "")}</span>}
+                        {ds.showVisitCount && rowItems[0].visitCount > 0 && <span className="text-[10px]" style={{ color: metaColor }}>{rowItems[0].visitCount}v</span>}
+                        {ds.showDates && <span className="text-[10px]" style={{ color: metaColor }}>
+                          {rowItems[0].capturedAt ? new Date(rowItems[0].capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
+                        </span>}
+                      </div>
+                    </a>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={rowIndex}
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
+                  <div className="grid grid-cols-2 gap-2 p-3" style={{ paddingBottom: isLastRow ? 12 : 0 }}>
+                    {rowItems.map(link => (
+                      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
+                         className="p-2 rounded-lg transition-colors hover:bg-white/8"
+                         style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}>
+                        <div className="flex items-center gap-1.5 mb-1">
+                          {ds.showFavicon && (
+                            <img src={getFaviconUrl(link.url, cardFavSize)} alt=""
+                                 style={{ width: cardFavSize, height: cardFavSize, minWidth: cardFavSize }} className="rounded-sm"
+                                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                          )}
+                          {ds.showTitle && <span className="text-[11px] font-medium truncate" style={{ color: titleColor }}>{link.title}</span>}
+                        </div>
+                        {ds.showDescription && link.description && <p className="text-[10px] line-clamp-2" style={{ color: descColor }}>{link.description}</p>}
+                        <div className="flex items-center gap-2 mt-1">
+                          {ds.showRating && <span className="text-[9px]" style={{ color: "#fbbf24" }}>{stars(link.rating)}</span>}
+                          {ds.showVisitCount && link.visitCount > 0 && <span className="text-[9px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
+                        </div>
+                      </a>
+                    ))}
+                  </div>
                 </div>
-                {ds.showDescription && link.description && <p className="text-[10px] line-clamp-2" style={{ color: descColor }}>{link.description}</p>}
-                <div className="flex items-center gap-2 mt-1">
-                  {ds.showRating && <span className="text-[9px]" style={{ color: "#fbbf24" }}>{stars(link.rating)}</span>}
-                  {ds.showVisitCount && link.visitCount > 0 && <span className="text-[9px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
-                </div>
-              </a>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
