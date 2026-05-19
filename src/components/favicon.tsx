@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { domainFaviconsCollection, type DomainFaviconRecord } from "@/lib/starboard-db";
 import { FaviconManagerContent } from "@/components/favicon-manager";
 import { createPortal } from "react-dom";
+import { getFaviconImage, cacheFaviconImage, hasFaviconImage, removeFaviconImage } from "@/lib/favicon-image-cache";
 
 export function extractDomain(url: string): string | null {
   try {
@@ -59,12 +60,24 @@ export const FaviconImage = memo(function FaviconImage({
   );
 
   const [showManager_, setShowManager] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // Draw pre-decoded ImageBitmap to canvas (instant, 0ms decode time)
   useEffect(() => {
-    setLoadFailed(false);
-  }, [domain]);
+    if (!domain || !canvasRef.current) return;
+    
+    const bitmap = getFaviconImage(domain);
+    if (bitmap && canvasRef.current) {
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        // Clear and draw the pre-decoded bitmap
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(bitmap, 0, 0, size, size);
+      }
+    }
+  }, [domain, size]);
 
   // On first encounter (no record exists): fetch base64 data and populate the collection.
   // Once a record exists (even with null faviconData), never try again.
@@ -74,7 +87,7 @@ export const FaviconImage = memo(function FaviconImage({
     const currentDomain = domain;
     fetch(`/api/favicon/${domain}/data`)
       .then((r) => r.json())
-      .then((data) => {
+      .then(async (data) => {
         if (cancelled || internalDomainRef.current !== currentDomain) return;
         const record = {
           domain,
@@ -91,6 +104,10 @@ export const FaviconImage = memo(function FaviconImage({
           });
         } else {
           domainFaviconsCollection.insert(record);
+        }
+        // Pre-decode the image for instant future renders
+        if (data.faviconData) {
+          await cacheFaviconImage(domain, data.faviconData);
         }
       })
       .catch(() => {
@@ -113,8 +130,27 @@ export const FaviconImage = memo(function FaviconImage({
 
   const sizeStyle = { width: size, height: size, minWidth: size };
 
-  // Have data → render instantly as data URL
+  // Have pre-decoded image → render canvas (instant paint, 0ms decode)
+  if (hasFaviconImage(domain)) {
+    return (
+      <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
+        <canvas
+          ref={canvasRef}
+          width={size}
+          height={size}
+          className={className ?? "rounded-sm shrink-0"}
+          style={sizeStyle}
+        />
+        {showManager && renderManager()}
+      </div>
+    );
+  }
+
+  // Have data but not yet decoded → decode now and render as data URL
   if (faviconEntry?.faviconData) {
+    // Cache the image for next render
+    cacheFaviconImage(domain, faviconEntry.faviconData);
+    
     return (
       <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
         <img
@@ -124,7 +160,6 @@ export const FaviconImage = memo(function FaviconImage({
           height={size}
           loading="lazy"
           decoding="async"
-          onError={() => setLoadFailed(true)}
           className={className ?? "rounded-sm shrink-0"}
           style={sizeStyle}
         />
@@ -233,4 +268,6 @@ export function bustFaviconCache(domain: string) {
   if (existing) {
     domainFaviconsCollection.delete(domain);
   }
+  // Also clear the pre-decoded image cache to force re-decode on next render
+  removeFaviconImage(domain);
 }

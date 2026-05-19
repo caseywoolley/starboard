@@ -29,6 +29,7 @@ import {
   bulkLoad,
 } from "@/lib/starboard-db";
 import { bustFaviconCache } from "@/components/favicon";
+import { preloadFaviconImages } from "@/lib/favicon-image-cache";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
 export type SmartCollection = {
@@ -192,6 +193,12 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateSettings(data.settings ?? null);
         hydrateDomainFavicons(data.domainFavicons ?? []);
         console.log("[sb] hydration complete");
+
+        // Pre-decode favicon images for instant scrolling performance
+        // Decodes base64 → ImageBitmap once on startup, then virtual scroll
+        // can paint decoded images directly with 0ms decode time
+        await preloadFaviconImages(data.domainFavicons ?? []);
+        console.log("[sb] favicon images pre-decoded");
 
         // Warm uncached favicons in background — zero network calls during rendering
         warmFaviconCache([]);
