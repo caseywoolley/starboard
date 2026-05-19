@@ -58,6 +58,15 @@ export type SettingsRecord = {
   glassShadow: number;
 };
 
+export type DomainFaviconRecord = {
+  domain: string;
+  userId: string;
+  faviconSource: "default" | "custom";
+  faviconData: string | null;
+  lastFetchedAt: string | null;
+  updatedAt: string;
+};
+
 // ─── TANSTACK DB Collections ─────────────────────────────────────────────────
 
 export let linksCollection: Collection<LinkRecord, string>;
@@ -65,6 +74,7 @@ export let collectionsCollection: Collection<CollectionRecord, string>;
 export let facetsCollection: Collection<FacetRecord, string>;
 export let linkFacetsCollection: Collection<LinkFacetRecord, string>;
 export let settingsCollection: Collection<SettingsRecord, string>;
+export let domainFaviconsCollection: Collection<DomainFaviconRecord, string>;
 
 const noopSync = {
   sync: () => () => {},
@@ -111,6 +121,15 @@ export function initCollections() {
     onUpdate: async () => {},
     onDelete: async () => {},
   });
+
+  domainFaviconsCollection = createCollection<DomainFaviconRecord, string>({
+    id: "starboard-domain-favicons",
+    getKey: (d) => d.domain,
+    sync: noopSync,
+    onInsert: async () => {},
+    onUpdate: async () => {},
+    onDelete: async () => {},
+  });
 }
 
 function getState<T extends object>(collection: Collection<T, string>) {
@@ -145,7 +164,11 @@ export function hydrateSettings(item: SettingsRecord | null) {
   bulkLoad(settingsCollection, [item]);
 }
 
-function bulkLoad<T extends object>(collection: Collection<T, string>, items: T[]) {
+export function hydrateDomainFavicons(items: DomainFaviconRecord[]) {
+  bulkLoad(domainFaviconsCollection, items);
+}
+
+export function bulkLoad<T extends object>(collection: Collection<T, string>, items: T[]) {
   if (items.length === 0) return;
   const state = getState<T>(collection);
   const getKey = (collection as any).config.getKey as (item: T) => string;
@@ -340,6 +363,10 @@ export function searchLinks(
   const enriched = slice.map(enrichLink);
 
   return { links: enriched, total };
+}
+
+export function getDomainFavicon(domain: string): DomainFaviconRecord | undefined {
+  return domainFaviconsCollection.get(domain);
 }
 
 export function getCollectionLinks(

@@ -15,6 +15,13 @@
       "when": 1777459200000,
       "tag": "0001_add_display_settings_and_user_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1777500000000,
+      "tag": "0002_add_domain_favicons",
+      "breakpoints": true
     }
   ]
 }

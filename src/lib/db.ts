@@ -12,6 +12,18 @@ try { sqlite.exec("ALTER TABLE user_settings ADD COLUMN glass_opacity INTEGER NO
 try { sqlite.exec("ALTER TABLE user_settings ADD COLUMN glass_blur INTEGER NOT NULL DEFAULT 20"); } catch {}
 try { sqlite.exec("ALTER TABLE user_settings ADD COLUMN glass_shadow INTEGER NOT NULL DEFAULT 30"); } catch {}
 
+// Ensure domain_favicons table exists
+sqlite.exec(`CREATE TABLE IF NOT EXISTS domain_favicons (
+  domain TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  favicon_source TEXT NOT NULL DEFAULT 'default' CHECK (favicon_source IN ('default', 'custom')),
+  favicon_data TEXT,
+  last_fetched_at INTEGER,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+)`);
+try { sqlite.exec("CREATE INDEX IF NOT EXISTS domain_favicons_user_id_idx ON domain_favicons (user_id)"); } catch {}
+try { sqlite.exec("ALTER TABLE domain_favicons ADD COLUMN favicon_data TEXT"); } catch {}
+
 initializeFTS(sqlite);
 
 export const db = drizzle(sqlite, { schema });

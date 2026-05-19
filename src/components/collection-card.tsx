@@ -2,20 +2,12 @@
 
 import { useRef, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules } from "@/types";
 
 const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
-
-function getFaviconUrl(url: string, size: number = 32): string {
-  try {
-    const domain = new URL(url).hostname;
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=${size}`;
-  } catch {
-    return "";
-  }
-}
 
 function stars(rating: number) {
   return "\u2605".repeat(Math.min(rating, 5)) + "\u2606".repeat(Math.max(0, 5 - rating));
@@ -168,9 +160,8 @@ export function CollectionCard({
                       <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
                          title={link.title}
                          className="flex items-center justify-center transition-transform hover:scale-110">
-                        <img src={getFaviconUrl(link.url, iconSize)} alt=""
-                             style={{ width: iconSize, height: iconSize }} className="rounded-lg shrink-0"
-                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                        <FaviconImage url={link.url} size={iconSize}
+                             className="rounded-lg shrink-0" />
                       </a>
                     ))}
                   </div>
@@ -185,9 +176,8 @@ export function CollectionCard({
                        className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/5 transition-colors group"
                        style={{ borderBottom: `1px solid ${dividerColor}` }}>
                       {ds.showFavicon && (
-                        <img src={getFaviconUrl(rowItems[0].url, listFavSize)} alt=""
-                             style={{ width: listFavSize, height: listFavSize, minWidth: listFavSize }} className="rounded-sm"
-                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                        <FaviconImage url={rowItems[0].url} size={listFavSize}
+                             className="rounded-sm" />
                       )}
                       <div className="flex-1 min-w-0">
                         {ds.showTitle && <span className="text-[12px] font-medium truncate block" style={{ color: titleColor }}>{rowItems[0].title}</span>}
@@ -216,9 +206,8 @@ export function CollectionCard({
                          style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}>
                         <div className="flex items-center gap-1.5 mb-1">
                           {ds.showFavicon && (
-                            <img src={getFaviconUrl(link.url, cardFavSize)} alt=""
-                                 style={{ width: cardFavSize, height: cardFavSize, minWidth: cardFavSize }} className="rounded-sm"
-                                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                            <FaviconImage url={link.url} size={cardFavSize}
+                                 className="rounded-sm" />
                           )}
                           {ds.showTitle && <span className="text-[11px] font-medium truncate" style={{ color: titleColor }}>{link.title}</span>}
                         </div>

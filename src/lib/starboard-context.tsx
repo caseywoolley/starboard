@@ -18,12 +18,17 @@ import {
   hydrateFacets,
   hydrateLinkFacets,
   hydrateSettings,
+  hydrateDomainFavicons,
   searchLinks as dbSearchLinks,
+  linksCollection,
   collectionsCollection,
   facetsCollection,
   settingsCollection,
+  domainFaviconsCollection,
+  getDomainFavicon,
+  bulkLoad,
 } from "@/lib/starboard-db";
-import type { EnrichedLink, SettingsRecord } from "@/lib/starboard-db";
+import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
 export type SmartCollection = {
   id: string;
@@ -69,6 +74,11 @@ interface StarboardContextValue {
   saveLayout: (updates: any[]) => Promise<void>;
   saveSettings: (payload: any) => Promise<any>;
   isReady: boolean;
+  getDomainFavicon: (domain: string) => DomainFaviconRecord | undefined;
+  refetchFavicon: (domain: string) => Promise<void>;
+  uploadCustomFavicon: (domain: string, file: File) => Promise<void>;
+  toggleFaviconSource: (domain: string) => Promise<void>;
+  removeCustomFavicon: (domain: string) => Promise<void>;
 }
 
 function settingsToData(s: SettingsRecord | null): SettingsData | null {
@@ -178,7 +188,11 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateFacets(data.facets ?? []);
         hydrateLinkFacets(data.linkFacets ?? []);
         hydrateSettings(data.settings ?? null);
+        hydrateDomainFavicons(data.domainFavicons ?? []);
         console.log("[sb] hydration complete");
+
+        // Warm uncached favicons in background — zero network calls during rendering
+        warmFaviconCache([]);
       } catch (e) {
         console.error("[sb] preload error:", e);
       } finally {
@@ -193,6 +207,46 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // Warm favicon cache: collect uncached domains and batch-fetch them
+  function warmFaviconCache(prefetchedDomains: string[]) {
+    const allLinks = [...linksCollection.values()];
+    const cachedDomains = new Set([...domainFaviconsCollection.values()].map((d) => d.domain));
+    const allDomains = new Set<string>();
+    for (const link of allLinks) {
+      try {
+        const domain = new URL(link.url).hostname;
+        if (!cachedDomains.has(domain)) allDomains.add(domain);
+      } catch {}
+    }
+    const uncached = [...allDomains];
+    if (uncached.length === 0) return;
+
+    (async () => {
+      try {
+        const res = await fetch("/api/favicon/batch-warm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ domains: uncached }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const warmed = data.results?.filter((r: any) => r.faviconData) ?? [];
+        if (warmed.length === 0) return;
+        const records = warmed.map((r: any) => ({
+          domain: r.domain,
+          userId: "dev-user",
+          faviconSource: "default" as const,
+          faviconData: r.faviconData,
+          lastFetchedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }));
+        bulkLoad(domainFaviconsCollection, records);
+      } catch (e) {
+        console.warn("[sb] favicon warm failed:", e);
+      }
+    })();
+  }
 
   const searchLinks = useCallback(
     (filters: FilterRules, limit = 50, offset = 0) => {
@@ -284,6 +338,49 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     return updated;
   }, []);
 
+  const refetchFavicon = useCallback(async (domain: string) => {
+    const res = await fetch(`/api/favicon/${domain}/refetch`, { method: "POST" });
+    if (!res.ok) throw new Error("Failed to refetch favicon");
+    const data = await res.json();
+    domainFaviconsCollection.update(domain, (draft) => {
+      draft.faviconSource = "default";
+      draft.faviconData = data.faviconData;
+      draft.lastFetchedAt = new Date().toISOString();
+    });
+  }, []);
+
+  const uploadCustomFavicon = useCallback(async (domain: string, file: File) => {
+    const formData = new FormData();
+    formData.append("favicon", file);
+    const res = await fetch(`/api/favicon/${domain}/upload`, { method: "POST", body: formData });
+    if (!res.ok) throw new Error("Failed to upload favicon");
+    const data = await res.json();
+    domainFaviconsCollection.update(domain, (draft) => {
+      draft.faviconSource = "custom";
+      draft.faviconData = data.faviconData;
+    });
+  }, []);
+
+  const toggleFaviconSource = useCallback(async (domain: string) => {
+    const res = await fetch(`/api/favicon/${domain}/toggle`, { method: "POST" });
+    if (!res.ok) throw new Error("Failed to toggle favicon source");
+    const data = await res.json();
+    domainFaviconsCollection.update(domain, (draft) => {
+      draft.faviconSource = data.faviconSource;
+      draft.faviconData = data.faviconData;
+    });
+  }, []);
+
+  const removeCustomFavicon = useCallback(async (domain: string) => {
+    const res = await fetch(`/api/favicon/${domain}/custom`, { method: "DELETE" });
+    if (!res.ok) throw new Error("Failed to remove custom favicon");
+    const data = await res.json();
+    domainFaviconsCollection.update(domain, (draft) => {
+      draft.faviconSource = "default";
+      draft.faviconData = data.faviconData;
+    });
+  }, []);
+
   const value = useMemo(
     (): StarboardContextValue => ({
       collections: snapshot.collections,
@@ -296,8 +393,13 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       saveLayout,
       saveSettings,
       isReady,
+      getDomainFavicon,
+      refetchFavicon,
+      uploadCustomFavicon,
+      toggleFaviconSource,
+      removeCustomFavicon,
     }),
-    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, isReady],
+    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, isReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
   );
 
   return (

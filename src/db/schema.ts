@@ -249,6 +249,27 @@ export const curatedCollectionItems = sqliteTable(
   ]
 );
 
+// ─── Domain Favicons ──────────────────────────────────────────────────────────
+
+export const domainFavicons = sqliteTable(
+  "domain_favicons",
+  {
+    domain: text("domain").primaryKey(),
+    userId: text("user_id").notNull(),
+    faviconSource: text("favicon_source", {
+      enum: ["default", "custom"],
+    })
+      .notNull()
+      .default("default"),
+    faviconData: text("favicon_data"),
+    lastFetchedAt: integer("last_fetched_at", { mode: "timestamp" }),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => [index("domain_favicons_user_id_idx").on(table.userId)]
+);
+
 // ─── User Following ──────────────────────────────────────────────────────────
 
 export const userFollowing = sqliteTable(

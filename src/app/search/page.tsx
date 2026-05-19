@@ -5,6 +5,7 @@ import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStarboard } from "@/lib/starboard-context";
+import { FaviconImage } from "@/components/favicon";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 const defaultDisplay: DisplaySettings = {
@@ -45,15 +46,6 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 const ICON_FAV_SIZE = { sm: 32, md: 48, lg: 64 } as const;
-
-function getFaviconUrl(url: string, size: number = 32): string {
-  try {
-    const domain = new URL(url).hostname;
-    return `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=${size}`;
-  } catch {
-    return "";
-  }
-}
 
 const SearchPageResultsList = memo(function SearchPageResultsList({
   results,
@@ -131,10 +123,8 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
                   style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
                   <div className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
                     {display.showFavicon && (
-                      <img src={getFaviconUrl(link.url, LIST_FAV_SIZES[display.faviconSize ?? "sm"])} alt=""
-                           style={{ width: LIST_FAV_SIZES[display.faviconSize ?? "sm"], height: LIST_FAV_SIZES[display.faviconSize ?? "sm"] }}
-                           className="rounded-sm shrink-0"
-                           onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
+                           className="rounded-sm shrink-0" />
                     )}
                     <div className="flex-1 min-w-0">
                       {display.showTitle && <span className="text-[13px] text-white/85 font-medium truncate block">{link.title}</span>}
@@ -159,11 +149,8 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
                     <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
                        title={link.title}
                        className="flex items-center justify-center transition-all duration-150 hover:scale-110 rounded-lg">
-                      <img src={getFaviconUrl(link.url, searchIconSize)} alt=""
-                           style={{ width: searchIconSize, height: searchIconSize }} className="rounded-lg shrink-0"
-                           onError={(e) => {
-                             (e.target as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${searchIconSize} ${searchIconSize}'%3E%3Crect width='${searchIconSize}' height='${searchIconSize}' rx='6' fill='%23252e3f'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' dominant-baseline='middle' fill='%238494a7' font-size='${Math.round(searchIconSize * 0.44)}'%3E%E2%9A%93%3C/text%3E%3C/svg%3E`;
-                           }} />
+                      <FaviconImage url={link.url} size={searchIconSize}
+                           className="rounded-lg shrink-0" />
                     </a>
                   ))}
                 </div>
@@ -179,10 +166,8 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
                   >
                     <div className="flex items-center gap-2 mb-2">
                       {display.showFavicon && (
-                        <img src={getFaviconUrl(link.url, CARD_FAV_SIZES[display.faviconSize ?? "sm"])} alt=""
-                             style={{ width: CARD_FAV_SIZES[display.faviconSize ?? "sm"], height: CARD_FAV_SIZES[display.faviconSize ?? "sm"] }}
-                             className="rounded-sm"
-                             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                        <FaviconImage url={link.url} size={CARD_FAV_SIZES[display.faviconSize ?? "sm"]}
+                             className="rounded-sm" />
                       )}
                       {display.showTitle && <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">{link.title}</span>}
                     </div>
