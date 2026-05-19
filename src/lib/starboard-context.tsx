@@ -28,6 +28,8 @@ import {
   getDomainFavicon,
   bulkLoad,
 } from "@/lib/starboard-db";
+import { bustFaviconCache } from "@/components/favicon";
+import { initFaviconStore, hydrateFaviconsFromPreload } from "@/lib/favicon-store";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
 export type SmartCollection = {
@@ -174,6 +176,11 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     console.log("[sb] useEffect running");
     let cancelled = false;
+
+    // Initialize IndexedDB favicon store early — populates blob URL cache
+    // from local database before the first render (zero network).
+    initFaviconStore();
+
     (async () => {
       console.log("[sb] preload fetch starting...");
       try {
@@ -182,6 +189,12 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         const data = await res.json();
         console.log("[sb] preload parsed, links:", data.links?.length);
         if (cancelled) return;
+        // Hydrate blob URLs from preload data FIRST — this makes favicons
+        // available synchronously before IndexedDB finishes loading.
+        // Uses base64 faviconData from server to create blob URLs immediately.
+        hydrateFaviconsFromPreload(data.domainFavicons ?? []);
+        console.log("[sb] favicon blob URLs hydrated from preload");
+
         hydrateLinks(data.links ?? []);
         console.log("[sb] links hydrated");
         hydrateCollections(data.collections ?? []);
@@ -342,11 +355,14 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     const res = await fetch(`/api/favicon/${domain}/refetch`, { method: "POST" });
     if (!res.ok) throw new Error("Failed to refetch favicon");
     const data = await res.json();
+    const now = new Date().toISOString();
     domainFaviconsCollection.update(domain, (draft) => {
       draft.faviconSource = "default";
       draft.faviconData = data.faviconData;
-      draft.lastFetchedAt = new Date().toISOString();
+      draft.lastFetchedAt = now;
+      draft.updatedAt = now;
     });
+    bustFaviconCache(domain);
   }, []);
 
   const uploadCustomFavicon = useCallback(async (domain: string, file: File) => {
@@ -358,7 +374,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     domainFaviconsCollection.update(domain, (draft) => {
       draft.faviconSource = "custom";
       draft.faviconData = data.faviconData;
+      draft.updatedAt = new Date().toISOString();
     });
+    bustFaviconCache(domain);
   }, []);
 
   const toggleFaviconSource = useCallback(async (domain: string) => {
@@ -368,7 +386,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     domainFaviconsCollection.update(domain, (draft) => {
       draft.faviconSource = data.faviconSource;
       draft.faviconData = data.faviconData;
+      draft.updatedAt = new Date().toISOString();
     });
+    bustFaviconCache(domain);
   }, []);
 
   const removeCustomFavicon = useCallback(async (domain: string) => {
@@ -378,7 +398,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     domainFaviconsCollection.update(domain, (draft) => {
       draft.faviconSource = "default";
       draft.faviconData = data.faviconData;
+      draft.updatedAt = new Date().toISOString();
     });
+    bustFaviconCache(domain);
   }, []);
 
   const value = useMemo(

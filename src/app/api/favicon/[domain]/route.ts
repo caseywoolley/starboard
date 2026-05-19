@@ -17,10 +17,11 @@ function getCustomPath(domain: string): string {
   return path.join(FAVICONS_DIR, domain, "custom.png");
 }
 
-async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer; base64: string }> {
+async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer; base64: string; isFallback: boolean }> {
   const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
 
   let buffer: Buffer;
+  let isFallback = false;
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error("fetch failed");
@@ -28,8 +29,8 @@ async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer; b
     buffer = Buffer.from(arrayBuf);
   } catch {
     const fallbackBuf = Buffer.from(FALLBACK_SVG);
-    const png = await sharp(fallbackBuf).png().toBuffer();
-    return { buffer: png, base64: png.toString("base64") };
+    buffer = await sharp(fallbackBuf).png().toBuffer();
+    isFallback = true;
   }
 
   let png: Buffer;
@@ -37,39 +38,44 @@ async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer; b
     png = await sharp(buffer).resize(64, 64).png().toBuffer();
   } catch {
     png = await sharp(Buffer.from(FALLBACK_SVG)).png().toBuffer();
+    isFallback = true;
   }
 
   const base64 = png.toString("base64");
-  const dir = path.dirname(getDefaultPath(domain));
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(getDefaultPath(domain), png);
 
-  const now = new Date();
-  db.insert(domainFavicons)
-    .values({
-      domain,
-      userId: TEMP_USER_ID,
-      faviconSource: "default",
-      faviconData: base64,
-      lastFetchedAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: domainFavicons.domain,
-      set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
-    })
-    .run();
+  // Only cache real favicons to disk + DB — fallbacks are re-checked on next visit
+  if (!isFallback) {
+    const dir = path.dirname(getDefaultPath(domain));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(getDefaultPath(domain), png);
 
-  return { buffer: png, base64 };
+    const now = new Date();
+    db.insert(domainFavicons)
+      .values({
+        domain,
+        userId: TEMP_USER_ID,
+        faviconSource: "default",
+        faviconData: base64,
+        lastFetchedAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: domainFavicons.domain,
+        set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
+      })
+      .run();
+  }
+
+  return { buffer: png, base64, isFallback };
 }
 
-function serveImage(buffer: Buffer, maxAge = 31536000): Response {
-  return new Response(new Uint8Array(buffer), {
-    headers: {
-      "Content-Type": "image/png",
-      "Cache-Control": `public, max-age=${maxAge}, immutable`,
-    },
-  });
+function serveImage(buffer: Buffer, isFallback = false, maxAge = 31536000): Response {
+  const headers: Record<string, string> = {
+    "Content-Type": "image/png",
+    "Cache-Control": `public, max-age=${maxAge}, immutable`,
+  };
+  if (isFallback) headers["X-Favicon-Fallback"] = "1";
+  return new Response(new Uint8Array(buffer), { headers });
 }
 
 export async function GET(
@@ -96,6 +102,6 @@ export async function GET(
     return serveImage(fs.readFileSync(defaultPath));
   }
 
-  const { buffer } = await fetchAndCacheDefault(domain);
-  return serveImage(buffer);
+  const { buffer, isFallback } = await fetchAndCacheDefault(domain);
+  return serveImage(buffer, isFallback);
 }
