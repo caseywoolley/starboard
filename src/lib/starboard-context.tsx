@@ -29,7 +29,6 @@ import {
   bulkLoad,
 } from "@/lib/starboard-db";
 import { bustFaviconCache } from "@/components/favicon";
-import { initFaviconStore, hydrateFaviconsFromPreload } from "@/lib/favicon-store";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
 export type SmartCollection = {
@@ -177,10 +176,6 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     console.log("[sb] useEffect running");
     let cancelled = false;
 
-    // Initialize IndexedDB favicon store early — populates blob URL cache
-    // from local database before the first render (zero network).
-    initFaviconStore();
-
     (async () => {
       console.log("[sb] preload fetch starting...");
       try {
@@ -189,12 +184,6 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         const data = await res.json();
         console.log("[sb] preload parsed, links:", data.links?.length);
         if (cancelled) return;
-        // Hydrate blob URLs from preload data FIRST — this makes favicons
-        // available synchronously before IndexedDB finishes loading.
-        // Uses base64 faviconData from server to create blob URLs immediately.
-        hydrateFaviconsFromPreload(data.domainFavicons ?? []);
-        console.log("[sb] favicon blob URLs hydrated from preload");
-
         hydrateLinks(data.links ?? []);
         console.log("[sb] links hydrated");
         hydrateCollections(data.collections ?? []);

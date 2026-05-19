@@ -1,14 +1,10 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo, memo } from "react";
-import { createPortal } from "react-dom";
+import { useState, useCallback, useRef, useEffect, memo } from "react";
+import { useSyncExternalStore } from "react";
+import { domainFaviconsCollection, type DomainFaviconRecord } from "@/lib/starboard-db";
 import { FaviconManagerContent } from "@/components/favicon-manager";
-import {
-  getFaviconBlobUrl,
-  storeFavicon,
-  removeFavicon as removeFaviconFromStore,
-  initPromise,
-} from "@/lib/favicon-store";
+import { createPortal } from "react-dom";
 
 export function extractDomain(url: string): string | null {
   try {
@@ -27,131 +23,157 @@ function hashColor(domain: string): string {
   return `hsl(${h}, 30%, 35%)`;
 }
 
-// ─── Module-level state (survives unmount/remount) ─────────────────────────
-
-const failedDomains = new Set<string>();
-const loadingDomains = new Set<string>();
-
-/** Per-domain subscribers — only components displaying THIS domain re-render
- *  when its fetch completes, instead of all components on every fetch. */
-const domainSubs = new Map<string, Set<() => void>>();
-
-function notifyDomain(domain: string) {
-  const subs = domainSubs.get(domain);
-  if (subs) for (const cb of subs) cb();
-}
-
-async function fetchAndStore(domain: string) {
-  if (loadingDomains.has(domain)) return;
-  loadingDomains.add(domain);
-
-  try {
-    // Wait for IndexedDB to finish loading — if it already populated a blob URL
-    // for this domain we can skip the network request entirely.
-    await initPromise;
-    if (getFaviconBlobUrl(domain)) return; // IndexedDB had it, nothing to do
-
-    const res = await fetch(`/api/favicon/${domain}`);
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    // Detect server-generated fallback (anchor icon) → don't store, treat as failure
-    if (res.headers.get("X-Favicon-Fallback") === "1") {
-      failedDomains.add(domain);
-      return;
-    }
-    const blob = await res.blob();
-    await storeFavicon(domain, blob);
-  } catch {
-    failedDomains.add(domain);
-  } finally {
-    loadingDomains.delete(domain);
-    notifyDomain(domain);
-  }
-}
-
-export function bustFaviconCache(domain: string) {
-  failedDomains.delete(domain);
-  loadingDomains.delete(domain);
-  removeFaviconFromStore(domain);
-  notifyDomain(domain);
-}
-
-// ─── Component ──────────────────────────────────────────────────────────────
-
-type Props = { url: string; size: number; className?: string; showManager?: boolean };
+type FaviconImageProps = {
+  url: string;
+  size: number;
+  className?: string;
+  showManager?: boolean;
+};
 
 export const FaviconImage = memo(function FaviconImage({
-  url, size, className, showManager,
-}: Props) {
+  url,
+  size,
+  className,
+  showManager,
+}: FaviconImageProps) {
   const domain = extractDomain(url);
-  const [tick, setTick] = useState(0);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [showManager_, setShowManager] = useState(false);
 
-  // Subscribe to changes for THIS domain only
+  const internalDomainRef = useRef(domain);
+  internalDomainRef.current = domain;
+
+  // Reactive: re-renders when the collection is updated (e.g. after cache populate or background warm)
+  // Returns the full record or null if no record yet
+  const faviconEntry: DomainFaviconRecord | null = useSyncExternalStore(
+    useCallback(
+      (cb: () => void) => {
+        const unsub = domainFaviconsCollection.subscribeChanges(cb);
+        return () => unsub.unsubscribe();
+      },
+      [],
+    ),
+    useCallback(() => {
+      if (!domain) return null;
+      return domainFaviconsCollection.get(domain) ?? null;
+    }, [domain]),
+    () => null,
+  );
+
+  const [showManager_, setShowManager] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    if (!domain) return;
-    const cb = () => setTick((n) => n + 1);
-    let subs = domainSubs.get(domain);
-    if (!subs) { subs = new Set(); domainSubs.set(domain, subs); }
-    subs.add(cb);
-    return () => { subs.delete(cb); if (subs.size === 0) domainSubs.delete(domain); };
+    setLoadFailed(false);
   }, [domain]);
 
-  // Stable blob URL — only recomputed when domain changes or THIS domain loads/fails
-  // eslint-disable-next-line react-hooks/exhaustive-deps — tick triggers re-evaluation
-  const blobUrl = useMemo(() => domain ? getFaviconBlobUrl(domain) : undefined, [domain, tick]);
-
-  // ── Render ──
+  // On first encounter (no record exists): fetch base64 data and populate the collection.
+  // Once a record exists (even with null faviconData), never try again.
+  useEffect(() => {
+    if (!domain || faviconEntry !== null) return;
+    let cancelled = false;
+    const currentDomain = domain;
+    fetch(`/api/favicon/${domain}/data`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled || internalDomainRef.current !== currentDomain) return;
+        const record = {
+          domain,
+          userId: "dev-user",
+          faviconSource: data.faviconSource ?? "default",
+          faviconData: data.faviconData ?? null,
+          lastFetchedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        const existing = domainFaviconsCollection.get(domain);
+        if (existing) {
+          domainFaviconsCollection.update(domain, (draft) => {
+            Object.assign(draft, record);
+          });
+        } else {
+          domainFaviconsCollection.insert(record);
+        }
+      })
+      .catch(() => {
+        if (cancelled || internalDomainRef.current !== currentDomain) return;
+        const existing = domainFaviconsCollection.get(domain);
+        if (existing) return;
+        domainFaviconsCollection.insert({
+          domain,
+          userId: "dev-user",
+          faviconSource: "default",
+          faviconData: null,
+          lastFetchedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+      });
+    return () => { cancelled = true; };
+  }, [domain, faviconEntry]);
 
   if (!domain) return null;
-  const sizeStyle = useMemo(() => ({ width: size, height: size, minWidth: size }), [size]);
 
-  // 1. Have blob URL → instant render, no network
-  // Note: Blob URLs appearing in DevTools Network tab is expected. Each time an
-  // <img> element mounts (e.g., from virtual scrolling), Chrome logs the blob: URL
-  // "request" even though it reads from memory cache (0 bytes transferred).
-  if (blobUrl) {
+  const sizeStyle = { width: size, height: size, minWidth: size };
+
+  // Have data → render instantly as data URL
+  if (faviconEntry?.faviconData) {
     return (
       <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
         <img
-          src={blobUrl}
+          src={`data:image/png;base64,${faviconEntry.faviconData}`}
           alt=""
           width={size}
           height={size}
           loading="lazy"
           decoding="async"
+          onError={() => setLoadFailed(true)}
           className={className ?? "rounded-sm shrink-0"}
           style={sizeStyle}
         />
-        {renderManager()}
+        {showManager && renderManager()}
       </div>
     );
   }
 
-  // 2. Previously failed → permanent placeholder
-  if (failedDomains.has(domain)) {
+  // Loading state → skeleton
+  if (faviconEntry === null) {
     return (
       <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
-        <Placeholder domain={domain} size={size} className={className} />
-        {renderManager()}
+        <div
+          className={`${className ?? "rounded-sm shrink-0"} animate-pulse`}
+          style={{
+            ...sizeStyle,
+            background: "rgba(100, 116, 139, 0.2)",
+          }}
+        />
+        {showManager && renderManager()}
       </div>
     );
   }
 
-  // 3. First encounter → kick off fetch, show skeleton while loading
-  if (!loadingDomains.has(domain)) fetchAndStore(domain);
-
+  // Failed or no favicon → colored placeholder
   return (
     <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
-      <Skeleton size={size} className={className} />
-      {renderManager()}
+      <div
+        className={className ?? "rounded-sm shrink-0"}
+        style={{
+          ...sizeStyle,
+          background: hashColor(domain),
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: Math.max(10, Math.round(size * 0.44)),
+          color: "rgba(255,255,255,0.7)",
+          fontWeight: 600,
+          lineHeight: 1,
+          overflow: "hidden",
+        }}
+      >
+        {domain.charAt(0).toUpperCase()}
+      </div>
+      {showManager && renderManager()}
     </div>
   );
 
-  // ── Manager ──
-
   function renderManager() {
-    if (!showManager) return null;
     return (
       <>
         <button
@@ -172,42 +194,6 @@ export const FaviconImage = memo(function FaviconImage({
     );
   }
 });
-
-function Placeholder({ domain, size, className }: { domain: string; size: number; className?: string }) {
-  const sizeStyle = { width: size, height: size, minWidth: size };
-  return (
-    <div
-      className={className ?? "rounded-sm shrink-0"}
-      style={{
-        ...sizeStyle,
-        background: hashColor(domain),
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: Math.max(10, Math.round(size * 0.44)),
-        color: "rgba(255,255,255,0.7)",
-        fontWeight: 600,
-        lineHeight: 1,
-        overflow: "hidden",
-      }}
-    >
-      {domain.charAt(0).toUpperCase()}
-    </div>
-  );
-}
-
-function Skeleton({ size, className }: { size: number; className?: string }) {
-  const sizeStyle = { width: size, height: size, minWidth: size };
-  return (
-    <div
-      className={`${className ?? "rounded-sm shrink-0"} animate-pulse`}
-      style={{
-        ...sizeStyle,
-        background: "rgba(100, 116, 139, 0.2)", // slate-400 with low opacity
-      }}
-    />
-  );
-}
 
 function FaviconManagerPortal({
   domain, onClose, triggerRef,
@@ -240,4 +226,11 @@ function FaviconManagerPortal({
     </div>,
     document.body,
   );
+}
+
+export function bustFaviconCache(domain: string) {
+  const existing = domainFaviconsCollection.get(domain);
+  if (existing) {
+    domainFaviconsCollection.delete(domain);
+  }
 }
