@@ -71,8 +71,8 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
   { value: "import_starmarks", label: "Starmarks" },
 ];
 
-const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
-const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
+const LIST_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
+const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
 
 const DashboardResultsList = memo(function DashboardResultsList({
   results,

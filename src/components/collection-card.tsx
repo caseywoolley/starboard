@@ -5,8 +5,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules } from "@/types";
 
-const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
-const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
+const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
+const LIST_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
 
 function stars(rating: number) {
   return "\u2605".repeat(Math.min(rating, 5)) + "\u2606".repeat(Math.max(0, 5 - rating));
