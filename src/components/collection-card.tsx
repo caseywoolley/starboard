@@ -5,7 +5,6 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules } from "@/types";
 
-const FAVICON_SIZES = { sm: 32, md: 48, lg: 64 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
 
@@ -44,8 +43,6 @@ export function CollectionCard({
 
   const ds = collection.displaySettings;
   const isList = ds.viewMode === "list";
-  const isIcons = ds.showFavicon && !ds.showTitle && !ds.showDescription && !ds.showVisitCount && !ds.showDates && !ds.showSource;
-  const isMasonry = ds.viewMode === "masonry";
   const opacityPct = glassOpacity / 100;
   const shadowPct = glassShadow / 100;
   const isLight = glassTheme === "light";
@@ -72,11 +69,12 @@ export function CollectionCard({
     ? `rgba(255, 255, 255, ${opacityPct * 0.15})`
     : `rgba(255, 255, 255, ${opacityPct * 0.04})`;
   const cardBorderItem = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
-  const cardHoverBg = isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)";
+  const cardHoverBg = isLight
+    ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
+    : `rgba(255, 255, 255, ${opacityPct * 0.16})`;
 
   const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const iconSize = FAVICON_SIZES[ds.faviconSize ?? "sm"];
 
   // Virtual scroll setup
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -92,14 +90,17 @@ export function CollectionCard({
     return () => ro.disconnect();
   }, []);
 
-  const gap = isIcons ? 6 : 8;
-  const padding = isIcons ? 12 : isList ? 0 : 12;
+  const gap = isList ? 0 : 2;
+  const padding = isList ? 0 : 12;
 
-  const columns = isIcons
-    ? Math.max(1, Math.floor((contentWidth - padding * 2) / (iconSize + gap)))
-    : isList ? 1 : 2;
+  const minCardWidth = (ds.showTitle || ds.showDescription || ds.showRating) ? 160 : cardFavSize + 24;
+  const columns = isList ? 1 : Math.max(1, Math.floor((contentWidth - padding * 2 + gap) / (minCardWidth + gap)));
 
-  const rowHeight = isIcons ? iconSize + 8 : isList ? 44 : 100;
+  const baseH = 16 + cardFavSize;
+  const titleH = ds.showTitle ? 20 : 0;
+  const descH = ds.showDescription ? 20 : 0;
+  const metaH = (ds.showRating || ds.showVisitCount) ? 18 : 0;
+  const rowHeight = isList ? 44 : baseH + titleH + descH + metaH;
 
   const virtualizer = useVirtualizer({
     count: Math.max(1, Math.ceil(previewLinks.length / columns)),
@@ -152,25 +153,9 @@ export function CollectionCard({
               const rowItems = previewLinks.slice(start, start + columns);
               const isLastRow = start + columns >= previewLinks.length;
 
-              if (isIcons) {
-                return (
-                  <div key={rowIndex}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "flex", gap: `${gap}px`, padding: `0 ${padding}px` }}>
-                    {rowItems.map(link => (
-                      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                         title={link.title}
-                         className="flex items-center justify-center transition-transform hover:scale-110">
-                        <FaviconImage url={link.url} size={iconSize}
-                             className="rounded-lg shrink-0" />
-                      </a>
-                    ))}
-                  </div>
-                );
-              }
-
               if (isList) {
                 return (
-                  <div key={rowIndex}
+                  <div key={rowIndex} data-index={rowIndex} ref={virtualizer.measureElement}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
                     <a href={rowItems[0].url} target="_blank" rel="noopener noreferrer"
                        className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/5 transition-colors group"
@@ -197,14 +182,16 @@ export function CollectionCard({
               }
 
               return (
-                <div key={rowIndex}
+                <div key={rowIndex} data-index={rowIndex} ref={virtualizer.measureElement}
                   style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
-                  <div className="grid grid-cols-2 gap-2 p-3" style={{ paddingBottom: isLastRow ? 12 : 0 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: `${gap}px`, padding: `0 ${padding}px`, paddingBottom: isLastRow ? padding : 0 }}>
                     {rowItems.map(link => (
                       <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                         className="p-2 rounded-lg transition-colors hover:bg-white/8"
-                         style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}>
-                        <div className="flex items-center gap-1.5 mb-1">
+                         className="p-2 rounded-lg transition-colors min-w-0"
+                         style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}
+                         onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
+                         onMouseLeave={(e) => { e.currentTarget.style.background = cardBgItem; }}>
+                        <div className="flex items-center gap-1.5" style={{ justifyContent: ds.showTitle ? "start" : "center" }}>
                           {ds.showFavicon && (
                             <FaviconImage url={link.url} size={cardFavSize}
                                  className="rounded-sm" />

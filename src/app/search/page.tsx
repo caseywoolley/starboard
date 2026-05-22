@@ -45,7 +45,6 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
 
 const LIST_FAV_SIZES = { sm: 20, md: 28, lg: 36 } as const;
 const CARD_FAV_SIZES = { sm: 18, md: 24, lg: 32 } as const;
-const ICON_FAV_SIZE = { sm: 32, md: 48, lg: 64 } as const;
 
 const SearchPageResultsList = memo(function SearchPageResultsList({
   results,
@@ -71,17 +70,15 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
     return () => observer.disconnect();
   }, []);
 
-  const searchGAP = 8;
-  const searchIconSize = ICON_FAV_SIZE[display.faviconSize ?? "sm"];
-  const searchIsIconsOnly = display.showFavicon && !display.showTitle && !display.showDescription && !display.showVisitCount && !display.showDates && !display.showSource;
-  const searchColWidth = display.viewMode === "list" ? 1
-    : searchIsIconsOnly ? searchIconSize + 16
-    : display.viewMode === "masonry" ? 240
-    : 200;
-  const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (searchColWidth + searchGAP)));
-  const searchRowHeight = display.viewMode === "list" ? 48
-    : searchIsIconsOnly ? searchIconSize + 24
-    : 100;
+  const searchGAP = 2;
+  const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
+  const baseH = 32 + cardFavSize;
+  const titleH = display.showTitle ? 24 : 0;
+  const descH = display.showDescription ? 22 : 0;
+  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 24 : 0;
+  const searchRowHeight = display.viewMode === "list" ? 48 : baseH + titleH + descH + metaH;
+  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 32;
+  const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (minCardWidth + searchGAP)));
 
   const searchGetScrollElement = useCallback(() => contentRef.current, []);
   const searchEstimateSize = useCallback(() => searchRowHeight + searchGAP, [searchRowHeight, searchGAP]);
@@ -117,10 +114,10 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
             if (display.viewMode === "list") {
               const link = rowItems[0];
               return (
-                <div key={link.id}
-                  data-index={rowIndex}
-                  ref={searchVirtualizer.measureElement}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+                  <div key={link.id}
+                    data-index={rowIndex}
+                    ref={searchVirtualizer.measureElement}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
                   <div className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
                     {display.showFavicon && (
                       <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
@@ -141,30 +138,14 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
               );
             }
 
-            if (searchIsIconsOnly) {
-              return (
-                <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "flex", gap: `${searchGAP}px`, padding: "8px" }}>
-                  {rowItems.map(link => (
-                    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                       title={link.title}
-                       className="flex items-center justify-center transition-all duration-150 hover:scale-110 rounded-lg">
-                      <FaviconImage url={link.url} size={searchIconSize}
-                           className="rounded-lg shrink-0" />
-                    </a>
-                  ))}
-                </div>
-              );
-            }
-
             return (
               <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
-                style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "flex", gap: `${searchGAP}px`, padding: "0 12px 12px" }}>
+                style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px` }}>
                 {rowItems.map(link => (
                   <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                     className="flex-1 min-w-0 p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group"
+                     className="min-w-0 p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group"
                   >
-                    <div className="flex items-center gap-2 mb-2">
+                    <div className="flex items-center gap-2" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
                       {display.showFavicon && (
                         <FaviconImage url={link.url} size={CARD_FAV_SIZES[display.faviconSize ?? "sm"]}
                              className="rounded-sm" />
