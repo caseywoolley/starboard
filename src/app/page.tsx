@@ -139,7 +139,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
     count: results.length === 0 ? 0 : Math.ceil(results.length / searchColumns),
     getScrollElement: searchGetScrollElement,
     estimateSize: searchEstimateSize,
-    overscan: 2,
+    overscan: 10,
   });
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
@@ -160,10 +160,9 @@ const DashboardResultsList = memo(function DashboardResultsList({
               if (display.viewMode === "list") {
                 const link = rowItems[0];
                 return (
-                  <div key={link.id}
-                    data-index={rowIndex}
-                    ref={searchVirtualizer.measureElement}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
+                    <div key={link.id}
+                      data-index={rowIndex}
+                      style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
                     <a href={link.url} target="_blank" rel="noopener noreferrer"
                        className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
                        style={{
@@ -197,7 +196,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
               }
 
               return (
-                <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
+                <div key={rowIndex} data-index={rowIndex}
                   style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px` }}>
                   {rowItems.map(link => (
                     <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
