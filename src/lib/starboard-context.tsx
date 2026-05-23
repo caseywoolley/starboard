@@ -28,6 +28,7 @@ import {
   getDomainFavicon,
   bulkLoad,
 } from "@/lib/starboard-db";
+import { initPreloadCache, getCachedPreloadData, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
 import { bustFaviconCache } from "@/components/favicon";
 import { preloadFaviconImages } from "@/lib/favicon-image-cache";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
@@ -174,45 +175,59 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
 
   // Single preload on mount — after hydration, all reads are from memory
   useEffect(() => {
-    console.log("[sb] useEffect running");
     let cancelled = false;
 
     (async () => {
-      console.log("[sb] preload fetch starting...");
+      // 1. Try cache first
+      await initPreloadCache();
+      if (cancelled) return;
+
+      if (hasCachedPreloadData()) {
+        const cached = getCachedPreloadData()!;
+        hydrateLinks(cached.links ?? []);
+        hydrateCollections(cached.collections ?? []);
+        hydrateFacets(cached.facets ?? []);
+        hydrateLinkFacets(cached.linkFacets ?? []);
+        hydrateSettings(cached.settings ?? null);
+        hydrateDomainFavicons(cached.domainFavicons ?? []);
+        if (cached.settings?.backgroundImage) {
+          localStorage.setItem("sb-bg-url", cached.settings.backgroundImage);
+        }
+        preloadFaviconImages(cached.domainFavicons ?? []).catch(() => {});
+        if (!cancelled) setIsReady(true);
+      } else {
+        if (!cancelled) setIsReady(true);
+      }
+
+      // 2. Always fetch fresh data in background
       try {
         const res = await fetch("/api/preload");
-        console.log("[sb] preload status:", res.status);
         const data = await res.json();
-        console.log("[sb] preload parsed, links:", data.links?.length);
         if (cancelled) return;
+
         hydrateLinks(data.links ?? []);
-        console.log("[sb] links hydrated");
         hydrateCollections(data.collections ?? []);
         hydrateFacets(data.facets ?? []);
         hydrateLinkFacets(data.linkFacets ?? []);
         hydrateSettings(data.settings ?? null);
         hydrateDomainFavicons(data.domainFavicons ?? []);
-        console.log("[sb] hydration complete");
+        if (data.settings?.backgroundImage) {
+          localStorage.setItem("sb-bg-url", data.settings.backgroundImage);
+        }
 
-        // Pre-decode favicon images for instant scrolling performance
-        // Decodes base64 → ImageBitmap once on startup, then virtual scroll
-        // can paint decoded images directly with 0ms decode time
-        await preloadFaviconImages(data.domainFavicons ?? []);
-        console.log("[sb] favicon images pre-decoded");
+        updatePreloadCache(data).catch(() => {});
 
-        // Warm uncached favicons in background — zero network calls during rendering
-        warmFaviconCache([]);
+        preloadFaviconImages(data.domainFavicons ?? []).catch(() => {});
       } catch (e) {
         console.error("[sb] preload error:", e);
-      } finally {
-        if (!cancelled) {
-          console.log("[sb] setting isReady");
-          setIsReady(true);
-        }
+      }
+
+      if (!cancelled && !hasCachedPreloadData()) {
+        setIsReady(true);
       }
     })();
+
     return () => {
-      console.log("[sb] useEffect cleanup");
       cancelled = true;
     };
   }, []);
@@ -343,6 +358,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       settingsCollection.update(existing[0].id, (draft) => {
         Object.assign(draft, payload);
       });
+    }
+    if (payload.backgroundImage !== undefined) {
+      localStorage.setItem("sb-bg-url", payload.backgroundImage ?? "");
     }
     return updated;
   }, []);
