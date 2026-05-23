@@ -599,8 +599,7 @@ export default function Home() {
     [saveLayoutMutation]
   );
 
-  const bgInitialized = !loading && isReady;
-  const bgImage = bgInitialized ? (pendingBg.backgroundImage || settings.backgroundImage || DEFAULT_BG) : null;
+  const bgImage = pendingBg.backgroundImage || settings?.backgroundImage || DEFAULT_BG;
   const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
   const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
   const glassBlur = pendingGlass.blur ?? 20;

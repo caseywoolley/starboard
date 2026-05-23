@@ -177,7 +177,6 @@ export function bulkLoad<T extends object>(collection: Collection<T, string>, it
     state.pendingOptimisticUpserts.set(key, item);
     state.pendingOptimisticDirectUpserts.add(key);
   }
-  state.size = items.length;
   state.recomputeOptimisticState(true);
 }
 

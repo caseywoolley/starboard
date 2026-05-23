@@ -193,7 +193,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         if (cached.settings?.backgroundImage) {
           localStorage.setItem("sb-bg-url", cached.settings.backgroundImage);
         }
-        preloadFaviconImages(cached.domainFavicons ?? []).catch(() => {});
+        await preloadFaviconImages(cached.domainFavicons ?? []);
         if (!cancelled) setIsReady(true);
       } else {
         if (!cancelled) setIsReady(true);
@@ -210,14 +210,13 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateFacets(data.facets ?? []);
         hydrateLinkFacets(data.linkFacets ?? []);
         hydrateSettings(data.settings ?? null);
-        hydrateDomainFavicons(data.domainFavicons ?? []);
+        // Don't re-hydrate domain favicons — cache already has valid data.
+        // Background warm-fetch handles new domains encountered later.
         if (data.settings?.backgroundImage) {
           localStorage.setItem("sb-bg-url", data.settings.backgroundImage);
         }
 
         updatePreloadCache(data).catch(() => {});
-
-        preloadFaviconImages(data.domainFavicons ?? []).catch(() => {});
       } catch (e) {
         console.error("[sb] preload error:", e);
       }
@@ -225,6 +224,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       if (!cancelled && !hasCachedPreloadData()) {
         setIsReady(true);
       }
+
+      // Warm uncached favicons in background after preload data is in
+      warmFaviconCache([]);
     })();
 
     return () => {
