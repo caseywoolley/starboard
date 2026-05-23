@@ -272,26 +272,34 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
 }) {
-  const cards = [];
-  for (const col of collections) {
-    const filterRules = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : (col.filterRules || null);
-    const displaySettings = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-    let previewLinks: any[] = [];
-    let totalCount = 0;
-    try {
-      if (filterRules) {
-        const result = dbSearchLinks(filterRules, -1, 0);
-        previewLinks = result.links;
-        totalCount = result.total;
-      }
-    } catch (e) {}
-    cards.push({
-      key: col.id,
-      collection: { id: col.id, name: col.name, filterRules, displaySettings },
-      previewLinks,
-      totalCount,
-    });
-  }
+  const cards = useMemo(() => {
+    const result: Array<{
+      key: string;
+      collection: any;
+      previewLinks: any[];
+      totalCount: number;
+    }> = [];
+    for (const col of collections) {
+      const filterRules = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : (col.filterRules || null);
+      const displaySettings = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
+      let previewLinks: any[] = [];
+      let totalCount = 0;
+      try {
+        if (filterRules) {
+          const linkResult = dbSearchLinks(filterRules, -1, 0);
+          previewLinks = linkResult.links;
+          totalCount = linkResult.total;
+        }
+      } catch (e) {}
+      result.push({
+        key: col.id,
+        collection: { id: col.id, name: col.name, filterRules, displaySettings },
+        previewLinks,
+        totalCount,
+      });
+    }
+    return result;
+  }, [collections]);
 
   return (
     <ReactGridLayout
@@ -304,7 +312,7 @@ const CollectionGrid = memo(function CollectionGrid({
         containerPadding: [0, 0],
       }}
       dragConfig={{ handle: ".collection-drag-handle" }}
-      resizeConfig={{ handles: ["se"] }}
+      resizeConfig={{ handles: ["n", "s", "e", "w", "ne", "nw", "se", "sw"] }}
       layout={collectionLayouts}
       onDragStop={(layout) => saveLayoutDebounced(layout)}
       onResizeStop={(layout) => saveLayoutDebounced(layout)}
