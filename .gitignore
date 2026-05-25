@@ -45,3 +45,4 @@ next-env.d.ts
 /data/*.db-wal
 /data/*.db-shm
 starboard.db
+docs/.superpowers/
