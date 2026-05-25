@@ -72,22 +72,26 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
 
   const searchGAP = 2;
   const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
-  const baseH = 32 + cardFavSize;
-  const titleH = display.showTitle ? 24 : 0;
-  const descH = display.showDescription ? 22 : 0;
-  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 24 : 0;
-  const searchRowHeight = display.viewMode === "list" ? 48 : baseH + titleH + descH + metaH;
+  const padding = 32;
+  const flexRowH = Math.max(cardFavSize, 18);
+  const descH = display.showDescription ? 32 : 0;
+  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
+  const listRowH = 54;
+  const cardRowH = padding + flexRowH + descH + metaH;
+  const searchRowHeight = display.viewMode === "list" ? listRowH : cardRowH;
   const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 32;
   const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (minCardWidth + searchGAP)));
 
   const searchGetScrollElement = useCallback(() => contentRef.current, []);
   const searchEstimateSize = useCallback(() => searchRowHeight + searchGAP, [searchRowHeight, searchGAP]);
 
+  const searchOverscan = Math.min(10, Math.ceil(40 / Math.max(1, searchColumns)));
+
   const searchVirtualizer = useVirtualizer({
     count: results.length === 0 ? 0 : Math.ceil(results.length / searchColumns),
     getScrollElement: searchGetScrollElement,
     estimateSize: searchEstimateSize,
-    overscan: 10,
+    overscan: searchOverscan,
   });
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
@@ -116,6 +120,7 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
               return (
                   <div key={link.id}
                     data-index={rowIndex}
+                    ref={searchVirtualizer.measureElement}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
                   <div className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
                     {display.showFavicon && (
@@ -138,7 +143,7 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
             }
 
             return (
-              <div key={rowIndex} data-index={rowIndex}
+              <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
                 style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px` }}>
                 {rowItems.map(link => (
                   <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"

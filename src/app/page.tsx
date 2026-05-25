@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { memo, useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ReactGridLayout,
@@ -124,22 +124,26 @@ const DashboardResultsList = memo(function DashboardResultsList({
 
   const searchGAP = 2;
   const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
-  const baseH = 32 + cardFavSize;
-  const titleH = display.showTitle ? 24 : 0;
-  const descH = display.showDescription ? 22 : 0;
-  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 24 : 0;
-  const searchRowHeight = display.viewMode === "list" ? 48 : baseH + titleH + descH + metaH;
+  const padding = 32;
+  const flexRowH = Math.max(cardFavSize, 18);
+  const descH = display.showDescription ? 32 : 0;
+  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
+  const listRowH = display.viewMode === "list" ? 54 : 0;
+  const cardRowH = padding + flexRowH + descH + metaH;
+  const searchRowHeight = display.viewMode === "list" ? listRowH : cardRowH;
   const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 32;
   const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (minCardWidth + searchGAP)));
 
   const searchGetScrollElement = useCallback(() => contentRef.current, []);
   const searchEstimateSize = useCallback(() => searchRowHeight + searchGAP, [searchRowHeight, searchGAP]);
 
+  const searchOverscan = Math.min(10, Math.ceil(40 / Math.max(1, searchColumns)));
+
   const searchVirtualizer = useVirtualizer({
     count: results.length === 0 ? 0 : Math.ceil(results.length / searchColumns),
     getScrollElement: searchGetScrollElement,
     estimateSize: searchEstimateSize,
-    overscan: 10,
+    overscan: searchOverscan,
   });
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
@@ -162,6 +166,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
                 return (
                     <div key={link.id}
                       data-index={rowIndex}
+                      ref={searchVirtualizer.measureElement}
                       style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
                     <a href={link.url} target="_blank" rel="noopener noreferrer"
                        className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
@@ -196,7 +201,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
               }
 
               return (
-                <div key={rowIndex} data-index={rowIndex}
+                <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
                   style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px` }}>
                   {rowItems.map(link => (
                     <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
@@ -358,6 +363,11 @@ export default function Home() {
     setCollections(queryCollections);
   }, [queryCollections]);
 
+  // Separate layout state for immediate grid updates on drag/resize (avoids full page re-render)
+  const [dragLayouts, setDragLayouts] = useState<LayoutItem[] | null>(null);
+  // Clear drag layouts when context syncs (after persistence completes)
+  useEffect(() => { setDragLayouts(null); }, [queryCollections]);
+
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   // Initial loading gate: use context's isReady so we don't get stuck on a perpetual spinner
   const [loading, setLoading] = useState(true);
@@ -366,9 +376,25 @@ export default function Home() {
   useEffect(() => {
     if (isReady) setLoading(false);
   }, [isReady]);
+  // Clear CSS variable set by pre-hydration script so React's inline style takes over
+  useLayoutEffect(() => {
+    document.documentElement.style.removeProperty("--sb-bg");
+  }, []);
   const [showSettings, setShowSettings] = useState(false);
-  const [pendingGlass, setPendingGlass] = useState<{ theme: "glass-dark" | "glass-light"; opacity: number; blur: number; shadow: number }>({ theme: "glass-dark", opacity: 75, blur: 20, shadow: 30 });
-  const [pendingBg, setPendingBg] = useState<{ backgroundImage: string | null; backgroundOverlayOpacity: number }>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
+  const [pendingGlass, setPendingGlass] = useState(() => {
+    if (typeof window !== "undefined") try {
+      const s = (window as any).__sbSettings;
+      if (s) return { theme: (s.theme === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light", opacity: s.glassOpacity ?? 75, blur: s.glassBlur ?? 20, shadow: s.glassShadow ?? 30 };
+    } catch {}
+    return { theme: "glass-dark" as "glass-dark" | "glass-light", opacity: 75, blur: 20, shadow: 30 };
+  });
+  const [pendingBg, setPendingBg] = useState(() => {
+    if (typeof window !== "undefined") try {
+      const s = (window as any).__sbSettings;
+      if (s) return { backgroundImage: s.backgroundImage ?? null, backgroundOverlayOpacity: s.backgroundOverlayOpacity ?? 55 };
+    } catch {}
+    return { backgroundImage: null, backgroundOverlayOpacity: 55 };
+  });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
@@ -550,7 +576,7 @@ export default function Home() {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 
-  const collectionLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
+  const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
     if (col.layoutPosition) {
       const scale = gridCols / REFERENCE_COLS;
       return {
@@ -574,6 +600,8 @@ export default function Home() {
     };
   }), [collections, gridCols]);
 
+  const collectionLayouts = dragLayouts ?? computedLayouts;
+
   const saveLayoutDebounced = useCallback(
     (layout: Layout) => {
       const scale = gridColsRef.current / REFERENCE_COLS;
@@ -582,12 +610,7 @@ export default function Home() {
         layoutPosition: { x: Math.round(l.x / scale), y: l.y, w: Math.max(1, Math.round(l.w / scale)), h: l.h },
       }));
 
-      setCollections((prev) =>
-        prev.map((col: any) => {
-          const updated = updates.find((u: any) => u.id === col.id);
-          return updated ? { ...col, layoutPosition: updated.layoutPosition } : col;
-        })
-      );
+      setDragLayouts([...layout]);
 
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => {
@@ -640,9 +663,10 @@ export default function Home() {
     <div className="relative w-full h-screen overflow-hidden" style={{ background: "var(--sb-bg-deep)" }}>
       {/* Background image */}
       <div
+        suppressHydrationWarning
         className="fixed inset-0 bg-cover bg-center bg-no-repeat"
         style={{
-          backgroundImage: bgImage ? `url(${bgImage})` : "none",
+          backgroundImage: `var(--sb-bg, ${bgImage ? `url(${bgImage})` : "none"})`,
           opacity: bgImage ? 1 : 0,
         }}
       />
@@ -658,7 +682,7 @@ export default function Home() {
         <header className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
           {/* Left: Starboard name */}
           <button
-            onClick={() => searchMode ? exitSearch() : window.location.href = "/"}
+            onClick={() => searchMode ? exitSearch() : window.scrollTo({ top: 0, behavior: "smooth" })}
             className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
             style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
           >
@@ -749,12 +773,13 @@ export default function Home() {
 
         {/* Fade strip — perfectly aligned background with mask dissolve */}
         <div
+          suppressHydrationWarning
           className="fixed left-0 right-0 pointer-events-none"
           style={{
             top: "0px",
             height: "140px",
             zIndex: 14,
-            backgroundImage: bgImage ? `url(${bgImage})` : "var(--sb-bg-deep)",
+            backgroundImage: `var(--sb-bg, ${bgImage ? `url(${bgImage})` : "var(--sb-bg-deep)"})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
             backgroundAttachment: "fixed",

@@ -26,10 +26,15 @@ export const metadata: Metadata = {
   description: "Capture, curate, and rate the internet — your way",
 };
 
+const SB_SCRIPT = `(function(){try{var s=localStorage.getItem("sb-settings");if(s){var d=JSON.parse(s);window.__sbSettings=d;if(d.backgroundImage){var l=document.createElement("link");l.rel="preload";l.as="image";l.href=d.backgroundImage;document.head.appendChild(l);document.documentElement.style.setProperty("--sb-bg","url("+d.backgroundImage+")")}}}catch(e){})()`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}>
       <body className="min-h-full flex">
+        <div aria-hidden="true" style={{ display: "none" }}
+          dangerouslySetInnerHTML={{ __html: "<script>" + SB_SCRIPT + "<\/script>" }}
+        />
         <StarboardProvider>{children}</StarboardProvider>
       </body>
     </html>

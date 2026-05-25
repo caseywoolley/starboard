@@ -190,9 +190,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateLinkFacets(cached.linkFacets ?? []);
         hydrateSettings(cached.settings ?? null);
         hydrateDomainFavicons(cached.domainFavicons ?? []);
-        if (cached.settings?.backgroundImage) {
-          localStorage.setItem("sb-bg-url", cached.settings.backgroundImage);
-        }
+        persistSettings(cached.settings);
         await preloadFaviconImages(cached.domainFavicons ?? []);
         if (!cancelled) setIsReady(true);
       } else {
@@ -212,9 +210,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateSettings(data.settings ?? null);
         // Don't re-hydrate domain favicons — cache already has valid data.
         // Background warm-fetch handles new domains encountered later.
-        if (data.settings?.backgroundImage) {
-          localStorage.setItem("sb-bg-url", data.settings.backgroundImage);
-        }
+        persistSettings(data.settings);
 
         updatePreloadCache(data).catch(() => {});
       } catch (e) {
@@ -233,6 +229,12 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  function persistSettings(s: any) {
+    try {
+      localStorage.setItem("sb-settings", JSON.stringify(s ?? {}));
+    } catch {}
+  }
 
   // Warm favicon cache: collect uncached domains and batch-fetch them
   function warmFaviconCache(prefetchedDomains: string[]) {
@@ -361,9 +363,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         Object.assign(draft, payload);
       });
     }
-    if (payload.backgroundImage !== undefined) {
-      localStorage.setItem("sb-bg-url", payload.backgroundImage ?? "");
-    }
+    persistSettings(updated);
     return updated;
   }, []);
 
