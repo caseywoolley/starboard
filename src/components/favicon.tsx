@@ -168,17 +168,22 @@ export const FaviconImage = memo(function FaviconImage({
     );
   }
 
-  // Loading state → skeleton
+  // Loading state → colored placeholder (no skeleton — instant paint, no wait for API)
   if (faviconEntry === null) {
     return (
       <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
         <div
-          className={`${className ?? "rounded-sm shrink-0"} animate-pulse`}
+          className={`${className ?? "rounded-sm shrink-0"} flex items-center justify-center font-semibold overflow-hidden`}
           style={{
             ...sizeStyle,
-            background: "rgba(100, 116, 139, 0.2)",
+            background: hashColor(domain),
+            fontSize: Math.max(10, Math.round(size * 0.44)),
+            color: "rgba(255,255,255,0.7)",
+            lineHeight: 1,
           }}
-        />
+        >
+          {domain.charAt(0).toUpperCase()}
+        </div>
         {showManager && renderManager()}
       </div>
     );
@@ -262,6 +267,37 @@ function FaviconManagerPortal({
     document.body,
   );
 }
+
+/** Ultra-lightweight favicon for dense grids. No canvas, no DB subscription, no refs.
+ *  Reads synchronously from the in-memory collection — cheaper in bulk at the cost
+ *  of not auto-updating when data arrives (picks up changes on parent re-render). */
+export const GridFavicon = memo(function GridFavicon({ url, size, className }: { url: string; size: number; className?: string }) {
+  const domain = extractDomain(url);
+  if (!domain) return null;
+
+  const existing = domainFaviconsCollection.get(domain);
+  const s = { width: size, height: size, minWidth: size };
+
+  // Data available → render as CSS background-image (no canvas, no decode)
+  if (existing?.faviconData) {
+    return (
+      <div
+        className={`${className ?? "rounded-sm"} bg-cover bg-center bg-no-repeat`}
+        style={{ ...s, backgroundImage: `url(data:image/png;base64,${existing.faviconData})` }}
+      />
+    );
+  }
+
+  // Colored letter placeholder (no fetch — batch warm handles this upstream)
+  return (
+    <div
+      className={`${className ?? "rounded-sm"} flex items-center justify-center font-semibold overflow-hidden`}
+      style={{ ...s, background: hashColor(domain), fontSize: Math.max(10, Math.round(size * 0.44)), color: "rgba(255,255,255,0.7)", lineHeight: 1 }}
+    >
+      {domain.charAt(0).toUpperCase()}
+    </div>
+  );
+});
 
 export function bustFaviconCache(domain: string) {
   const existing = domainFaviconsCollection.get(domain);

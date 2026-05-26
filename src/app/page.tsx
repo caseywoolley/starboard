@@ -76,9 +76,6 @@ const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
 
 const DashboardResultsList = memo(function DashboardResultsList({
   results,
-  total,
-  loading,
-  editLoading,
   hasSearched,
   textQuery,
   display,
@@ -93,9 +90,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
   isGlassLight,
 }: {
   results: any[];
-  total: number;
-  loading: boolean;
-  editLoading: boolean;
   hasSearched: boolean;
   textQuery: string;
   display: DisplaySettings;
@@ -122,13 +116,13 @@ const DashboardResultsList = memo(function DashboardResultsList({
     return () => observer.disconnect();
   }, []);
 
-  const searchGAP = 2;
+  const searchGAP = 8;
   const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
   const padding = 32;
   const flexRowH = Math.max(cardFavSize, 18);
   const descH = display.showDescription ? 32 : 0;
   const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
-  const listRowH = display.viewMode === "list" ? 54 : 0;
+  const listRowH = 54;
   const cardRowH = padding + flexRowH + descH + metaH;
   const searchRowHeight = display.viewMode === "list" ? listRowH : cardRowH;
   const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 32;
@@ -148,95 +142,100 @@ const DashboardResultsList = memo(function DashboardResultsList({
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
 
+  const card = (link: any) => (
+    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
+       className="min-w-0 p-4 rounded-xl border transition-all group"
+       style={{
+         background: cardBg,
+         backdropFilter: `blur(${glassBlur}px)`,
+         WebkitBackdropFilter: `blur(${glassBlur}px)`,
+         borderColor: glassBorder,
+         display: "block",
+       }}
+       onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
+       onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}>
+      <div className="flex items-center gap-2" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
+        {display.showFavicon && (
+          <FaviconImage url={link.url} size={CARD_FAV_SIZES[display.faviconSize ?? "sm"]}
+               className="rounded-sm" showManager />
+        )}
+        {display.showTitle && <span className="text-[13px] font-medium truncate" style={{ color: glassText }}>{link.title}</span>}
+      </div>
+      {display.showDescription && link.description && <p className="text-[11px] line-clamp-2 mb-2" style={{ color: glassTextSecondary }}>{link.description}</p>}
+      <div className="flex items-center gap-3 mt-auto">
+        {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
+        {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.visitCount} visits</span>}
+        {display.showDates && <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+        {display.showSource && <span className="text-[10px] uppercase" style={{ color: glassTextMuted }}>{link.source.replace("import_", "")}</span>}
+      </div>
+    </a>
+  );
+
+  const listCard = (link: any) => (
+    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
+       className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
+       style={{
+         background: cardBg,
+         backdropFilter: `blur(${glassBlur}px)`,
+         WebkitBackdropFilter: `blur(${glassBlur}px)`,
+         borderColor: glassBorder,
+         cursor: "pointer",
+         margin: "4px 0",
+       }}
+       onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
+       onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}>
+      {display.showFavicon && (
+        <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
+             className="rounded-sm shrink-0" showManager />
+      )}
+      <div className="flex-1 min-w-0">
+        {display.showTitle && <span className="text-[13px] font-medium truncate block" style={{ color: glassText }}>{link.title}</span>}
+        {display.showDescription && link.description && <span className="text-[11px] truncate block" style={{ color: glassTextSecondary }}>{link.description}</span>}
+      </div>
+      <div className="flex items-center gap-4 shrink-0">
+        {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
+        {display.showSource && <span className="text-[10px] uppercase font-medium" style={{ color: glassTextMuted }}>{link.source?.replace("import_", "")}</span>}
+        {display.showVisitCount && <span className="flex items-center gap-1 text-[11px]" style={{ color: glassTextSecondary }}><EyeIcon className="w-3 h-3" />{link.visitCount}</span>}
+        {display.showDates && <span className="text-[11px]" style={{ color: glassTextMuted }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+      </div>
+    </a>
+  );
+
   return (
     <div ref={contentRef} className="flex-1 min-w-0 custom-scrollbar" style={{ marginLeft: "304px", paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px", paddingTop: "48px", display: "flex", flexDirection: "column", overflowY: "auto" }}>
       <div style={{ background: "transparent", minHeight: "200px" }}>
-        {(loading || editLoading) ? (
-          <div className="flex flex-col items-center justify-center py-20" key="loading">
-            <span className="text-[14px]" style={{ color: glassTextMuted }}>Loading...</span>
-          </div>
-        ) : hasSearched && results.length > 0 ? (
-          <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
-            {searchVirtualItems.map((virtualRow) => {
-              const rowIndex = virtualRow.index;
-              const start = rowIndex * searchColumns;
-              const rowItems = results.slice(start, start + searchColumns);
-              if (display.viewMode === "list") {
+        {(hasSearched && results.length > 0) ? (
+          display.viewMode === "list" ? (
+            <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
+              {searchVirtualItems.map((virtualRow) => {
+                const rowIndex = virtualRow.index;
+                const start = rowIndex * searchColumns;
+                const rowItems = results.slice(start, start + searchColumns);
                 const link = rowItems[0];
                 return (
-                    <div key={link.id}
-                      data-index={rowIndex}
-                      ref={searchVirtualizer.measureElement}
-                      style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
-                    <a href={link.url} target="_blank" rel="noopener noreferrer"
-                       className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
-                       style={{
-                         background: cardBg,
-                         borderColor: glassBorder,
-                         boxShadow: glassShadowStyle,
-                         backdropFilter: `blur(${glassBlur}px)`,
-                         WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                         cursor: "pointer",
-                         margin: "4px 0",
-                       }}
-                       onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
-                       onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}>
-                      {display.showFavicon && (
-                        <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
-                             className="rounded-sm shrink-0" showManager />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        {display.showTitle && <span className="text-[13px] font-medium truncate block" style={{ color: glassText }}>{link.title}</span>}
-                        {display.showDescription && link.description && <span className="text-[11px] truncate block" style={{ color: glassTextSecondary }}>{link.description}</span>}
-                      </div>
-                      <div className="flex items-center gap-4 shrink-0">
-                        {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
-                        {display.showSource && <span className="text-[10px] uppercase font-medium" style={{ color: glassTextMuted }}>{link.source?.replace("import_", "")}</span>}
-                        {display.showVisitCount && <span className="flex items-center gap-1 text-[11px]" style={{ color: glassTextSecondary }}><EyeIcon className="w-3 h-3" />{link.visitCount}</span>}
-                        {display.showDates && <span className="text-[11px]" style={{ color: glassTextMuted }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-                      </div>
-                    </a>
+                  <div key={link.id} data-index={rowIndex}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
+                    {listCard(link)}
                   </div>
                 );
-              }
-
-              return (
-                <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px` }}>
-                  {rowItems.map(link => (
-                    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                       className="min-w-0 p-4 rounded-xl border transition-all group"
-                       style={{
-                         background: cardBg,
-                         borderColor: glassBorder,
-                         boxShadow: glassShadowStyle,
-                         backdropFilter: `blur(${glassBlur}px)`,
-                         WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                         display: "block",
-                       }}
-                       onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
-                       onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}>
-                      <div className="flex items-center gap-2" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
-                        {display.showFavicon && (
-                          <FaviconImage url={link.url} size={CARD_FAV_SIZES[display.faviconSize ?? "sm"]}
-                               className="rounded-sm" showManager />
-                        )}
-                        {display.showTitle && <span className="text-[13px] font-medium truncate" style={{ color: glassText }}>{link.title}</span>}
-                      </div>
-                      {display.showDescription && link.description && <p className="text-[11px] line-clamp-2 mb-2" style={{ color: glassTextSecondary }}>{link.description}</p>}
-                      <div className="flex items-center gap-3 mt-auto">
-                        {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
-                        {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.visitCount} visits</span>}
-                        {display.showDates && <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-                        {display.showSource && <span className="text-[10px] uppercase" style={{ color: glassTextMuted }}>{link.source.replace("import_", "")}</span>}
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
+              })}
+            </div>
+          ) : (
+            <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
+              {searchVirtualItems.map((virtualRow) => {
+                const rowIndex = virtualRow.index;
+                const start = rowIndex * searchColumns;
+                const rowItems = results.slice(start, start + searchColumns);
+                return (
+                  <div key={rowIndex} data-index={rowIndex}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px`, contain: "layout style paint" }}>
+                    {rowItems.map(link => card(link))}
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : hasSearched ? (
           <div className="flex flex-col items-center justify-center py-20" key="no-results">
             <InboxIcon className="w-12 h-12 mb-3" style={{ color: isGlassLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.15)" }} />
             <p className="text-[14px] font-medium" style={{ color: glassTextMuted }}>
@@ -248,7 +247,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
               </p>
             )}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -1133,9 +1132,6 @@ export default function Home() {
 
             <DashboardResultsList
               results={searchResults}
-              total={searchTotal}
-              loading={searchLoading}
-              editLoading={editLoading}
               hasSearched={hasSearched}
               textQuery={searchFilters.textQuery ?? ""}
               display={searchDisplay}

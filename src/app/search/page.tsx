@@ -2,11 +2,10 @@
 
 import { ChevronRightIcon, ExternalLinkIcon, EyeIcon, GridIcon, ListIcon, MasonryIcon, SearchIcon, XIcon } from "@/components/icons";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
-import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, memo, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useStarboard } from "@/lib/starboard-context";
 import { FaviconImage } from "@/components/favicon";
-import { useVirtualizer } from "@tanstack/react-virtual";
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -46,6 +45,28 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
 const LIST_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
 const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
 
+const LinkCard = memo(function LinkCard({ link, faviconSize, display: d }: { link: any; faviconSize: number; display: DisplaySettings }) {
+  return (
+    <a href={link.url} target="_blank" rel="noopener noreferrer"
+       className="min-w-0 p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group"
+    >
+      <div className="flex items-center gap-2" style={{ justifyContent: d.showTitle ? "start" : "center" }}>
+        {d.showFavicon && (
+          <FaviconImage url={link.url} size={faviconSize} className="rounded-sm" />
+        )}
+        {d.showTitle && <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">{link.title}</span>}
+      </div>
+      {d.showDescription && link.description && <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>}
+      <div className="flex items-center gap-3 mt-auto">
+        {d.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
+        {d.showVisitCount && link.visitCount > 0 && <span className="text-[10px] text-white/30">{link.visitCount} visits</span>}
+        {d.showDates && <span className="text-[10px] text-white/25">{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+        {d.showSource && <span className="text-[10px] uppercase text-white/20">{link.source.replace("import_", "")}</span>}
+      </div>
+    </a>
+  );
+});
+
 const SearchPageResultsList = memo(function SearchPageResultsList({
   results,
   total,
@@ -57,47 +78,12 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
   loading: boolean;
   display: DisplaySettings;
 }) {
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
-
-  useEffect(() => {
-    const el = contentRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) setContainerWidth(entry.contentRect.width);
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  const searchGAP = 2;
+  const searchGAP = 8;
   const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
-  const padding = 32;
-  const flexRowH = Math.max(cardFavSize, 18);
-  const descH = display.showDescription ? 32 : 0;
-  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
-  const listRowH = 54;
-  const cardRowH = padding + flexRowH + descH + metaH;
-  const searchRowHeight = display.viewMode === "list" ? listRowH : cardRowH;
-  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 32;
-  const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (minCardWidth + searchGAP)));
-
-  const searchGetScrollElement = useCallback(() => contentRef.current, []);
-  const searchEstimateSize = useCallback(() => searchRowHeight + searchGAP, [searchRowHeight, searchGAP]);
-
-  const searchOverscan = Math.min(10, Math.ceil(40 / Math.max(1, searchColumns)));
-
-  const searchVirtualizer = useVirtualizer({
-    count: results.length === 0 ? 0 : Math.ceil(results.length / searchColumns),
-    getScrollElement: searchGetScrollElement,
-    estimateSize: searchEstimateSize,
-    overscan: searchOverscan,
-  });
-
-  const searchVirtualItems = searchVirtualizer.getVirtualItems();
+  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : Math.max(80, cardFavSize + 32);
 
   return (
-    <div ref={contentRef} className="glass bg-white/10 backdrop-blur-sm rounded-2xl flex-1 custom-scrollbar" style={{ overflowY: "auto", minHeight: "200px" }}>
+    <div className="glass bg-white/10 backdrop-blur-sm rounded-2xl flex-1 custom-scrollbar" style={{ overflowY: "auto", minHeight: "200px" }}>
       {loading ? (
         <div className="flex flex-col items-center justify-center py-20">
           <span className="text-[13px] text-white/40">Loading...</span>
@@ -109,65 +95,34 @@ const SearchPageResultsList = memo(function SearchPageResultsList({
             All your links will appear here
           </p>
         </div>
-      ) : (
-        <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
-          {searchVirtualItems.map((virtualRow) => {
-            const rowIndex = virtualRow.index;
-            const start = rowIndex * searchColumns;
-            const rowItems = results.slice(start, start + searchColumns);
-            if (display.viewMode === "list") {
-              const link = rowItems[0];
-              return (
-                  <div key={link.id}
-                    data-index={rowIndex}
-                    ref={searchVirtualizer.measureElement}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-                  <div className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
-                    {display.showFavicon && (
-                      <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
-                           className="rounded-sm shrink-0" />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      {display.showTitle && <span className="text-[13px] text-white/85 font-medium truncate block">{link.title}</span>}
-                      {display.showDescription && link.description && <span className="text-[11px] text-white/40 truncate block">{link.description}</span>}
-                    </div>
-                    <div className="flex items-center gap-4 shrink-0">
-                      {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
-                      {display.showSource && <span className="text-[10px] uppercase text-white/25 font-medium">{link.source.replace("import_", "")}</span>}
-                      {display.showVisitCount && <span className="flex items-center gap-1 text-[11px] text-white/30"><EyeIcon className="w-3 h-3" />{link.visitCount}</span>}
-                      {display.showDates && <span className="text-[11px] text-white/25">{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-                    </div>
-                  </div>
+      ) : display.viewMode === "list" ? (
+        <div>
+          {results.map(link => (
+            <div key={link.id} style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
+              <div className="flex items-center gap-3 px-5 py-3.5 hover:bg-white/3 transition-colors group">
+                {display.showFavicon && (
+                  <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
+                       className="rounded-sm shrink-0" />
+                )}
+                <div className="flex-1 min-w-0">
+                  {display.showTitle && <span className="text-[13px] text-white/85 font-medium truncate block">{link.title}</span>}
+                  {display.showDescription && link.description && <span className="text-[11px] text-white/40 truncate block">{link.description}</span>}
                 </div>
-              );
-            }
-
-            return (
-              <div key={rowIndex} data-index={rowIndex} ref={searchVirtualizer.measureElement}
-                style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px` }}>
-                {rowItems.map(link => (
-                  <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                     className="min-w-0 p-4 rounded-xl bg-white/5 border border-white/8 hover:bg-white/8 transition-all group"
-                  >
-                    <div className="flex items-center gap-2" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
-                      {display.showFavicon && (
-                        <FaviconImage url={link.url} size={CARD_FAV_SIZES[display.faviconSize ?? "sm"]}
-                             className="rounded-sm" />
-                      )}
-                      {display.showTitle && <span className="text-[13px] font-medium text-white/85 truncate group-hover:text-white transition-colors">{link.title}</span>}
-                    </div>
-                    {display.showDescription && link.description && <p className="text-[11px] text-white/40 line-clamp-2 mb-2">{link.description}</p>}
-                    <div className="flex items-center gap-3 mt-auto">
-                      {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
-                      {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px] text-white/30">{link.visitCount} visits</span>}
-                      {display.showDates && <span className="text-[10px] text-white/25">{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-                      {display.showSource && <span className="text-[10px] uppercase text-white/20">{link.source.replace("import_", "")}</span>}
-                    </div>
-                  </a>
-                ))}
+                <div className="flex items-center gap-4 shrink-0">
+                  {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
+                  {display.showSource && <span className="text-[10px] uppercase text-white/25 font-medium">{link.source.replace("import_", "")}</span>}
+                  {display.showVisitCount && <span className="flex items-center gap-1 text-[11px] text-white/30"><EyeIcon className="w-3 h-3" />{link.visitCount}</span>}
+                  {display.showDates && <span className="text-[11px] text-white/25">{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+                </div>
               </div>
-            );
-          })}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${minCardWidth}px, 1fr))`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px`, contain: "layout style paint" }}>
+          {results.map(link => (
+            <LinkCard key={link.id} link={link} faviconSize={CARD_FAV_SIZES[display.faviconSize ?? "sm"]} display={display} />
+          ))}
         </div>
       )}
     </div>
