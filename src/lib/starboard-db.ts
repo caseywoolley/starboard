@@ -180,6 +180,42 @@ export function bulkLoad<T extends object>(collection: Collection<T, string>, it
   state.recomputeOptimisticState(true);
 }
 
+export function hydrateEssentialsFromLocalStorage(): boolean {
+  try {
+    let hadData = false;
+    const s = localStorage.getItem("sb-settings");
+    if (s) {
+      const parsed = JSON.parse(s);
+      if (parsed.id) { bulkLoad(settingsCollection, [parsed]); hadData = true; }
+    }
+    const c = localStorage.getItem("sb-collections");
+    if (c) {
+      const cols = JSON.parse(c);
+      if (Array.isArray(cols) && cols.length > 0) { bulkLoad(collectionsCollection, cols); hadData = true; }
+    }
+    const f = localStorage.getItem("sb-facets");
+    if (f) {
+      const facets = JSON.parse(f);
+      if (Array.isArray(facets) && facets.length > 0) { bulkLoad(facetsCollection, facets); hadData = true; }
+    }
+    return hadData;
+  } catch (e) {
+    console.warn("[sb-db] localStorage hydration failed", e);
+    return false;
+  }
+}
+
+export function persistEssentialsToLocalStorage(): void {
+  try {
+    const cols = [...collectionsCollection.values()];
+    localStorage.setItem("sb-collections", JSON.stringify(cols));
+    const facs = [...facetsCollection.values()];
+    localStorage.setItem("sb-facets", JSON.stringify(facs));
+  } catch (e) {
+    console.warn("[sb-db] localStorage persist failed", e);
+  }
+}
+
 // ─── Query functions ─────────────────────────────────────────────────────────
 
 const RATING_SCALE = 20;

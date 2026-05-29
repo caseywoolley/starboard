@@ -94,6 +94,10 @@ input, textarea, select {
   50% { box-shadow: 0 0 16px 2px rgba(59, 130, 246, 0.15); }
 }
 
+.animate-shimmer {
+  animation: shimmer 1.5s ease-in-out infinite;
+}
+
 .animate-fade-in {
   animation: fade-in 0.3s ease-out both;
 }

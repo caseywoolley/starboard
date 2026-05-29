@@ -28,6 +28,7 @@ export function CollectionCard({
   glassShadow = 30,
   links = [],
   totalCount: totalCountProp,
+  linksReady = true,
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
@@ -37,6 +38,7 @@ export function CollectionCard({
   glassShadow?: number;
   links?: any[];
   totalCount?: number;
+  linksReady?: boolean;
 }) {
   const previewLinks = links;
   const totalCount = totalCountProp ?? links.length;
@@ -111,6 +113,36 @@ export function CollectionCard({
 
   const virtualItems = virtualizer.getVirtualItems();
 
+  const shimmerGradient = isLight
+    ? "linear-gradient(90deg, rgba(0,0,0,0.04) 25%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.04) 75%)"
+    : "linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.08) 50%, rgba(255,255,255,0.03) 75%)";
+
+  function SkeletonRows() {
+    const skeletonCount = isList ? 6 : 4;
+    return (
+      <div className="flex-1 overflow-hidden">
+        {Array.from({ length: skeletonCount }).map((_, i) => (
+          isList ? (
+            <div key={i} className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: `1px solid ${dividerColor}` }}>
+              <div className="rounded-sm animate-shimmer" style={{ width: `${listFavSize}px`, height: `${listFavSize}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+              <div className="flex-1 space-y-1">
+                <div className="animate-shimmer h-3 rounded" style={{ width: `${60 + Math.random() * 30}%`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+                <div className="animate-shimmer h-2 rounded" style={{ width: `${40 + Math.random() * 20}%`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+              </div>
+            </div>
+          ) : (
+            <div key={i} className="p-2">
+              <div className="flex items-center gap-1.5 p-2 rounded-lg" style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}>
+                <div className="rounded-sm animate-shimmer" style={{ width: `${cardFavSize}px`, height: `${cardFavSize}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+                <div className="animate-shimmer h-3 rounded flex-1" style={{ backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+              </div>
+            </div>
+          )
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
@@ -141,7 +173,9 @@ export function CollectionCard({
       </div>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar" style={{ background: cardContentBg }}>
-        {previewLinks.length === 0 ? (
+        {!linksReady ? (
+          <SkeletonRows />
+        ) : previewLinks.length === 0 ? (
           <div className="flex items-center justify-center py-8">
             <span className="text-[12px]" style={{ color: isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.5)" }}>No matching links</span>
           </div>

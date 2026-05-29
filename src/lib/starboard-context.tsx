@@ -27,6 +27,8 @@ import {
   domainFaviconsCollection,
   getDomainFavicon,
   bulkLoad,
+  hydrateEssentialsFromLocalStorage,
+  persistEssentialsToLocalStorage,
 } from "@/lib/starboard-db";
 import { initPreloadCache, getCachedPreloadData, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
 import { bustFaviconCache } from "@/components/favicon";
@@ -77,6 +79,7 @@ interface StarboardContextValue {
   saveLayout: (updates: any[]) => Promise<void>;
   saveSettings: (payload: any) => Promise<any>;
   isReady: boolean;
+  linksReady: boolean;
   getDomainFavicon: (domain: string) => DomainFaviconRecord | undefined;
   refetchFavicon: (domain: string) => Promise<void>;
   uploadCustomFavicon: (domain: string, file: File) => Promise<void>;
@@ -159,26 +162,31 @@ function getServerSnapshot(): Snapshot {
   return EMPTY_SNAPSHOT;
 }
 
-// Initialize in-memory TanStack DB collections before any React code runs.
+// Initialize in-memory TanStack DB collections + hydrate essentials from localStorage
+// before any React code runs. This is synchronous — sub-ms for 10-50 collections.
+let essentialsReady = false;
 try {
   console.log("[sb] init starting");
   initCollections();
-  console.log("[sb] init done");
+  if (typeof window !== "undefined") {
+    essentialsReady = hydrateEssentialsFromLocalStorage();
+  }
+  console.log("[sb] init done, essentialsFromLS:", essentialsReady);
 } catch (e) {
   console.error("[sb] init FAILED", e);
 }
 
 export function StarboardProvider({ children }: { children: ReactNode }) {
-  const [isReady, setIsReady] = useState(false);
+  const [isReady, setIsReady] = useState(essentialsReady);
+  const [linksReady, setLinksReady] = useState(false);
 
   const snapshot = useSyncExternalStore(subscribeToCollections, getSnapshot, getServerSnapshot);
 
-  // Single preload on mount — after hydration, all reads are from memory
+  // Preload: populate links from IndexedDB cache, then fetch fresh data
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
-      // 1. Try cache first
       await initPreloadCache();
       if (cancelled) return;
 
@@ -192,12 +200,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateDomainFavicons(cached.domainFavicons ?? []);
         persistSettings(cached.settings);
         await preloadFaviconImages(cached.domainFavicons ?? []);
-        if (!cancelled) setIsReady(true);
-      } else {
-        if (!cancelled) setIsReady(true);
+        if (!cancelled) setLinksReady(true);
       }
 
-      // 2. Always fetch fresh data in background
       try {
         const res = await fetch("/api/preload");
         const data = await res.json();
@@ -208,20 +213,16 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateFacets(data.facets ?? []);
         hydrateLinkFacets(data.linkFacets ?? []);
         hydrateSettings(data.settings ?? null);
-        // Don't re-hydrate domain favicons — cache already has valid data.
-        // Background warm-fetch handles new domains encountered later.
         persistSettings(data.settings);
+        persistEssentialsToLocalStorage();
 
         updatePreloadCache(data).catch(() => {});
       } catch (e) {
         console.error("[sb] preload error:", e);
       }
 
-      if (!cancelled && !hasCachedPreloadData()) {
-        setIsReady(true);
-      }
+      if (!cancelled) setLinksReady(true);
 
-      // Warm uncached favicons in background after preload data is in
       warmFaviconCache([]);
     })();
 
@@ -310,6 +311,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
+    persistEssentialsToLocalStorage();
     return created;
   }, []);
 
@@ -329,12 +331,14 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         updatedAt: new Date().toISOString(),
       });
     });
+    persistEssentialsToLocalStorage();
     return updated;
   }, []);
 
   const deleteCollection = useCallback(async (id: string) => {
     await fetch(`/api/collections/${id}`, { method: "DELETE" });
     collectionsCollection.delete(id);
+    persistEssentialsToLocalStorage();
   }, []);
 
   const saveLayout = useCallback(async (updates: any[]) => {
@@ -348,6 +352,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         draft.layoutPosition = u.layoutPosition;
       });
     }
+    persistEssentialsToLocalStorage();
   }, []);
 
   const saveSettings = useCallback(async (payload: any) => {
@@ -431,13 +436,14 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       saveLayout,
       saveSettings,
       isReady,
+      linksReady,
       getDomainFavicon,
       refetchFavicon,
       uploadCustomFavicon,
       toggleFaviconSource,
       removeCustomFavicon,
     }),
-    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, isReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
+    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
   );
 
   return (

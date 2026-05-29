@@ -26,7 +26,8 @@ export const metadata: Metadata = {
   description: "Capture, curate, and rate the internet — your way",
 };
 
-const SB_SCRIPT = `(function(){try{var s=localStorage.getItem("sb-settings");if(s){var d=JSON.parse(s);window.__sbSettings=d;if(d.backgroundImage){var l=document.createElement("link");l.rel="preload";l.as="image";l.href=d.backgroundImage;document.head.appendChild(l);document.documentElement.style.setProperty("--sb-bg","url("+d.backgroundImage+")")}}}catch(e){})()`;
+const DEFAULT_BG = "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80";
+const SB_SCRIPT = `(function(){try{var s=localStorage.getItem("sb-settings");var d=s?JSON.parse(s):null;if(d){window.__sbSettings=d}var bg=d&&d.backgroundImage?d.backgroundImage:"${DEFAULT_BG}";var l=document.createElement("link");l.rel="preload";l.as="image";l.href=bg;document.head.appendChild(l);document.documentElement.style.setProperty("--sb-bg","url("+bg+")")}catch(e){}})()`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

@@ -264,6 +264,7 @@ const CollectionGrid = memo(function CollectionGrid({
   gridCols,
   collectionLayouts,
   saveLayoutDebounced,
+  linksReady,
 }: {
   collections: any[];
   onEdit: (id: string, name: string) => void;
@@ -275,6 +276,7 @@ const CollectionGrid = memo(function CollectionGrid({
   gridCols: number;
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
+  linksReady: boolean;
 }) {
   const cards = useMemo(() => {
     const result: Array<{
@@ -303,7 +305,7 @@ const CollectionGrid = memo(function CollectionGrid({
       });
     }
     return result;
-  }, [collections]);
+  }, [collections, linksReady]);
 
   return (
     <ReactGridLayout
@@ -333,6 +335,7 @@ const CollectionGrid = memo(function CollectionGrid({
             glassOpacity={glassOpacity * 100}
             glassBlur={glassBlur}
             glassShadow={glassShadow * 100}
+            linksReady={linksReady}
           />
         </div>
       ))}
@@ -352,6 +355,7 @@ export default function Home() {
     saveLayout: saveLayoutMutation,
     saveSettings,
     isReady,
+    linksReady,
   } = useStarboard();
 
   // Local copy of collections for optimistic layout updates (kept for grid drag-drop)
@@ -368,32 +372,9 @@ export default function Home() {
   useEffect(() => { setDragLayouts(null); }, [queryCollections]);
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
-  // Initial loading gate: use context's isReady so we don't get stuck on a perpetual spinner
-  const [loading, setLoading] = useState(true);
-
-  // Clear loading as soon as the Starboard context has preloaded core data
-  useEffect(() => {
-    if (isReady) setLoading(false);
-  }, [isReady]);
-  // Clear CSS variable set by pre-hydration script so React's inline style takes over
-  useLayoutEffect(() => {
-    document.documentElement.style.removeProperty("--sb-bg");
-  }, []);
   const [showSettings, setShowSettings] = useState(false);
-  const [pendingGlass, setPendingGlass] = useState(() => {
-    if (typeof window !== "undefined") try {
-      const s = (window as any).__sbSettings;
-      if (s) return { theme: (s.theme === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light", opacity: s.glassOpacity ?? 75, blur: s.glassBlur ?? 20, shadow: s.glassShadow ?? 30 };
-    } catch {}
-    return { theme: "glass-dark" as "glass-dark" | "glass-light", opacity: 75, blur: 20, shadow: 30 };
-  });
-  const [pendingBg, setPendingBg] = useState(() => {
-    if (typeof window !== "undefined") try {
-      const s = (window as any).__sbSettings;
-      if (s) return { backgroundImage: s.backgroundImage ?? null, backgroundOverlayOpacity: s.backgroundOverlayOpacity ?? 55 };
-    } catch {}
-    return { backgroundImage: null, backgroundOverlayOpacity: 55 };
-  });
+  const [pendingGlass, setPendingGlass] = useState({ theme: "glass-dark" as "glass-dark" | "glass-light", opacity: 75, blur: 20, shadow: 30 });
+  const [pendingBg, setPendingBg] = useState({ backgroundImage: null as string | null, backgroundOverlayOpacity: 55 });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
@@ -450,7 +431,6 @@ export default function Home() {
     });
     setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: (settingsData as any).glassShadow ?? 30 });
     setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
-    setLoading(false);
   }, [settingsData]);
 
   // Handle edit from URL params
@@ -621,7 +601,16 @@ export default function Home() {
     [saveLayoutMutation]
   );
 
-  const bgImage = pendingBg.backgroundImage || settings?.backgroundImage || DEFAULT_BG;
+  const bgImage = pendingBg.backgroundImage || settingsData?.backgroundImage || DEFAULT_BG;
+  // Sync CSS variable — skip initial mount so pre-hydration paint is preserved
+  const initialBgRef = useRef(true);
+  useLayoutEffect(() => {
+    if (initialBgRef.current) {
+      initialBgRef.current = false;
+      return;
+    }
+    document.documentElement.style.setProperty("--sb-bg", bgImage ? `url(${bgImage})` : "none");
+  }, [bgImage]);
   const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
   const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
   const glassBlur = pendingGlass.blur ?? 20;
@@ -665,7 +654,7 @@ export default function Home() {
         suppressHydrationWarning
         className="fixed inset-0 bg-cover bg-center bg-no-repeat"
         style={{
-          backgroundImage: `var(--sb-bg, ${bgImage ? `url(${bgImage})` : "none"})`,
+            backgroundImage: `var(--sb-bg, none)`,
           opacity: bgImage ? 1 : 0,
         }}
       />
@@ -778,7 +767,7 @@ export default function Home() {
             top: "0px",
             height: "140px",
             zIndex: 14,
-            backgroundImage: `var(--sb-bg, ${bgImage ? `url(${bgImage})` : "var(--sb-bg-deep)"})`,
+            backgroundImage: `var(--sb-bg, var(--sb-bg-deep))`,
             backgroundSize: "cover",
             backgroundPosition: "center",
             backgroundAttachment: "fixed",
@@ -1149,11 +1138,7 @@ export default function Home() {
          ) : (
           /* Collection grid */
           <main className="flex-1 px-8 pt-[48] pb-8 overflow-y-auto custom-scrollbar" ref={containerRef}>
-            {loading ? (
-              <div className="flex items-center justify-center h-[60vh]">
-                <span className="text-[14px] text-white/30">Loading...</span>
-              </div>
-            ) : collections.length === 0 ? (
+            {collections.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-[60vh]">
                 <button
                   onClick={() => {
@@ -1188,6 +1173,7 @@ export default function Home() {
                 gridCols={gridCols}
                 collectionLayouts={collectionLayouts}
                 saveLayoutDebounced={saveLayoutDebounced}
+                linksReady={linksReady}
               />
             )} 
           </main>
