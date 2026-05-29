@@ -274,6 +274,10 @@ function matchLink(link: LinkRecord, filters: FilterRules): boolean {
     if (!filters.sources.includes(link.source as LinkSource)) return false;
   }
 
+  if (filters.excludedSources && filters.excludedSources.length > 0) {
+    if (filters.excludedSources.includes(link.source as LinkSource)) return false;
+  }
+
   if (filters.textQuery && filters.textQuery.trim()) {
     const q = filters.textQuery.trim();
     if (
@@ -319,6 +323,11 @@ function matchLink(link: LinkRecord, filters: FilterRules): boolean {
     if (!filters.tags.some((t) => linkTags.includes(t))) return false;
   }
 
+  if (filters.excludedTags && filters.excludedTags.length > 0) {
+    const linkTags = getLinkTags(link.id);
+    if (filters.excludedTags.some((t) => linkTags.includes(t))) return false;
+  }
+
   if (filters.ratingFilters && filters.ratingFilters.length > 0) {
     for (const rf of filters.ratingFilters) {
       const linkRating = getLinkRating(link.id, rf.facetName);
@@ -359,37 +368,46 @@ export function searchLinks(
   const allLinks = [...linksCollection.values()];
   const matching = allLinks.filter((l) => matchLink(l, filters));
 
-  // Sort
-  const sortField = filters.sort?.field ?? "date_captured";
-  const sortDir = filters.sort?.direction ?? "desc";
-  const multiplier = sortDir === "asc" ? 1 : -1;
+  // Build sort pipeline
+  const sortPipeline: Array<{ field: string; multiplier: number }> = [];
+  if (filters.multiSort && filters.multiSort.length > 0) {
+    for (const s of filters.multiSort) {
+      sortPipeline.push({ field: s.field, multiplier: s.direction === "asc" ? 1 : -1 });
+    }
+  } else {
+    const sortField = filters.sort?.field ?? "date_captured";
+    const sortDir = filters.sort?.direction ?? "desc";
+    sortPipeline.push({ field: sortField, multiplier: sortDir === "asc" ? 1 : -1 });
+  }
 
   matching.sort((a, b) => {
-    let cmp = 0;
-    switch (sortField) {
-      case "title":
-        cmp = (a.title ?? "").localeCompare(b.title ?? "");
-        break;
-      case "visit_count":
-        cmp = a.visitCount - b.visitCount;
-        break;
-      case "last_visited": {
-        const av = a.lastVisitedAt ? new Date(a.lastVisitedAt).getTime() : 0;
-        const bv = b.lastVisitedAt ? new Date(b.lastVisitedAt).getTime() : 0;
-        cmp = av - bv;
-        break;
+    for (const { field: sf, multiplier } of sortPipeline) {
+      let cmp = 0;
+      switch (sf) {
+        case "title":
+          cmp = (a.title ?? "").localeCompare(b.title ?? "");
+          break;
+        case "visit_count":
+          cmp = a.visitCount - b.visitCount;
+          break;
+        case "last_visited": {
+          const av = a.lastVisitedAt ? new Date(a.lastVisitedAt).getTime() : 0;
+          const bv = b.lastVisitedAt ? new Date(b.lastVisitedAt).getTime() : 0;
+          cmp = av - bv;
+          break;
+        }
+        case "rating": {
+          const ar = enrichLink(a).rating;
+          const br = enrichLink(b).rating;
+          cmp = ar - br;
+          break;
+        }
+        default:
+          cmp = new Date(a.capturedAt).getTime() - new Date(b.capturedAt).getTime();
       }
-      case "rating": {
-        const ar = enrichLink(a).rating;
-        const br = enrichLink(b).rating;
-        cmp = ar - br;
-        break;
-      }
-      default:
-        cmp =
-          new Date(a.capturedAt).getTime() - new Date(b.capturedAt).getTime();
+      if (cmp !== 0) return cmp * multiplier;
     }
-    return cmp * multiplier;
+    return 0;
   });
 
   const total = matching.length;

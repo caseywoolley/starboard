@@ -76,6 +76,9 @@ export type FilterRules = {
     field: "date_captured" | "last_visited" | "visit_count" | "rating" | "title";
     direction: "asc" | "desc";
   };
+  excludedTags?: string[];
+  excludedSources?: LinkSource[];
+  multiSort?: Array<{ field: "date_captured" | "last_visited" | "visit_count" | "rating" | "title"; direction: "asc" | "desc" }>;
 };
 
 export type LayoutPosition = {
