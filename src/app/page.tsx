@@ -252,9 +252,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
         paddingRight: "24px",
         paddingTop: "10px",
         marginTop: "62px",
-        boxShadow: isLight
-          ? "inset 0 18px 24px -14px rgba(0,0,0,0.25)"
-          : "inset 0 18px 24px -14px rgba(0,0,0,0.65)",
       }}>
       <div style={{ background: "transparent", minHeight: "200px" }}>
         {(hasSearched && results.length > 0) ? (
@@ -811,28 +808,18 @@ export default function Home() {
         {/* Spacer for fixed header */}
         <div className="shrink-0" style={{ height: "88px" }} />
 
-        {/* Fade strip — perfectly aligned background with mask dissolve */}
+        {/* Shadow bar — sits just above search results, casts drop shadow over links scrolling off the top */}
         <div
-          suppressHydrationWarning
           className="fixed left-0 right-0 pointer-events-none"
           style={{
-            top: "0px",
-            height: "140px",
+            top: "100px",
+            height: "50px",
             zIndex: 14,
-            backgroundImage: `var(--sb-bg, var(--sb-bg-deep))`,
-            backgroundSize: "cover",
-            backgroundPosition: "center",
-            backgroundAttachment: "fixed",
-            backgroundRepeat: "no-repeat",
-            maskImage: "linear-gradient(to bottom, black 0%, black 30%, black 70%, transparent 100%)",
-            WebkitMaskImage: "linear-gradient(to bottom, black 0%, black 30%, black 70%, transparent 100%)",
+            boxShadow: isGlassLight
+              ? "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.3) 0px 24px 10px -17px"
+              : "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.55) 0px 24px 10px -17px",
           }}
-        >
-          <div
-            className="absolute inset-0"
-            style={{ background: `rgba(0, 0, 0, ${overlayOpacity})` }}
-          />
-        </div>
+        />
 
         {/* Search mode */}
         {searchMode ? (
