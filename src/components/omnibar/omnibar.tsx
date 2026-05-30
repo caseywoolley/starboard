@@ -11,6 +11,7 @@ import { SearchIcon } from "@/components/icons";
 import { OmnibarInput } from "./omnibar-input";
 import { OmnibarSection } from "./omnibar-section";
 import { getAutocompleteSuggestionsBySection, type AutocompleteOption } from "./omnibar-autocomplete";
+import type { GlassTheme } from "@/lib/glass-theme";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -31,19 +32,7 @@ type OmnibarProps = {
   initialTokens?: OmnibarToken[];
   className?: string;
   totalCount?: number;
-  glassStyle?: {
-    bg: string;
-    border: string;
-    blur: number;
-    shadow: string;
-    contentBg: string;
-    cardBg: string;
-    cardHoverBg: string;
-    isLight: boolean;
-    text: string;
-    textSecondary: string;
-    textMuted: string;
-  };
+  glassStyle?: GlassTheme;
   onSearchModeChange?: (active: boolean) => void;
   onTokensChange?: (tokens: OmnibarToken[]) => void;
   activeAreaRef?: React.RefObject<HTMLElement | null>;

@@ -4,6 +4,7 @@ import { useRef, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules } from "@/types";
+import type { GlassTheme } from "@/lib/glass-theme";
 
 const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
 const LIST_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
@@ -22,6 +23,7 @@ type CollectionData = {
 export function CollectionCard({
   collection,
   onEdit,
+  glass,
   glassTheme = "dark",
   glassOpacity = 75,
   glassBlur = 20,
@@ -32,6 +34,7 @@ export function CollectionCard({
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
+  glass?: GlassTheme;
   glassTheme?: "dark" | "light";
   glassOpacity?: number;
   glassBlur?: number;
@@ -45,35 +48,39 @@ export function CollectionCard({
 
   const ds = collection.displaySettings;
   const isList = ds.viewMode === "list";
-  const opacityPct = glassOpacity / 100;
-  const shadowPct = glassShadow / 100;
-  const isLight = glassTheme === "light";
-  const cardBg = isLight
-    ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
-    : `rgba(11, 14, 20, ${opacityPct})`;
-  const cardBorder = isLight
-    ? `rgba(0, 0, 0, ${Math.min(0.15, opacityPct * 0.2)})`
-    : `rgba(255, 255, 255, ${Math.min(0.1, opacityPct * 0.13)})`;
-  const cardShadow = isLight
+
+  // Prefer the global centralized glass theme when provided.
+  // This makes light/dark + opacity + blur + shadow consistent everywhere.
+  const isLight = glass ? glass.isLight : (glassTheme === "light");
+  const opacityPct = glass ? glass.opacity : (glassOpacity / 100);
+  const shadowPct = glass ? (glass.shadowValue ?? glassShadow / 100) : (glassShadow / 100);
+  const blurValue = glass ? glass.blur : glassBlur;
+
+  // Use pre-computed colors from the global theme when available
+  const cardBg = glass ? glass.cardBg : (isLight ? `rgba(255, 255, 255, ${opacityPct * 0.9})` : `rgba(11, 14, 20, ${opacityPct})`);
+  const cardBorder = glass ? glass.cardBorder : (isLight ? `rgba(0, 0, 0, ${Math.min(0.15, opacityPct * 0.2)})` : `rgba(255, 255, 255, ${Math.min(0.1, opacityPct * 0.13)})`);
+  const cardShadow = glass ? glass.cardShadow : (isLight
     ? `0 4px 16px rgba(0, 0, 0, ${shadowPct * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
-    : `0 4px 16px rgba(0, 0, 0, ${shadowPct}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
-  const cardText = isLight ? "#1a1a2e" : "#fff";
-  const cardContentBg = isLight ? `rgba(0,0,0,${opacityPct * 0.04})` : `rgba(255,255,255,${opacityPct * 0.04})`;
+    : `0 4px 16px rgba(0, 0, 0, ${shadowPct}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`);
+  const cardText = glass ? glass.text : (isLight ? "#1a1a2e" : "#fff");
+  const cardContentBg = glass ? glass.cardContentBg : (isLight ? `rgba(0,0,0,${opacityPct * 0.04})` : `rgba(255,255,255,${opacityPct * 0.04})`);
 
   const displayTotal = totalCount;
 
-  const titleColor = isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)";
-  const descColor = isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)";
-  const metaColor = isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)";
-  const dividerColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)";
-  const hoverBg = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)";
-  const cardBgItem = isLight
+  // Use fully centralized item-level colors from the global glass theme when available.
+  // Falls back to legacy computation only if no glass object is passed.
+  const titleColor = glass ? glass.titleColor : (isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)");
+  const descColor = glass ? glass.descColor : (isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)");
+  const metaColor = glass ? glass.metaColor : (isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)");
+  const dividerColor = glass ? glass.dividerColor : (isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)");
+  const hoverBg = glass ? glass.hoverBg : (isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)");
+  const cardBgItem = glass ? glass.cardItemBg : (isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.15})`
-    : `rgba(255, 255, 255, ${opacityPct * 0.04})`;
-  const cardBorderItem = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
-  const cardHoverBg = isLight
+    : `rgba(255, 255, 255, ${opacityPct * 0.04})`);
+  const cardBorderItem = glass ? glass.cardItemBorder : (isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)");
+  const cardHoverBg = glass ? glass.cardItemHoverBg : (isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
-    : `rgba(255, 255, 255, ${opacityPct * 0.16})`;
+    : `rgba(255, 255, 255, ${opacityPct * 0.16})`);
 
   const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
   const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
@@ -144,7 +151,7 @@ export function CollectionCard({
   }
 
   return (
-    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}>
+    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${blurValue}px)`, WebkitBackdropFilter: `blur(${blurValue}px)` }}>
       <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
           <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>

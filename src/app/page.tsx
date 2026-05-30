@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect } from "react";
+import { memo, useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect, useDeferredValue } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ReactGridLayout,
@@ -20,6 +20,7 @@ import { useStarboard } from "@/lib/starboard-context";
 import { searchLinks as dbSearchLinks } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
+import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
 
 import "react-grid-layout/css/styles.css";
 
@@ -81,33 +82,13 @@ const DashboardResultsList = memo(function DashboardResultsList({
   hasSearched,
   textQuery,
   display,
-  glassText,
-  glassTextSecondary,
-  glassTextMuted,
-  cardBg,
-  cardHoverBg,
-  glassBorder,
-  glassShadowStyle,
-  glassBlur,
-  isGlassLight,
-  glassOpacity,
-  glassShadow,
+  glass,
 }: {
   results: any[];
   hasSearched: boolean;
   textQuery: string;
   display: DisplaySettings;
-  glassText: string;
-  glassTextSecondary: string;
-  glassTextMuted: string;
-  cardBg: string;
-  cardHoverBg: string;
-  glassBorder: string;
-  glassShadowStyle: string;
-  glassBlur: number;
-  isGlassLight: boolean;
-  glassOpacity: number;
-  glassShadow: number;
+  glass: GlassTheme;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -122,19 +103,17 @@ const DashboardResultsList = memo(function DashboardResultsList({
     return () => observer.disconnect();
   }, []);
 
-  const opacityPct = glassOpacity;
-  const isLight = isGlassLight;
-  const titleColor = isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)";
-  const descColor = isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)";
-  const metaColor = isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)";
-  const dividerColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)";
-  const cardBgItem = isLight
-    ? `rgba(255, 255, 255, ${opacityPct * 0.15})`
-    : `rgba(255, 255, 255, ${opacityPct * 0.04})`;
-  const cardBorderItem = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
-  const cardItemHoverBg = isLight
-    ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
-    : `rgba(255, 255, 255, ${opacityPct * 0.16})`;
+  const opacityPct = glass.opacity;
+  const isLight = glass.isLight;
+
+  // Use fully centralized colors from the global glass theme (item-level preview colors)
+  const titleColor = glass.titleColor;
+  const descColor = glass.descColor;
+  const metaColor = glass.metaColor;
+  const dividerColor = glass.dividerColor;
+  const cardBgItem = glass.cardItemBg;
+  const cardBorderItem = glass.cardItemBorder;
+  const cardItemHoverBg = glass.cardItemHoverBg;
 
   const searchCardBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
@@ -143,8 +122,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
     ? `rgba(0, 0, 0, ${Math.min(0.15, opacityPct * 0.2)})`
     : `rgba(255, 255, 255, ${Math.min(0.1, opacityPct * 0.13)})`;
   const searchCardShadow = isLight
-    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
-    : `0 4px 16px rgba(0, 0, 0, ${glassShadow}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
+    ? `0 4px 16px rgba(0, 0, 0, ${glass.shadowValue * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
+    : `0 4px 16px rgba(0, 0, 0, ${glass.shadowValue}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
 
   const searchGAP = 2;
   const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
@@ -183,8 +162,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
         background: searchCardBg,
         border: `1px solid ${searchCardBorder}`,
         boxShadow: searchCardShadow,
-        backdropFilter: `blur(${glassBlur}px)`,
-        WebkitBackdropFilter: `blur(${glassBlur}px)`,
+        backdropFilter: `blur(${glass.blur}px)`,
+        WebkitBackdropFilter: `blur(${glass.blur}px)`,
         padding: "3px",
       }}>
       <a href={link.url} target="_blank" rel="noopener noreferrer"
@@ -217,8 +196,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
         background: searchCardBg,
         border: `1px solid ${searchCardBorder}`,
         boxShadow: searchCardShadow,
-        backdropFilter: `blur(${glassBlur}px)`,
-        WebkitBackdropFilter: `blur(${glassBlur}px)`,
+        backdropFilter: `blur(${glass.blur}px)`,
+        WebkitBackdropFilter: `blur(${glass.blur}px)`,
       }}>
       <a href={link.url} target="_blank" rel="noopener noreferrer"
          className="flex items-center gap-2 px-3 py-2 transition-colors group"
@@ -284,12 +263,12 @@ const DashboardResultsList = memo(function DashboardResultsList({
           )
         ) : hasSearched ? (
           <div className="flex flex-col items-center justify-center py-20" key="no-results">
-            <InboxIcon className="w-12 h-12 mb-3" style={{ color: isGlassLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.15)" }} />
-            <p className="text-[14px] font-medium" style={{ color: glassTextMuted }}>
+            <InboxIcon className="w-12 h-12 mb-3" style={{ color: glass.isLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.15)" }} />
+            <p className="text-[14px] font-medium" style={{ color: glass.textMuted }}>
               {textQuery ? "No matches found" : "All your links will appear here"}
             </p>
             {!textQuery && (
-              <p className="text-[12px] mt-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
+              <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
                 Start searching to find your links
               </p>
             )}
@@ -303,10 +282,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
 const CollectionGrid = memo(function CollectionGrid({
   collections,
   onEdit,
-  isGlassLight,
-  glassOpacity,
-  glassBlur,
-  glassShadow,
+  glass,
   gridWidth,
   gridCols,
   collectionLayouts,
@@ -315,10 +291,7 @@ const CollectionGrid = memo(function CollectionGrid({
 }: {
   collections: any[];
   onEdit: (id: string, name: string) => void;
-  isGlassLight: boolean;
-  glassOpacity: number;
-  glassBlur: number;
-  glassShadow: number;
+  glass: GlassTheme;
   gridWidth: number;
   gridCols: number;
   collectionLayouts: LayoutItem[];
@@ -373,17 +346,14 @@ const CollectionGrid = memo(function CollectionGrid({
     >
       {cards.map(({ key, collection, previewLinks, totalCount }) => (
         <div key={key} className="collection-grid-item">
-          <CollectionCard
-            collection={collection}
-            links={previewLinks}
-            totalCount={totalCount}
-            onEdit={(id) => onEdit(id, collection.name)}
-            glassTheme={isGlassLight ? "light" : "dark"}
-            glassOpacity={glassOpacity * 100}
-            glassBlur={glassBlur}
-            glassShadow={glassShadow * 100}
-            linksReady={linksReady}
-          />
+           <CollectionCard
+             collection={collection}
+             links={previewLinks}
+             totalCount={totalCount}
+             onEdit={(id) => onEdit(id, collection.name)}
+             glass={glass}
+             linksReady={linksReady}
+           />
         </div>
       ))}
     </ReactGridLayout>
@@ -441,10 +411,26 @@ export default function Home() {
   const [hasTokens, setHasTokens] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
+  // Debounce search filters to prevent jank on fast typing
+  const [debouncedFilters, setDebouncedFilters] = useState(searchFilters);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      setDebouncedFilters(searchFilters);
+    }, 80);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [searchFilters]);
+
+  // Defer search computation so layout updates instantly on view switch
+  const deferredSearchMode = useDeferredValue(searchMode);
+
   const searchResultsData = useMemo(() => {
-    if (!searchMode) return { links: [], total: 0 };
-    return searchLinks(searchFilters, -1, 0);
-  }, [searchMode, searchFilters, searchLinks]);
+    if (!deferredSearchMode) return { links: [], total: 0 };
+    return searchLinks(debouncedFilters, -1, 0);
+  }, [deferredSearchMode, debouncedFilters, searchLinks]);
   const searchResults = searchResultsData.links;
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
@@ -705,39 +691,17 @@ export default function Home() {
     document.documentElement.style.setProperty("--sb-bg", bgImage ? `url(${bgImage})` : "none");
   }, [bgImage]);
   const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
-  const glassOpacity = (pendingGlass.opacity ?? 75) / 100;
+  const glassOpacity = pendingGlass.opacity ?? 75;
   const glassBlur = pendingGlass.blur ?? 20;
   const glassShadow = (pendingGlass.shadow ?? 30) / 100;
   const isGlassLight = pendingGlass.theme === "glass-light";
-  const glassBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
-  const glassBorder = isGlassLight
-    ? `rgba(0, 0, 0, ${Math.min(0.12, glassOpacity * 0.12)})`
-    : `rgba(255, 255, 255, ${Math.min(0.1, glassOpacity * 0.13)})`;
-  const glassInset = isGlassLight
-    ? `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.3})`
-    : `inset 0 1px 0 rgba(255, 255, 255, ${glassOpacity * 0.04})`;
-  const glassText = isGlassLight ? "#1a1a2e" : "#e2e8f0";
-  const glassTextSecondary = isGlassLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.6)";
-  const glassTextMuted = isGlassLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.4)";
-  const glassContentBg = isGlassLight ? `rgba(0,0,0,${glassOpacity * 0.03})` : `rgba(255,255,255,${glassOpacity * 0.03})`;
-  const glassShadowStyle = isGlassLight
-    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.15}), ${glassInset}`
-    : `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.8}), ${glassInset}`;
-  const glassBtnBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
-  const glassBtnText = isGlassLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)";
-  const glassBtnBorder = isGlassLight
-    ? `rgba(0, 0, 0, ${Math.min(0.08, glassOpacity * 0.1)})`
-    : `rgba(255, 255, 255, ${Math.min(0.08, glassOpacity * 0.11)})`;
-  const cardBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.5})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.5})`;
-  const cardHoverBg = isGlassLight
-    ? `rgba(255, 255, 255, ${glassOpacity * 0.7})`
-    : `rgba(11, 14, 20, ${glassOpacity * 0.7})`;
+
+  const glass = useGlassTheme({
+    isLight: isGlassLight,
+    opacity: glassOpacity / 100,
+    blur: glassBlur,
+    shadow: glassShadow,
+  });
 
 
   return (
@@ -776,7 +740,7 @@ export default function Home() {
             <button
               onClick={exitSearch}
               className={`cursor-pointer p-1 rounded-lg transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
-              style={{ color: glassTextSecondary }}
+               style={{ color: glass.textSecondary }}
               title="Back to Dashboard"
             >
               <ArrowLeftIcon className="w-4 h-4" />
@@ -815,19 +779,7 @@ export default function Home() {
               activeAreaRef={headerRef}
               isModalOpen={isModalOpen}
               className="w-full max-w-2xl"
-              glassStyle={{
-                bg: glassBg,
-                border: glassBorder,
-                blur: glassBlur,
-                shadow: glassShadowStyle,
-                contentBg: glassContentBg,
-                cardBg,
-                cardHoverBg,
-                isLight: isGlassLight,
-                text: glassText,
-                textSecondary: glassTextSecondary,
-                textMuted: glassTextMuted,
-              }}
+              glassStyle={glass}
             />
           </div>
 
@@ -838,16 +790,16 @@ export default function Home() {
               onClick={handleSaveClick}
               className={`cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
                 style={{
-                  background: glassBtnBg,
-                  color: glassBtnText,
-                  borderColor: glassBtnBorder,
-                  borderWidth: "1px",
-                  boxShadow: glassShadowStyle,
-                  backdropFilter: `blur(${glassBlur}px)`,
-                  WebkitBackdropFilter: `blur(${glassBlur}px)`,
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity})` : `rgba(11,14,20,${glassOpacity})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = glassBtnBg; e.currentTarget.style.color = glassBtnText; }}
+                   background: glass.btnBg,
+                   color: glass.btnText,
+                   borderColor: glass.btnBorder,
+                   borderWidth: "1px",
+                   boxShadow: glass.glassShadowStyle,
+                   backdropFilter: `blur(${glass.blur}px)`,
+                   WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                 }}
+                 onMouseEnter={(e) => { e.currentTarget.style.background = glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`; e.currentTarget.style.color = glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+                 onMouseLeave={(e) => { e.currentTarget.style.background = glass.btnBg; e.currentTarget.style.color = glass.btnText; }}
                 title={editingId ? "Update Collection" : "Save as Collection"}
               >
                 <SaveIcon className="w-3 h-3" />
@@ -856,18 +808,18 @@ export default function Home() {
             <button
               onClick={() => window.location.href = "/import"}
               className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
-              style={{
-                background: glassBtnBg,
-                color: glassBtnText,
-                borderColor: glassBtnBorder,
-                borderWidth: "1px",
-                boxShadow: glassShadowStyle,
-                backdropFilter: `blur(${glassBlur}px)`,
-                WebkitBackdropFilter: `blur(${glassBlur}px)`,
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity})` : `rgba(11,14,20,${glassOpacity})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = glassBtnBg; e.currentTarget.style.color = glassBtnText; }}
-              title="Import"
+               style={{
+                 background: glass.btnBg,
+                 color: glass.btnText,
+                 borderColor: glass.btnBorder,
+                 borderWidth: "1px",
+                 boxShadow: glass.glassShadowStyle,
+                 backdropFilter: `blur(${glass.blur}px)`,
+                 WebkitBackdropFilter: `blur(${glass.blur}px)`,
+               }}
+               onMouseEnter={(e) => { e.currentTarget.style.background = glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`; e.currentTarget.style.color = glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+               onMouseLeave={(e) => { e.currentTarget.style.background = glass.btnBg; e.currentTarget.style.color = glass.btnText; }}
+               title="Import"
             >
               <ImportIcon className="w-4.5 h-4.5" />
             </button>
@@ -880,16 +832,16 @@ export default function Home() {
               }}
             className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
             style={{
-              background: glassBtnBg,
-              color: glassBtnText,
-              borderColor: glassBtnBorder,
+              background: glass.btnBg,
+              color: glass.btnText,
+              borderColor: glass.btnBorder,
               borderWidth: "1px",
-              boxShadow: glassShadowStyle,
-              backdropFilter: `blur(${glassBlur}px)`,
-              WebkitBackdropFilter: `blur(${glassBlur}px)`,
+              boxShadow: glass.glassShadowStyle,
+              backdropFilter: `blur(${glass.blur}px)`,
+              WebkitBackdropFilter: `blur(${glass.blur}px)`,
             }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity})` : `rgba(11,14,20,${glassOpacity})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = glassBtnBg; e.currentTarget.style.color = glassBtnText; }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`; e.currentTarget.style.color = glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = glass.btnBg; e.currentTarget.style.color = glass.btnText; }}
             title="Settings"
           >
             <SettingsIcon className="w-4.5 h-4.5" />
@@ -908,74 +860,65 @@ export default function Home() {
               top: "100px",
               height: "50px",
               zIndex: 14,
-              boxShadow: isGlassLight
-                ? "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.3) 0px 24px 10px -17px"
-                : "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.55) 0px 24px 10px -17px",
+              boxShadow: glass.glassShadowStyle,
             }}
           />
         )}
 
         {/* Search mode */}
-        <div className={`flex-1 overflow-y-auto custom-scrollbar ${searchMode ? '' : 'hidden'}`}>
+        <div className={`flex-1 overflow-y-auto custom-scrollbar ${searchMode ? '' : 'hidden'}`}
+          style={{ paddingTop: "10px" }}
+        >
           <DashboardResultsList
             results={searchResults}
             hasSearched={hasSearched}
             textQuery={searchFilters.textQuery ?? ""}
             display={searchDisplay}
-            glassText={glassText}
-            glassTextSecondary={glassTextSecondary}
-            glassTextMuted={glassTextMuted}
-            cardBg={cardBg}
-            cardHoverBg={cardHoverBg}
-            glassBorder={glassBorder}
-            glassShadowStyle={glassShadowStyle}
-            glassBlur={glassBlur}
-            isGlassLight={isGlassLight}
-            glassOpacity={glassOpacity}
-            glassShadow={glassShadow}
+            glass={glass}
           />
         </div>
 
         {/* Collection grid — always mounted, hidden during search */}
         {collections.length === 0 ? (
-          <main className={`flex-1 px-8 pt-[78] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
-            <div className="flex flex-col items-center justify-center h-[60vh]">
-              <button
-                onClick={() => {
-                  setSearchMode(true);
-                }}
-                className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
-                style={{ background: glassBtnBg, border: `1px solid ${glassBtnBorder}`, boxShadow: glassShadowStyle, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}
-              >
-                <SearchIcon className="w-8 h-8" style={{ color: glassBtnText }} />
-              </button>
-              <p className="text-[14px] font-medium" style={{ color: glassTextMuted }}>
-                Create your first collection
-              </p>
-              <p className="text-[12px] mt-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
-                Search your links and save as a collection
-              </p>
-            </div>
+          <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+            {!searchMode && (
+              <div className="flex flex-col items-center justify-center h-[60vh]">
+                <button
+                  onClick={() => {
+                    setSearchMode(true);
+                  }}
+                  className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                  style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
+                >
+                  <SearchIcon className="w-8 h-8" style={{ color: glass.btnText }} />
+                </button>
+                <p className="text-[14px] font-medium" style={{ color: glass.textMuted }}>
+                  Create your first collection
+                </p>
+                <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
+                  Search your links and save as a collection
+                </p>
+              </div>
+            )}
           </main>
         ) : (
           <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
-            <CollectionGrid
-              collections={collections}
-              onEdit={(id, name) => {
-                setSearchMode(true);
-                setEditingId(id);
-                setCollectionName(name || "");
-              }}
-              isGlassLight={isGlassLight}
-              glassOpacity={glassOpacity}
-              glassBlur={glassBlur}
-              glassShadow={glassShadow}
-              gridWidth={gridWidth}
-              gridCols={gridCols}
-              collectionLayouts={collectionLayouts}
-              saveLayoutDebounced={saveLayoutDebounced}
-              linksReady={linksReady}
-            />
+            {!searchMode && (
+               <CollectionGrid
+                 collections={collections}
+                 onEdit={(id, name) => {
+                   setSearchMode(true);
+                   setEditingId(id);
+                   setCollectionName(name || "");
+                 }}
+                 glass={glass}
+                 gridWidth={gridWidth}
+                 gridCols={gridCols}
+                 collectionLayouts={collectionLayouts}
+                 saveLayoutDebounced={saveLayoutDebounced}
+                 linksReady={linksReady}
+               />
+            )}
           </main>
         )}
       </div>
@@ -1010,17 +953,17 @@ export default function Home() {
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }}>
           <div
             className="rounded-2xl p-6 w-full max-w-sm mx-4"
-            style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, borderWidth: "1px", boxShadow: `0 20px 60px rgba(0,0,0,${glassShadow * 0.5})` }}
+            style={{ background: glass.glassBg, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)`, borderColor: glass.glassBorder, borderWidth: "1px", boxShadow: `0 20px 60px rgba(0,0,0,${glass.shadowValue * 0.5})` }}
           >
-            <h3 className="text-[15px] font-semibold mb-2" style={{ color: glassText }}>Unsaved Changes</h3>
-            <p className="text-[13px] mb-5" style={{ color: glassTextSecondary }}>
+            <h3 className="text-[15px] font-semibold mb-2" style={{ color: glass.text }}>Unsaved Changes</h3>
+            <p className="text-[13px] mb-5" style={{ color: glass.textSecondary }}>
               You have unsaved changes to this collection. Are you sure you want to leave?
             </p>
             <div className="flex gap-2">
               <button
                 onClick={() => setShowUnsavedModal(false)}
                 className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
-                style={{ background: isGlassLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glassText, border: `1px solid ${isGlassLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
+                style={{ background: glass.isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glass.text, border: `1px solid ${glass.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
               >
                 Stay
               </button>
@@ -1043,16 +986,7 @@ export default function Home() {
         isEditing={!!editingId}
         onSave={handleModalSave}
         onClose={() => setIsModalOpen(false)}
-        glassStyle={{
-          bg: glassBg,
-          border: glassBorder,
-          blur: glassBlur,
-          shadow: glassShadowStyle,
-          contentBg: glassContentBg,
-          isLight: isGlassLight,
-          text: glassText,
-          textSecondary: glassTextSecondary,
-        }}
+        glassStyle={glass}
       />
     </div>
   );
