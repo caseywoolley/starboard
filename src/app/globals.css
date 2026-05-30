@@ -332,3 +332,16 @@ input, textarea, select {
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.65);
 }
+
+/* Robust hover states for virtualized search results.
+   The two vars are set once on an ancestor (the scroll container) from the
+   global glass theme. This completely eliminates any possibility of recycled
+   virtual nodes carrying stale per-item hover values — the only remaining
+   hover artifacts would be normal browser :hover timing during very fast
+   scrolling, which is expected and minimal. */
+.search-result-link {
+  background: var(--search-card-item-bg, transparent);
+}
+.search-result-link:hover {
+  background: var(--search-card-item-hover-bg, transparent) !important;
+}

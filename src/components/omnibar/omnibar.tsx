@@ -277,15 +277,15 @@ export function Omnibar({
             if (searchbarRef) (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
           }}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl border min-h-[46px] transition-[border-radius,box-shadow]"
-          style={{
-            background: glassStyle?.bg ?? "rgba(0,0,0,0.2)",
-            borderColor: isFocused ? (glassStyle?.isLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.2)") : (glassStyle?.border ?? "rgba(255,255,255,0.1)"),
-            backdropFilter: glassStyle ? `blur(${glassStyle.blur}px)` : undefined,
-            WebkitBackdropFilter: glassStyle ? `blur(${glassStyle.blur}px)` : undefined,
-            boxShadow: glassStyle?.shadow,
-            borderBottomLeftRadius: isFocused ? "0" : undefined,
-            borderBottomRightRadius: isFocused ? "0" : undefined,
-          }}
+            style={{
+             background: glassStyle?.bg ?? "rgba(0,0,0,0.2)",
+             borderColor: isFocused ? (glassStyle?.isLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.2)") : (glassStyle?.border ?? "rgba(255,255,255,0.1)"),
+             backdropFilter: glassStyle ? `blur(${glassStyle.blur}px)` : undefined,
+             WebkitBackdropFilter: glassStyle ? `blur(${glassStyle.blur}px)` : undefined,
+              boxShadow: glassStyle?.cardShadow,
+             borderBottomLeftRadius: isFocused ? "0" : undefined,
+             borderBottomRightRadius: isFocused ? "0" : undefined,
+           }}
           onClick={() => inputRef.current?.focus()}
         >
           <SearchIcon className="w-4 h-4 shrink-0" style={{ color: glassStyle?.textSecondary ?? "rgba(255,255,255,0.4)" }} />
@@ -311,16 +311,18 @@ export function Omnibar({
           )}
         </div>
 
-        {/* Expanded panel — absolute so it doesn't grow the header */}
+         {/* Expanded panel — absolute so it doesn't grow the header */}
         {isFocused && (
           <div
             className="absolute left-0 right-0 top-full border border-t-0 rounded-b-xl overflow-hidden pointer-events-none"
             style={{
               background: glassStyle?.bg ?? "rgba(0,0,0,0.2)",
-              borderColor: glassStyle?.border ?? "rgba(255,255,255,0.1)",
+              borderColor: isFocused
+                ? (glassStyle?.isLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.2)")
+                : (glassStyle?.border ?? "rgba(255,255,255,0.1)"),
               backdropFilter: glassStyle ? `blur(${glassStyle.blur}px)` : undefined,
               WebkitBackdropFilter: glassStyle ? `blur(${glassStyle.blur}px)` : undefined,
-              boxShadow: glassStyle?.shadow,
+              boxShadow: glassStyle?.cardShadow,
             }}
           >
             <div className="p-3 space-y-2.5 pointer-events-auto">

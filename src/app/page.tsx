@@ -167,10 +167,13 @@ const DashboardResultsList = memo(function DashboardResultsList({
         padding: "3px",
       }}>
       <a href={link.url} target="_blank" rel="noopener noreferrer"
-         className="block p-2 rounded-lg transition-colors"
-         style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}`, cursor: "pointer" }}
-         onMouseEnter={(e) => { e.currentTarget.style.background = cardItemHoverBg; }}
-         onMouseLeave={(e) => { e.currentTarget.style.background = cardBgItem; }}>
+         className="search-result-link block p-2 rounded-lg transition-colors"
+         style={{
+           border: `1px solid ${cardBorderItem}`,
+           cursor: "pointer",
+           '--search-card-item-bg': cardBgItem,
+           '--search-card-item-hover-bg': cardItemHoverBg,
+         } as React.CSSProperties}>
         <div className="flex items-center gap-1.5" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
           {display.showFavicon && (
             <FaviconImage url={link.url} size={cardFavSize}
@@ -200,10 +203,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
         WebkitBackdropFilter: `blur(${glass.blur}px)`,
       }}>
       <a href={link.url} target="_blank" rel="noopener noreferrer"
-         className="flex items-center gap-2 px-3 py-2 transition-colors group"
-         style={{ cursor: "pointer" }}
-         onMouseEnter={(e) => { e.currentTarget.style.background = isLight ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.06)"; }}
-         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+         className="search-result-link flex items-center gap-2 px-3 py-2 transition-colors group"
+         style={{ cursor: "pointer" }}>
         {display.showFavicon && (
           <FaviconImage url={link.url} size={listFavSize}
                className="rounded-sm" />
@@ -228,7 +229,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
         paddingLeft: "24px",
         paddingRight: "24px",
         paddingTop: "10px",
-      }}>
+      } as React.CSSProperties}
+    >
       <div style={{ background: "transparent", minHeight: "200px" }}>
         {(hasSearched && results.length > 0) ? (
           display.viewMode === "list" ? (
@@ -734,7 +736,11 @@ export default function Home() {
             exitSearch();
           }}
           className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4"
-          style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
+          style={{ 
+            textShadow: "0 1px 3px rgba(0,0,0,0.5)",
+            isolation: "isolate",
+            transform: "translateZ(0)"   // helps contain backdrop-filter repaints from children
+          }}>
           {/* Left: back, starboard name, collection name */}
           <div className="flex items-center gap-3 self-start">
             <button
