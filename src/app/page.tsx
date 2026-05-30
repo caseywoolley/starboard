@@ -19,6 +19,7 @@ import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { useStarboard } from "@/lib/starboard-context";
 import { searchLinks as dbSearchLinks } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
+import { SaveCollectionModal } from "@/components/save-collection-modal";
 
 import "react-grid-layout/css/styles.css";
 
@@ -121,7 +122,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
     return () => observer.disconnect();
   }, []);
 
-  // Match collection-card item colours
   const opacityPct = glassOpacity;
   const isLight = isGlassLight;
   const titleColor = isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)";
@@ -136,7 +136,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
     ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
     : `rgba(255, 255, 255, ${opacityPct * 0.16})`;
 
-  // Collection-card-matching container styles (exact match with collection-card.tsx)
   const searchCardBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
     : `rgba(11, 14, 20, ${opacityPct})`;
@@ -153,7 +152,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
   const descH = display.showDescription ? 20 : 0;
   const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
   const listRowH = 48;
-  // Row height matching collection-card layout
   const baseH = 16 + cardFavSize;
   const titleH = display.showTitle ? 20 : 0;
   const searchRowHeight = display.viewMode === "list" ? listRowH : baseH + titleH + descH + metaH;
@@ -251,7 +249,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
         paddingLeft: "24px",
         paddingRight: "24px",
         paddingTop: "10px",
-        marginTop: "62px",
       }}>
       <div style={{ background: "transparent", minHeight: "200px" }}>
         {(hasSearched && results.length > 0) ? (
@@ -408,17 +405,13 @@ export default function Home() {
     linksReady,
   } = useStarboard();
 
-  // Local copy of collections for optimistic layout updates (kept for grid drag-drop)
   const [collections, setCollections] = useState<any[]>(queryCollections);
 
-  // Keep local collections in sync when context updates (after mutations)
   useEffect(() => {
     setCollections(queryCollections);
   }, [queryCollections]);
 
-  // Separate layout state for immediate grid updates on drag/resize (avoids full page re-render)
   const [dragLayouts, setDragLayouts] = useState<LayoutItem[] | null>(null);
-  // Clear drag layouts when context syncs (after persistence completes)
   useEffect(() => { setDragLayouts(null); }, [queryCollections]);
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
@@ -437,15 +430,17 @@ export default function Home() {
   const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
   const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
   const [collectionName, setCollectionName] = useState("");
-  const [editingName, setEditingName] = useState(false);
   const [saving, setSaving] = useState(false);
   const editLoading = false;
   const hasSearched = searchMode;
   const [hasEditChanges, setHasEditChanges] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const searchbarRef = useRef<HTMLDivElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const [hasTokens, setHasTokens] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Search results via synchronous in-memory TanStack DB — instant
   const searchResultsData = useMemo(() => {
     if (!searchMode) return { links: [], total: 0 };
     return searchLinks(searchFilters, -1, 0);
@@ -467,7 +462,6 @@ export default function Home() {
       .map((f: { name: string }) => f.name);
   }, [facets]);
 
-  // Sync settings from context
   useEffect(() => {
     if (!settingsData) return;
     const themeStr = settingsData.theme ?? "glass-dark";
@@ -483,7 +477,6 @@ export default function Home() {
     setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
   }, [settingsData]);
 
-  // Handle edit from URL params
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const editId = params.get("edit");
@@ -493,7 +486,6 @@ export default function Home() {
     }
   }, []);
 
-  // Load collection data synchronously from TanStack DB when editing
   useEffect(() => {
     if (!editingId) return;
     const col = collections.find((c: any) => c.id === editingId);
@@ -508,16 +500,14 @@ export default function Home() {
   useEffect(() => {
     if (!searchMode) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") exitSearch();
+      if (e.key === "Escape" && !isModalOpen) exitSearch();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchMode]);
-
-
+  }, [searchMode, isModalOpen]);
 
   useEffect(() => {
-    if (!editingId || editingName) return;
+    if (!editingId) return;
     const col = collections.find((c: any) => c.id === editingId);
     if (!col) return;
     const origFr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
@@ -561,6 +551,44 @@ export default function Home() {
     }
   }
 
+  const handleModalSave = async (name: string) => {
+    setSaving(true);
+    const payload = {
+      name,
+      filterRules: searchFilters,
+      displaySettings: searchDisplay,
+    };
+
+    try {
+      if (editingId) {
+        await updateCollection(editingId, payload);
+      } else {
+        await createCollection(payload);
+      }
+    } catch (e) {
+      console.error("Save failed", e);
+    }
+    setSaving(false);
+    setHasEditChanges(false);
+    setSearchMode(false);
+    setEditingId(null);
+    setSearchFilters(defaultFilters);
+    setSearchDisplay(defaultDisplay);
+    setCollectionName("");
+    setIsModalOpen(false);
+    if (window.location.search.includes("edit=")) {
+      window.history.replaceState({}, "", "/");
+    }
+  };
+
+  const handleSaveClick = () => {
+    setIsModalOpen(true);
+  };
+
+  const handleTokensChange = useCallback((tokens: any[]) => {
+    setHasTokens(tokens.length > 0);
+  }, []);
+
   function exitSearch() {
     if (editingId && hasEditChanges) {
       setShowUnsavedModal(true);
@@ -576,11 +604,19 @@ export default function Home() {
     setSearchFilters(defaultFilters);
     setSearchDisplay(defaultDisplay);
     setCollectionName("");
-    setEditingName(false);
     setHasEditChanges(false);
     if (window.location.search.includes("edit=")) {
       window.history.replaceState({}, "", "/");
     }
+  }
+
+  function handleContentClick(e: React.MouseEvent) {
+    if (!searchMode) return;
+    const target = e.target as Node;
+    if (searchbarRef.current?.contains(target)) return;
+    if (saveButtonRef.current?.contains(target)) return;
+    if ((target as Element).closest?.("a")) return;
+    exitSearch();
   }
 
   function toggleTag(tag: string) {
@@ -660,7 +696,6 @@ export default function Home() {
   );
 
   const bgImage = pendingBg.backgroundImage || settingsData?.backgroundImage || DEFAULT_BG;
-  // Sync CSS variable — skip initial mount so pre-hydration paint is preserved
   const initialBgRef = useRef(true);
   useLayoutEffect(() => {
     if (initialBgRef.current) {
@@ -723,25 +758,62 @@ export default function Home() {
       />
 
       {/* Content */}
-      <div className="relative z-10 h-full flex flex-col">
+      <div className="relative z-10 h-full flex flex-col" onClick={handleContentClick}>
         {/* Header — fixed, always visible */}
-        <header className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
-          {/* Left: Starboard name */}
-          <button
-            onClick={() => searchMode ? exitSearch() : window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
-            style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
-          >
-            starboard
-          </button>
+        <header
+          ref={headerRef}
+          onClick={(e) => {
+            if (!searchMode) return;
+            const t = e.target as Node;
+            if (searchbarRef.current?.contains(t)) return;
+            if (saveButtonRef.current?.contains(t)) return;
+            exitSearch();
+          }}
+          className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4"
+          style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}>
+          {/* Left: back, starboard name, collection name */}
+          <div className="flex items-center gap-3 self-start">
+            <button
+              onClick={exitSearch}
+              className={`cursor-pointer p-1 rounded-lg transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
+              style={{ color: glassTextSecondary }}
+              title="Back to Dashboard"
+            >
+              <ArrowLeftIcon className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
+                if (searchMode) exitSearch();
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
+              style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
+            >
+              starboard
+            </button>
+            {editingId && collectionName && (
+              <span
+                className="text-[15px] font-normal opacity-60 text-white hidden sm:inline"
+                style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
+              >
+                {collectionName}
+              </span>
+            )}
+          </div>
 
-          {/* Omnibar search */}
+          {/* Center: omnibar */}
           <div className="flex-1 flex justify-center">
-            <Omnibar
+              <Omnibar
+              searchbarRef={searchbarRef}
+              active={searchMode}
               onChange={handleOmnibarChange}
               onSearchModeChange={(active) => {
                 if (active && !searchMode) setSearchMode(true);
               }}
+              onTokensChange={handleTokensChange}
+              totalCount={searchMode ? searchTotal : undefined}
+              activeAreaRef={headerRef}
+              isModalOpen={isModalOpen}
               className="w-full max-w-2xl"
               glassStyle={{
                 bg: glassBg,
@@ -759,8 +831,28 @@ export default function Home() {
             />
           </div>
 
-          {/* Right: import and settings buttons */}
-          <div className="flex items-center gap-2">
+          {/* Right: save, import and settings buttons */}
+          <div className="flex items-center gap-2 self-start">
+            <button
+              ref={saveButtonRef}
+              onClick={handleSaveClick}
+              className={`cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
+                style={{
+                  background: glassBtnBg,
+                  color: glassBtnText,
+                  borderColor: glassBtnBorder,
+                  borderWidth: "1px",
+                  boxShadow: glassShadowStyle,
+                  backdropFilter: `blur(${glassBlur}px)`,
+                  WebkitBackdropFilter: `blur(${glassBlur}px)`,
+                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = isGlassLight ? `rgba(255,255,255,${glassOpacity})` : `rgba(11,14,20,${glassOpacity})`; e.currentTarget.style.color = isGlassLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = glassBtnBg; e.currentTarget.style.color = glassBtnText; }}
+                title={editingId ? "Update Collection" : "Save as Collection"}
+              >
+                <SaveIcon className="w-3 h-3" />
+                {editingId ? "Update" : "Save"}
+              </button>
             <button
               onClick={() => window.location.href = "/import"}
               className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
@@ -806,149 +898,84 @@ export default function Home() {
         </header>
 
         {/* Spacer for fixed header */}
-        <div className="shrink-0" style={{ height: "88px" }} />
+        <div className="shrink-0" style={{ height: "150px" }} />
 
-        {/* Shadow bar — sits just above search results, casts drop shadow over links scrolling off the top */}
-        <div
-          className="fixed left-0 right-0 pointer-events-none"
-          style={{
-            top: "100px",
-            height: "50px",
-            zIndex: 14,
-            boxShadow: isGlassLight
-              ? "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.3) 0px 24px 10px -17px"
-              : "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.55) 0px 24px 10px -17px",
-          }}
-        />
+        {/* Shadow bar — only visible in search mode */}
+        {searchMode && (
+          <div
+            className="fixed left-0 right-0 pointer-events-none"
+            style={{
+              top: "100px",
+              height: "50px",
+              zIndex: 14,
+              boxShadow: isGlassLight
+                ? "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.3) 0px 24px 10px -17px"
+                : "rgba(0,0,0,1) 0px 0px 0px, rgba(0,0,0,0.55) 0px 24px 10px -17px",
+            }}
+          />
+        )}
 
         {/* Search mode */}
-        {searchMode ? (
-          <>
-            {/* Collection save toolbar — compact bar below header */}
-            <div
-              className="fixed left-0 right-0 z-15 flex items-center justify-center gap-3 px-8 py-2"
-              style={{ top: "88px" }}
-            >
-              <div className="flex items-center gap-2 rounded-xl px-3 py-2" style={{ background: glassBg, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)`, borderColor: glassBorder, borderWidth: "1px", boxShadow: glassShadowStyle }}>
-                <button
-                  onClick={exitSearch}
-                  className="p-1.5 rounded-lg transition-colors"
-                  style={{ color: glassTextSecondary }}
-                  title="Back to Dashboard"
-                >
-                  <ArrowLeftIcon className="w-4 h-4" />
-                </button>
-                <span className="text-[11px]" style={{ color: glassTextMuted }}>
-                  {searchResults.length} links
-                </span>
-                {editingName ? (
-                  <>
-                    <input
-                      type="text"
-                      value={collectionName}
-                      onChange={(e) => setCollectionName(e.target.value)}
-                      className="bg-transparent text-[12px] font-medium outline-none w-32"
-                      style={{ color: glassText }}
-                      autoFocus
-                      placeholder="Collection name..."
-                      onKeyDown={(e) => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") { setEditingName(false); setCollectionName(""); } }}
-                    />
-                    <button
-                      onClick={handleSave}
-                      disabled={saving || !collectionName.trim()}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors"
-                      style={{ background: glassContentBg, color: collectionName.trim() ? glassText : glassTextMuted, border: `1px solid ${glassBorder}`, opacity: saving ? 0.6 : 1 }}
-                    >
-                      <SaveIcon className="w-3 h-3" />
-                      {saving ? "..." : editingId ? "Update" : "Save"}
-                    </button>
-                    <button
-                      onClick={() => { setEditingName(false); setCollectionName(""); }}
-                      className="px-2 py-1 rounded-lg text-[11px] transition-colors"
-                      style={{ color: glassTextSecondary }}
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {editingId && (
-                      <span className="text-[12px] font-medium truncate max-w-[160px]" style={{ color: glassText }}>
-                        {collectionName}
-                      </span>
-                    )}
-                    <button
-                      onClick={() => setEditingName(true)}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors"
-                      style={{ background: glassContentBg, color: glassText, border: `1px solid ${glassBorder}` }}
-                    >
-                      <SaveIcon className="w-3 h-3" />
-                      {editingId ? "Edit" : "Save as Collection"}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
+        <div className={`flex-1 overflow-y-auto custom-scrollbar ${searchMode ? '' : 'hidden'}`}>
+          <DashboardResultsList
+            results={searchResults}
+            hasSearched={hasSearched}
+            textQuery={searchFilters.textQuery ?? ""}
+            display={searchDisplay}
+            glassText={glassText}
+            glassTextSecondary={glassTextSecondary}
+            glassTextMuted={glassTextMuted}
+            cardBg={cardBg}
+            cardHoverBg={cardHoverBg}
+            glassBorder={glassBorder}
+            glassShadowStyle={glassShadowStyle}
+            glassBlur={glassBlur}
+            isGlassLight={isGlassLight}
+            glassOpacity={glassOpacity}
+            glassShadow={glassShadow}
+          />
+        </div>
 
-            <DashboardResultsList
-              results={searchResults}
-              hasSearched={hasSearched}
-              textQuery={searchFilters.textQuery ?? ""}
-              display={searchDisplay}
-              glassText={glassText}
-              glassTextSecondary={glassTextSecondary}
-              glassTextMuted={glassTextMuted}
-              cardBg={cardBg}
-              cardHoverBg={cardHoverBg}
-              glassBorder={glassBorder}
-              glassShadowStyle={glassShadowStyle}
-              glassBlur={glassBlur}
+        {/* Collection grid — always mounted, hidden during search */}
+        {collections.length === 0 ? (
+          <main className={`flex-1 px-8 pt-[78] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+            <div className="flex flex-col items-center justify-center h-[60vh]">
+              <button
+                onClick={() => {
+                  setSearchMode(true);
+                }}
+                className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                style={{ background: glassBtnBg, border: `1px solid ${glassBtnBorder}`, boxShadow: glassShadowStyle, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}
+              >
+                <SearchIcon className="w-8 h-8" style={{ color: glassBtnText }} />
+              </button>
+              <p className="text-[14px] font-medium" style={{ color: glassTextMuted }}>
+                Create your first collection
+              </p>
+              <p className="text-[12px] mt-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
+                Search your links and save as a collection
+              </p>
+            </div>
+          </main>
+        ) : (
+          <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+            <CollectionGrid
+              collections={collections}
+              onEdit={(id, name) => {
+                setSearchMode(true);
+                setEditingId(id);
+                setCollectionName(name || "");
+              }}
               isGlassLight={isGlassLight}
               glassOpacity={glassOpacity}
+              glassBlur={glassBlur}
               glassShadow={glassShadow}
+              gridWidth={gridWidth}
+              gridCols={gridCols}
+              collectionLayouts={collectionLayouts}
+              saveLayoutDebounced={saveLayoutDebounced}
+              linksReady={linksReady}
             />
-           </>
-         ) : (
-          /* Collection grid */
-          <main className="flex-1 px-8 pt-[48] pb-8 overflow-y-auto custom-scrollbar" ref={containerRef}>
-            {collections.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-[60vh]">
-                <button
-                  onClick={() => {
-                    setSearchMode(true);
-                    setTimeout(() => searchInputRef.current?.focus(), 100);
-                  }}
-                  className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
-                  style={{ background: glassBtnBg, border: `1px solid ${glassBtnBorder}`, boxShadow: glassShadowStyle, backdropFilter: `blur(${glassBlur}px)`, WebkitBackdropFilter: `blur(${glassBlur}px)` }}
-                >
-                  <SearchIcon className="w-8 h-8" style={{ color: glassBtnText }} />
-                </button>
-                <p className="text-[14px] font-medium" style={{ color: glassTextMuted }}>
-                  Create your first collection
-                </p>
-                <p className="text-[12px] mt-1" style={{ color: isGlassLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
-                  Search your links and save as a collection
-                </p>
-              </div>
-            ) : (
-              <CollectionGrid
-                collections={collections}
-                onEdit={(id, name) => {
-                  setSearchMode(true);
-                  setEditingId(id);
-                  setCollectionName(name || "");
-                }}
-                isGlassLight={isGlassLight}
-                glassOpacity={glassOpacity}
-                glassBlur={glassBlur}
-                glassShadow={glassShadow}
-                gridWidth={gridWidth}
-                gridCols={gridCols}
-                collectionLayouts={collectionLayouts}
-                saveLayoutDebounced={saveLayoutDebounced}
-                linksReady={linksReady}
-              />
-            )} 
           </main>
         )}
       </div>
@@ -1008,6 +1035,25 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      {/* Save collection modal */}
+      <SaveCollectionModal
+        open={isModalOpen}
+        initialName={editingId && collectionName ? collectionName : ""}
+        isEditing={!!editingId}
+        onSave={handleModalSave}
+        onClose={() => setIsModalOpen(false)}
+        glassStyle={{
+          bg: glassBg,
+          border: glassBorder,
+          blur: glassBlur,
+          shadow: glassShadowStyle,
+          contentBg: glassContentBg,
+          isLight: isGlassLight,
+          text: glassText,
+          textSecondary: glassTextSecondary,
+        }}
+      />
     </div>
   );
 }

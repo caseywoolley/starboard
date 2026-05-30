@@ -7,8 +7,7 @@ type OmnibarInputProps = {
   onChange: (value: string) => void;
   onParse: () => void;
   onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
-  onFocusLastPill: () => void;
-  onBlur?: () => void;
+  onFocus?: () => void;
   glassStyle?: {
     isLight: boolean;
     text: string;
@@ -20,11 +19,10 @@ export const OmnibarInput = React.forwardRef<
   HTMLInputElement,
   OmnibarInputProps
 >(function OmnibarInput(
-  { value, onChange, onParse, onKeyDown, onFocusLastPill, onBlur, glassStyle },
+  { value, onChange, onParse, onKeyDown, onFocus, glassStyle },
   ref,
 ) {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // Let the parent (autocomplete) handle the key first. If it returns true, stop.
     if (onKeyDown && onKeyDown(e)) return;
 
     switch (e.key) {
@@ -33,15 +31,8 @@ export const OmnibarInput = React.forwardRef<
         onParse();
         break;
       case "Tab":
-        // Tab is only used for parsing if autocomplete didn't consume it
         e.preventDefault();
         onParse();
-        break;
-      case "Backspace":
-        if (value === "") onFocusLastPill();
-        break;
-      case "ArrowLeft":
-        if (e.currentTarget.selectionStart === 0) onFocusLastPill();
         break;
       case "Escape":
         e.currentTarget.blur();
@@ -56,7 +47,7 @@ export const OmnibarInput = React.forwardRef<
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={handleKeyDown}
-      onBlur={onBlur}
+      onFocus={onFocus}
       placeholder="Search or filter..."
       className="bg-transparent outline-none border-none text-[13px] min-w-[180px] flex-1"
       style={{
