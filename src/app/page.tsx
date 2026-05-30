@@ -89,6 +89,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
   glassShadowStyle,
   glassBlur,
   isGlassLight,
+  glassOpacity,
+  glassShadow,
 }: {
   results: any[];
   hasSearched: boolean;
@@ -103,6 +105,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
   glassShadowStyle: string;
   glassBlur: number;
   isGlassLight: boolean;
+  glassOpacity: number;
+  glassShadow: number;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -117,16 +121,43 @@ const DashboardResultsList = memo(function DashboardResultsList({
     return () => observer.disconnect();
   }, []);
 
-  const searchGAP = 8;
+  // Match collection-card item colours
+  const opacityPct = glassOpacity;
+  const isLight = isGlassLight;
+  const titleColor = isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)";
+  const descColor = isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)";
+  const metaColor = isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)";
+  const dividerColor = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)";
+  const cardBgItem = isLight
+    ? `rgba(255, 255, 255, ${opacityPct * 0.15})`
+    : `rgba(255, 255, 255, ${opacityPct * 0.04})`;
+  const cardBorderItem = isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)";
+  const cardItemHoverBg = isLight
+    ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
+    : `rgba(255, 255, 255, ${opacityPct * 0.16})`;
+
+  // Collection-card-matching container styles (exact match with collection-card.tsx)
+  const searchCardBg = isLight
+    ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
+    : `rgba(11, 14, 20, ${opacityPct})`;
+  const searchCardBorder = isLight
+    ? `rgba(0, 0, 0, ${Math.min(0.15, opacityPct * 0.2)})`
+    : `rgba(255, 255, 255, ${Math.min(0.1, opacityPct * 0.13)})`;
+  const searchCardShadow = isLight
+    ? `0 4px 16px rgba(0, 0, 0, ${glassShadow * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
+    : `0 4px 16px rgba(0, 0, 0, ${glassShadow}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
+
+  const searchGAP = 2;
   const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
-  const padding = 32;
-  const flexRowH = Math.max(cardFavSize, 18);
-  const descH = display.showDescription ? 32 : 0;
+  const listFavSize = LIST_FAV_SIZES[display.faviconSize ?? "sm"];
+  const descH = display.showDescription ? 20 : 0;
   const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
-  const listRowH = 54;
-  const cardRowH = padding + flexRowH + descH + metaH;
-  const searchRowHeight = display.viewMode === "list" ? listRowH : cardRowH;
-  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 32;
+  const listRowH = 48;
+  // Row height matching collection-card layout
+  const baseH = 16 + cardFavSize;
+  const titleH = display.showTitle ? 20 : 0;
+  const searchRowHeight = display.viewMode === "list" ? listRowH : baseH + titleH + descH + metaH;
+  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 24;
   const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (minCardWidth + searchGAP)));
 
   const searchGetScrollElement = useCallback(() => contentRef.current, []);
@@ -143,67 +174,88 @@ const DashboardResultsList = memo(function DashboardResultsList({
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
 
+  function stars(rating: number) {
+    return "\u2605".repeat(Math.min(rating, 5)) + "\u2606".repeat(Math.max(0, 5 - rating));
+  }
+
   const card = (link: any) => (
-    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-       className="min-w-0 p-4 rounded-xl border transition-all group"
-       style={{
-         background: cardBg,
-         backdropFilter: `blur(${glassBlur}px)`,
-         WebkitBackdropFilter: `blur(${glassBlur}px)`,
-         borderColor: glassBorder,
-         display: "block",
-       }}
-       onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
-       onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}>
-      <div className="flex items-center gap-2" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
-        {display.showFavicon && (
-          <FaviconImage url={link.url} size={CARD_FAV_SIZES[display.faviconSize ?? "sm"]}
-               className="rounded-sm" showManager />
-        )}
-        {display.showTitle && <span className="text-[13px] font-medium truncate" style={{ color: glassText }}>{link.title}</span>}
-      </div>
-      {display.showDescription && link.description && <p className="text-[11px] line-clamp-2 mb-2" style={{ color: glassTextSecondary }}>{link.description}</p>}
-      <div className="flex items-center gap-3 mt-auto">
-        {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
-        {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.visitCount} visits</span>}
-        {display.showDates && <span className="text-[10px]" style={{ color: glassTextMuted }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-        {display.showSource && <span className="text-[10px] uppercase" style={{ color: glassTextMuted }}>{link.source.replace("import_", "")}</span>}
-      </div>
-    </a>
+    <div key={link.id}
+      className="rounded-xl overflow-hidden min-w-0"
+      style={{
+        background: searchCardBg,
+        border: `1px solid ${searchCardBorder}`,
+        boxShadow: searchCardShadow,
+        backdropFilter: `blur(${glassBlur}px)`,
+        WebkitBackdropFilter: `blur(${glassBlur}px)`,
+        padding: "3px",
+      }}>
+      <a href={link.url} target="_blank" rel="noopener noreferrer"
+         className="block p-2 rounded-lg transition-colors"
+         style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}`, cursor: "pointer" }}
+         onMouseEnter={(e) => { e.currentTarget.style.background = cardItemHoverBg; }}
+         onMouseLeave={(e) => { e.currentTarget.style.background = cardBgItem; }}>
+        <div className="flex items-center gap-1.5" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
+          {display.showFavicon && (
+            <FaviconImage url={link.url} size={cardFavSize}
+                 className="rounded-sm" />
+          )}
+          {display.showTitle && <span className="text-[11px] font-medium truncate" style={{ color: titleColor }}>{link.title}</span>}
+        </div>
+        {display.showDescription && link.description && <p className="text-[10px] line-clamp-2" style={{ color: descColor }}>{link.description}</p>}
+        <div className="flex items-center gap-2 mt-1">
+          {display.showRating && <span className="text-[9px]" style={{ color: "#fbbf24" }}>{stars((link as any).rating)}</span>}
+          {display.showVisitCount && link.visitCount > 0 && <span className="text-[9px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
+          {display.showDates && <span className="text-[9px]" style={{ color: metaColor }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+          {display.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{link.source.replace("import_", "")}</span>}
+        </div>
+      </a>
+    </div>
   );
 
   const listCard = (link: any) => (
-    <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-       className="flex items-center gap-3 px-5 py-3.5 rounded-xl border transition-all group"
-       style={{
-         background: cardBg,
-         backdropFilter: `blur(${glassBlur}px)`,
-         WebkitBackdropFilter: `blur(${glassBlur}px)`,
-         borderColor: glassBorder,
-         cursor: "pointer",
-         margin: "4px 0",
-       }}
-       onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
-       onMouseLeave={(e) => { e.currentTarget.style.background = cardBg; }}>
-      {display.showFavicon && (
-        <FaviconImage url={link.url} size={LIST_FAV_SIZES[display.faviconSize ?? "sm"]}
-             className="rounded-sm shrink-0" showManager />
-      )}
-      <div className="flex-1 min-w-0">
-        {display.showTitle && <span className="text-[13px] font-medium truncate block" style={{ color: glassText }}>{link.title}</span>}
-        {display.showDescription && link.description && <span className="text-[11px] truncate block" style={{ color: glassTextSecondary }}>{link.description}</span>}
-      </div>
-      <div className="flex items-center gap-4 shrink-0">
-        {display.showRating && <span className="text-[12px] text-yellow-400">{"\u2605".repeat((link as any).rating ?? 0)}{"\u2606".repeat(5 - ((link as any).rating ?? 0))}</span>}
-        {display.showSource && <span className="text-[10px] uppercase font-medium" style={{ color: glassTextMuted }}>{link.source?.replace("import_", "")}</span>}
-        {display.showVisitCount && <span className="flex items-center gap-1 text-[11px]" style={{ color: glassTextSecondary }}><EyeIcon className="w-3 h-3" />{link.visitCount}</span>}
-        {display.showDates && <span className="text-[11px]" style={{ color: glassTextMuted }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-      </div>
-    </a>
+    <div key={link.id}
+      className="rounded-xl overflow-hidden transition-colors"
+      style={{
+        background: searchCardBg,
+        border: `1px solid ${searchCardBorder}`,
+        boxShadow: searchCardShadow,
+        backdropFilter: `blur(${glassBlur}px)`,
+        WebkitBackdropFilter: `blur(${glassBlur}px)`,
+      }}>
+      <a href={link.url} target="_blank" rel="noopener noreferrer"
+         className="flex items-center gap-2 px-3 py-2 transition-colors group"
+         style={{ cursor: "pointer" }}
+         onMouseEnter={(e) => { e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)"; }}
+         onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; }}>
+        {display.showFavicon && (
+          <FaviconImage url={link.url} size={listFavSize}
+               className="rounded-sm" />
+        )}
+        <div className="flex-1 min-w-0">
+          {display.showTitle && <span className="text-[12px] font-medium truncate block" style={{ color: titleColor }}>{link.title}</span>}
+          {display.showDescription && link.description && <span className="text-[10px] truncate block" style={{ color: descColor }}>{link.description}</span>}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {display.showRating && <span className="text-[10px]" style={{ color: "#fbbf24" }}>{stars((link as any).rating)}</span>}
+          {display.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{link.source?.replace("import_", "")}</span>}
+          {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
+          {display.showDates && <span className="text-[10px]" style={{ color: metaColor }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
+        </div>
+      </a>
+    </div>
   );
 
   return (
-    <div ref={contentRef} className="flex-1 min-w-0 custom-scrollbar" style={{ paddingLeft: "24px", paddingRight: "24px", paddingBottom: "24px", paddingTop: "80px", display: "flex", flexDirection: "column", overflowY: "auto" }}>
+    <div ref={contentRef} className="flex-1 min-w-0 custom-scrollbar overflow-y-auto"
+      style={{
+        paddingLeft: "24px",
+        paddingRight: "24px",
+        paddingTop: "10px",
+        marginTop: "62px",
+        boxShadow: isLight
+          ? "inset 0 18px 24px -14px rgba(0,0,0,0.25)"
+          : "inset 0 18px 24px -14px rgba(0,0,0,0.65)",
+      }}>
       <div style={{ background: "transparent", minHeight: "200px" }}>
         {(hasSearched && results.length > 0) ? (
           display.viewMode === "list" ? (
@@ -865,6 +917,8 @@ export default function Home() {
               glassShadowStyle={glassShadowStyle}
               glassBlur={glassBlur}
               isGlassLight={isGlassLight}
+              glassOpacity={glassOpacity}
+              glassShadow={glassShadow}
             />
            </>
          ) : (
