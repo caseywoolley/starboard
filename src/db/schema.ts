@@ -12,6 +12,7 @@ export const links = sqliteTable(
     userId: text("user_id").notNull(),
     url: text("url").notNull(),
     title: text("title").notNull(),
+    originalTitle: text("original_title"),
     description: text("description"),
     faviconUrl: text("favicon_url"),
     capturedAt: integer("captured_at", { mode: "timestamp" })
@@ -154,10 +155,10 @@ export const smartCollections = sqliteTable(
         viewMode: "icons",
         showFavicon: true,
         showTitle: true,
-        showDescription: false,
-        showRating: false,
-        showDates: false,
-        showVisitCount: false,
+        showDescription: true,
+        showRating: true,
+        showDates: true,
+        showVisitCount: true,
         showSource: false,
       })
     ),

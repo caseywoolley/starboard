@@ -1,4 +1,4 @@
-ALTER TABLE smart_collections ADD COLUMN display_settings TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":false,"showRating":false,"showDates":false,"showVisitCount":false,"showSource":false}';--> statement-breakpoint
+ALTER TABLE smart_collections ADD COLUMN display_settings TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false}';--> statement-breakpoint
 ALTER TABLE smart_collections ADD COLUMN layout_position TEXT;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS user_settings (
   id TEXT PRIMARY KEY,

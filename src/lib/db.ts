@@ -140,6 +140,7 @@ function initializeDatabase() {
     ["links", "last_modified_at", "INTEGER"],
     ["links", "visit_count", "INTEGER NOT NULL DEFAULT 0"],
     ["links", "extracted_content", "TEXT"],
+    ["links", "original_title", "TEXT"],
     ["links", "is_public", "INTEGER NOT NULL DEFAULT 0"],
     // --- facet_definitions ---
     ["facet_definitions", "default_value_interface_id", "TEXT"],
@@ -157,7 +158,7 @@ function initializeDatabase() {
     ["smart_collections", "description", "TEXT"],
     ["smart_collections", "include_following", "INTEGER NOT NULL DEFAULT 0"],
     ["smart_collections", "is_pinned", "INTEGER NOT NULL DEFAULT 0"],
-    ["smart_collections", "display_settings", `TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":false,"showRating":false,"showDates":false,"showVisitCount":false,"showSource":false}'`],
+    ["smart_collections", "display_settings", `TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false}'`],
     ["smart_collections", "layout_position", "TEXT"],
     // --- user_settings ---
     ["user_settings", "background_image", "TEXT"],

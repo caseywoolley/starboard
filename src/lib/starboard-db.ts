@@ -13,6 +13,7 @@ export type LinkRecord = {
   id: string;
   url: string;
   title: string;
+  originalTitle: string | null;
   description: string | null;
   faviconUrl: string | null;
   capturedAt: string;
