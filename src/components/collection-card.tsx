@@ -2,17 +2,10 @@
 
 import { useRef, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules } from "@/types";
 import { getSize } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
-
-const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
-const LIST_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
-
-function stars(rating: number) {
-  return "\u2605".repeat(Math.min(rating, 5)) + "\u2606".repeat(Math.max(0, 5 - rating));
-}
+import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 
 type CollectionData = {
   id: string;
@@ -32,6 +25,9 @@ export function CollectionCard({
   links = [],
   totalCount: totalCountProp,
   linksReady = true,
+  onRatingChange,
+  onEditLink,
+  onLinkContextMenu,
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
@@ -43,6 +39,9 @@ export function CollectionCard({
   links?: any[];
   totalCount?: number;
   linksReady?: boolean;
+  onRatingChange?: (linkId: string, rating: number) => void;
+  onEditLink?: (linkId: string) => void;
+  onLinkContextMenu?: (e: React.MouseEvent, linkId: string) => void;
 }) {
   const previewLinks = links;
   const totalCount = totalCountProp ?? links.length;
@@ -68,23 +67,8 @@ export function CollectionCard({
 
   const displayTotal = totalCount;
 
-  // Use fully centralized item-level colors from the global glass theme when available.
-  // Falls back to legacy computation only if no glass object is passed.
-  const titleColor = glass ? glass.titleColor : (isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)");
-  const descColor = glass ? glass.descColor : (isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)");
-  const metaColor = glass ? glass.metaColor : (isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)");
-  const dividerColor = glass ? glass.dividerColor : (isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)");
-  const hoverBg = glass ? glass.hoverBg : (isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)");
-  const cardBgItem = glass ? glass.cardItemBg : (isLight
-    ? `rgba(255, 255, 255, ${opacityPct * 0.15})`
-    : `rgba(255, 255, 255, ${opacityPct * 0.04})`);
-  const cardBorderItem = glass ? glass.cardItemBorder : (isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)");
-  const cardHoverBg = glass ? glass.cardItemHoverBg : (isLight
-    ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
-    : `rgba(255, 255, 255, ${opacityPct * 0.16})`);
-
-  const listFavSize = LIST_FAV_SIZES[getSize(ds)];
-  const cardFavSize = CARD_FAV_SIZES[getSize(ds)];
+  const sizeKey = getSize(ds);
+  const scale = SIZE_SCALES[sizeKey];
 
   // Virtual scroll setup
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -103,14 +87,10 @@ export function CollectionCard({
   const gap = isList ? 0 : 2;
   const padding = isList ? 0 : 12;
 
-  const minCardWidth = (ds.showTitle || ds.showDescription || ds.showRating) ? 160 : cardFavSize + 24;
+  const minCardWidth = (ds.showTitle || ds.showDescription || ds.showRating) ? 160 : scale.favicon + 24;
   const columns = isList ? 1 : Math.max(1, Math.floor((contentWidth - padding * 2 + gap) / (minCardWidth + gap)));
 
-  const baseH = 16 + cardFavSize;
-  const titleH = ds.showTitle ? 20 : 0;
-  const descH = ds.showDescription ? 20 : 0;
-  const metaH = (ds.showRating || ds.showVisitCount) ? 18 : 0;
-  const rowHeight = isList ? 44 : baseH + titleH + descH + metaH;
+  const rowHeight = getLinkItemHeight(ds);
 
   const virtualizer = useVirtualizer({
     count: Math.max(1, Math.ceil(previewLinks.length / columns)),
@@ -131,8 +111,8 @@ export function CollectionCard({
       <div className="flex-1 overflow-hidden">
         {Array.from({ length: skeletonCount }).map((_, i) => (
           isList ? (
-            <div key={i} className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: `1px solid ${dividerColor}` }}>
-              <div className="rounded-sm animate-shimmer" style={{ width: `${listFavSize}px`, height: `${listFavSize}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+              <div key={i} className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: `1px solid ${glass!.dividerColor}` }}>
+                <div className="rounded-sm animate-shimmer" style={{ width: `${scale.favicon}px`, height: `${scale.favicon}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
               <div className="flex-1 space-y-1">
                 <div className="animate-shimmer h-3 rounded" style={{ width: `${60 + Math.random() * 30}%`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
                 <div className="animate-shimmer h-2 rounded" style={{ width: `${40 + Math.random() * 20}%`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
@@ -140,8 +120,8 @@ export function CollectionCard({
             </div>
           ) : (
             <div key={i} className="p-2">
-              <div className="flex items-center gap-1.5 p-2 rounded-lg" style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}>
-                <div className="rounded-sm animate-shimmer" style={{ width: `${cardFavSize}px`, height: `${cardFavSize}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+              <div className="flex items-center gap-1.5 p-2 rounded-lg" style={{ background: glass!.cardItemBg, border: `1px solid ${glass!.cardItemBorder}` }}>
+                <div className="rounded-sm animate-shimmer" style={{ width: `${scale.favicon}px`, height: `${scale.favicon}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
                 <div className="animate-shimmer h-3 rounded flex-1" style={{ backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
               </div>
             </div>
@@ -199,26 +179,14 @@ export function CollectionCard({
                 return (
                   <div key={rowIndex} data-index={rowIndex} ref={virtualizer.measureElement}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
-                    <a href={rowItems[0].url} target="_blank" rel="noopener noreferrer"
-                       className="flex items-center gap-2 px-3 py-1.5 hover:bg-white/5 transition-colors group"
-                       style={{ borderBottom: `1px solid ${dividerColor}` }}>
-                      {ds.showFavicon && (
-                        <FaviconImage url={rowItems[0].url} size={listFavSize}
-                             className="rounded-sm" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        {ds.showTitle && <span className="text-[12px] font-medium truncate block" style={{ color: titleColor }}>{rowItems[0].title}</span>}
-                        {ds.showDescription && rowItems[0].description && <span className="text-[10px] truncate block" style={{ color: descColor }}>{rowItems[0].description}</span>}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {ds.showRating && <span className="text-[10px]" style={{ color: "#fbbf24" }}>{stars(rowItems[0].rating)}</span>}
-                        {ds.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{rowItems[0].source.replace("import_", "")}</span>}
-                        {ds.showVisitCount && rowItems[0].visitCount > 0 && <span className="text-[10px]" style={{ color: metaColor }}>{rowItems[0].visitCount}v</span>}
-                        {ds.showDates && <span className="text-[10px]" style={{ color: metaColor }}>
-                          {rowItems[0].capturedAt ? new Date(rowItems[0].capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
-                        </span>}
-                      </div>
-                    </a>
+                    <LinkItem
+                      link={rowItems[0]}
+                      display={ds}
+                      glass={glass!}
+                      onRatingChange={onRatingChange ?? (() => {})}
+                      onEdit={onEditLink}
+                      onContextMenu={onLinkContextMenu}
+                    />
                   </div>
                 );
               }
@@ -228,24 +196,15 @@ export function CollectionCard({
                   style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
                   <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: `${gap}px`, padding: `0 ${padding}px`, paddingBottom: isLastRow ? padding : 0 }}>
                     {rowItems.map(link => (
-                      <a key={link.id} href={link.url} target="_blank" rel="noopener noreferrer"
-                         className="p-2 rounded-lg transition-colors min-w-0"
-                         style={{ background: cardBgItem, border: `1px solid ${cardBorderItem}` }}
-                         onMouseEnter={(e) => { e.currentTarget.style.background = cardHoverBg; }}
-                         onMouseLeave={(e) => { e.currentTarget.style.background = cardBgItem; }}>
-                        <div className="flex items-center gap-1.5" style={{ justifyContent: ds.showTitle ? "start" : "center" }}>
-                          {ds.showFavicon && (
-                            <FaviconImage url={link.url} size={cardFavSize}
-                                 className="rounded-sm" />
-                          )}
-                          {ds.showTitle && <span className="text-[11px] font-medium truncate" style={{ color: titleColor }}>{link.title}</span>}
-                        </div>
-                        {ds.showDescription && link.description && <p className="text-[10px] line-clamp-2" style={{ color: descColor }}>{link.description}</p>}
-                        <div className="flex items-center gap-2 mt-1">
-                          {ds.showRating && <span className="text-[9px]" style={{ color: "#fbbf24" }}>{stars(link.rating)}</span>}
-                          {ds.showVisitCount && link.visitCount > 0 && <span className="text-[9px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
-                        </div>
-                      </a>
+                      <LinkItem
+                        key={link.id}
+                        link={link}
+                        display={ds}
+                        glass={glass!}
+                        onRatingChange={onRatingChange ?? (() => {})}
+                        onEdit={onEditLink}
+                        onContextMenu={onLinkContextMenu}
+                      />
                     ))}
                   </div>
                 </div>

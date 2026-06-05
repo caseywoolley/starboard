@@ -14,9 +14,9 @@ import {
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
-import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { getSize } from "@/types";
+import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 import { useStarboard } from "@/lib/starboard-context";
 import { searchLinks as dbSearchLinks } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
@@ -75,21 +75,24 @@ const sourceOptions: { value: LinkSource; label: string }[] = [
   { value: "import_starmarks", label: "Starmarks" },
 ];
 
-const LIST_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
-const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
-
 const DashboardResultsList = memo(function DashboardResultsList({
   results,
   hasSearched,
   textQuery,
   display,
   glass,
+  onRatingChange,
+  onEditLink,
+  onLinkContextMenu,
 }: {
   results: any[];
   hasSearched: boolean;
   textQuery: string;
   display: DisplaySettings;
   glass: GlassTheme;
+  onRatingChange: (linkId: string, rating: number) => void;
+  onEditLink: (linkId: string) => void;
+  onLinkContextMenu: (e: React.MouseEvent, linkId: string) => void;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -107,15 +110,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
   const opacityPct = glass.opacity;
   const isLight = glass.isLight;
 
-  // Use fully centralized colors from the global glass theme (item-level preview colors)
-  const titleColor = glass.titleColor;
-  const descColor = glass.descColor;
-  const metaColor = glass.metaColor;
-  const dividerColor = glass.dividerColor;
-  const cardBgItem = glass.cardItemBg;
-  const cardBorderItem = glass.cardItemBorder;
-  const cardItemHoverBg = glass.cardItemHoverBg;
-
   const searchCardBg = isLight
     ? `rgba(255, 255, 255, ${opacityPct * 0.9})`
     : `rgba(11, 14, 20, ${opacityPct})`;
@@ -126,17 +120,13 @@ const DashboardResultsList = memo(function DashboardResultsList({
     ? `0 4px 16px rgba(0, 0, 0, ${glass.shadowValue * 0.3}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.6})`
     : `0 4px 16px rgba(0, 0, 0, ${glass.shadowValue}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
 
-  const searchGAP = 2;
-  const cardFavSize = CARD_FAV_SIZES[getSize(display)];
-  const listFavSize = LIST_FAV_SIZES[getSize(display)];
-  const descH = display.showDescription ? 20 : 0;
-  const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
-  const listRowH = 48;
-  const baseH = 16 + cardFavSize;
-  const titleH = display.showTitle ? 20 : 0;
-  const searchRowHeight = display.viewMode === "list" ? listRowH : baseH + titleH + descH + metaH;
-  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : cardFavSize + 24;
-  const searchColumns = display.viewMode === "list" ? 1 : Math.max(1, Math.floor((containerWidth + searchGAP) / (minCardWidth + searchGAP)));
+  const sizeKey = getSize(display);
+  const scale = SIZE_SCALES[sizeKey];
+  const isList = display.viewMode === "list";
+  const searchRowHeight = getLinkItemHeight(display) + (isList ? 8 : 0);
+  const searchGAP = scale.gap;
+  const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : scale.favicon + 24;
+  const searchColumns = isList ? 1 : Math.max(1, Math.floor((containerWidth - 24 + searchGAP) / (minCardWidth + searchGAP)));
 
   const searchGetScrollElement = useCallback(() => contentRef.current, []);
   const searchEstimateSize = useCallback(() => searchRowHeight + searchGAP, [searchRowHeight, searchGAP]);
@@ -152,78 +142,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
 
-  function stars(rating: number) {
-    return "\u2605".repeat(Math.min(rating, 5)) + "\u2606".repeat(Math.max(0, 5 - rating));
-  }
-
-  const card = (link: any) => (
-    <div key={link.id}
-      className="rounded-xl overflow-hidden min-w-0"
-      style={{
-        background: searchCardBg,
-        border: `1px solid ${searchCardBorder}`,
-        boxShadow: searchCardShadow,
-        backdropFilter: `blur(${glass.blur}px)`,
-        WebkitBackdropFilter: `blur(${glass.blur}px)`,
-        padding: "3px",
-      }}>
-      <a href={link.url} target="_blank" rel="noopener noreferrer"
-         className="search-result-link block p-2 rounded-lg transition-colors"
-         style={{
-           border: `1px solid ${cardBorderItem}`,
-           cursor: "pointer",
-           '--search-card-item-bg': cardBgItem,
-           '--search-card-item-hover-bg': cardItemHoverBg,
-         } as React.CSSProperties}>
-        <div className="flex items-center gap-1.5" style={{ justifyContent: display.showTitle ? "start" : "center" }}>
-          {display.showFavicon && (
-            <FaviconImage url={link.url} size={cardFavSize}
-                 className="rounded-sm" />
-          )}
-          {display.showTitle && <span className="text-[11px] font-medium truncate" style={{ color: titleColor }}>{link.title}</span>}
-        </div>
-        {display.showDescription && link.description && <p className="text-[10px] line-clamp-2" style={{ color: descColor }}>{link.description}</p>}
-        <div className="flex items-center gap-2 mt-1">
-          {display.showRating && <span className="text-[9px]" style={{ color: "#fbbf24" }}>{stars((link as any).rating)}</span>}
-          {display.showVisitCount && link.visitCount > 0 && <span className="text-[9px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
-          {display.showDates && <span className="text-[9px]" style={{ color: metaColor }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-          {display.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{link.source.replace("import_", "")}</span>}
-        </div>
-      </a>
-    </div>
-  );
-
-  const listCard = (link: any) => (
-    <div key={link.id}
-      className="rounded-xl overflow-hidden transition-colors"
-      style={{
-        background: searchCardBg,
-        border: `1px solid ${searchCardBorder}`,
-        boxShadow: searchCardShadow,
-        backdropFilter: `blur(${glass.blur}px)`,
-        WebkitBackdropFilter: `blur(${glass.blur}px)`,
-      }}>
-      <a href={link.url} target="_blank" rel="noopener noreferrer"
-         className="search-result-link flex items-center gap-2 px-3 py-2 transition-colors group"
-         style={{ cursor: "pointer" }}>
-        {display.showFavicon && (
-          <FaviconImage url={link.url} size={listFavSize}
-               className="rounded-sm" />
-        )}
-        <div className="flex-1 min-w-0">
-          {display.showTitle && <span className="text-[12px] font-medium truncate block" style={{ color: titleColor }}>{link.title}</span>}
-          {display.showDescription && link.description && <span className="text-[10px] truncate block" style={{ color: descColor }}>{link.description}</span>}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          {display.showRating && <span className="text-[10px]" style={{ color: "#fbbf24" }}>{stars((link as any).rating)}</span>}
-          {display.showSource && <span className="text-[9px] uppercase font-medium" style={{ color: metaColor }}>{link.source?.replace("import_", "")}</span>}
-          {display.showVisitCount && link.visitCount > 0 && <span className="text-[10px]" style={{ color: metaColor }}>{link.visitCount}v</span>}
-          {display.showDates && <span className="text-[10px]" style={{ color: metaColor }}>{link.capturedAt ? new Date(link.capturedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}</span>}
-        </div>
-      </a>
-    </div>
-  );
-
   return (
     <div ref={contentRef} className="flex-1 min-w-0 custom-scrollbar overflow-y-auto"
       style={{
@@ -234,7 +152,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
     >
       <div style={{ background: "transparent", minHeight: "200px" }}>
         {(hasSearched && results.length > 0) ? (
-          display.viewMode === "list" ? (
+          isList ? (
             <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
               {searchVirtualItems.map((virtualRow) => {
                 const rowIndex = virtualRow.index;
@@ -243,8 +161,23 @@ const DashboardResultsList = memo(function DashboardResultsList({
                 const link = rowItems[0];
                 return (
                   <div key={link.id} data-index={rowIndex}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
-                    {listCard(link)}
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`,
+                      background: searchCardBg,
+                      border: `1px solid ${searchCardBorder}`,
+                      boxShadow: searchCardShadow,
+                      backdropFilter: `blur(${glass.blur}px)`,
+                      WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                      borderRadius: 12,
+                      overflow: "hidden",
+                    }}>
+                    <LinkItem
+                      link={link}
+                      display={display}
+                      glass={glass}
+                      onRatingChange={onRatingChange}
+                      onEdit={onEditLink}
+                      onContextMenu={onLinkContextMenu}
+                    />
                   </div>
                 );
               })}
@@ -258,7 +191,28 @@ const DashboardResultsList = memo(function DashboardResultsList({
                 return (
                   <div key={rowIndex} data-index={rowIndex}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px`, contain: "layout style paint" }}>
-                    {rowItems.map(link => card(link))}
+                    {rowItems.map(link => (
+                      <div key={link.id}
+                        style={{
+                          background: searchCardBg,
+                          border: `1px solid ${searchCardBorder}`,
+                          boxShadow: searchCardShadow,
+                          backdropFilter: `blur(${glass.blur}px)`,
+                          WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                          borderRadius: 12,
+                          overflow: "hidden",
+                          padding: "3px",
+                        }}>
+                        <LinkItem
+                          link={link}
+                          display={display}
+                          glass={glass}
+                          onRatingChange={onRatingChange}
+                          onEdit={onEditLink}
+                          onContextMenu={onLinkContextMenu}
+                        />
+                      </div>
+                    ))}
                   </div>
                 );
               })}
@@ -900,6 +854,9 @@ export default function Home() {
             textQuery={searchFilters.textQuery ?? ""}
             display={searchDisplay}
             glass={glass}
+            onRatingChange={() => {}}
+            onEditLink={() => {}}
+            onLinkContextMenu={() => {}}
           />
         </div>
 
