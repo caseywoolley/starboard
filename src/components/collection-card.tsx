@@ -41,7 +41,7 @@ export function CollectionCard({
   linksReady?: boolean;
   onRatingChange?: (linkId: string, rating: number) => void;
   onEditLink?: (linkId: string) => void;
-  onLinkContextMenu?: (e: React.MouseEvent, linkId: string) => void;
+  onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
   const previewLinks = links;
   const totalCount = totalCountProp ?? links.length;

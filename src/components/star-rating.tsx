@@ -7,6 +7,8 @@ const STAR_PATH =
 
 const EMPTY_FILL = "rgba(255,255,255,0.08)";
 
+const safeCSS = typeof CSS !== "undefined" ? CSS.escape.bind(CSS) : (s: string) => s;
+
 type StarRatingProps = {
   value: number;
   onChange?: (value: number) => void;
@@ -68,7 +70,7 @@ export function StarRating({
       onMouseLeave={handleMouseLeave}
     >
       <style>{`
-        @keyframes star-bounce-${CSS.escape(instanceId)} {
+        @keyframes star-bounce-${safeCSS(instanceId)} {
           0% { transform: scale(1); }
           50% { transform: scale(1.25); }
           100% { transform: scale(1); }
@@ -89,7 +91,7 @@ export function StarRating({
               cursor: isInteractive ? "pointer" : "default",
               flexShrink: 0,
               animation: bouncing
-                ? `star-bounce-${CSS.escape(instanceId)} 200ms ease-out`
+                ? `star-bounce-${safeCSS(instanceId)} 200ms ease-out`
                 : undefined,
             }}
             onClick={

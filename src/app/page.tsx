@@ -14,11 +14,13 @@ import {
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
+import { LinkEditPanel } from "@/components/link-edit-panel";
+import { LinkContextMenu } from "@/components/link-context-menu";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { getSize } from "@/types";
 import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 import { useStarboard } from "@/lib/starboard-context";
-import { searchLinks as dbSearchLinks } from "@/lib/starboard-db";
+import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
@@ -92,7 +94,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
   glass: GlassTheme;
   onRatingChange: (linkId: string, rating: number) => void;
   onEditLink: (linkId: string) => void;
-  onLinkContextMenu: (e: React.MouseEvent, linkId: string) => void;
+  onLinkContextMenu: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -123,6 +125,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
   const sizeKey = getSize(display);
   const scale = SIZE_SCALES[sizeKey];
   const isList = display.viewMode === "list";
+
   const searchRowHeight = getLinkItemHeight(display) + (isList ? 8 : 0);
   const searchGAP = scale.gap;
   const minCardWidth = (display.showTitle || display.showDescription || display.showRating) ? 160 : scale.favicon + 24;
@@ -259,7 +262,7 @@ const CollectionGrid = memo(function CollectionGrid({
   linksReady: boolean;
   onRatingChange?: (linkId: string, rating: number) => void;
   onEditLink?: (linkId: string) => void;
-  onLinkContextMenu?: (e: React.MouseEvent, linkId: string) => void;
+  onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
   const cards = useMemo(() => {
     const result: Array<{
@@ -371,6 +374,9 @@ export default function Home() {
 
   const [searchMode, setSearchMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; linkId: string; linkUrl: string } | null>(null);
+
   const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
   const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
   const [collectionName, setCollectionName] = useState("");
@@ -385,7 +391,6 @@ export default function Home() {
   const [hasTokens, setHasTokens] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  // Debounce search filters to prevent jank on fast typing
   const [debouncedFilters, setDebouncedFilters] = useState(searchFilters);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -398,7 +403,36 @@ export default function Home() {
     };
   }, [searchFilters]);
 
-  // Defer search computation so layout updates instantly on view switch
+  const allTags = useMemo(
+    () => [...facetsCollection.values()].filter((f) => f.type === "tag").map((f) => f.name),
+    [facetsCollection]
+  );
+
+  const editingLinkData = useMemo(() => {
+    if (!editingLinkId) return null;
+    const l = linksCollection.get(editingLinkId) as any;
+    if (!l) return null;
+    const linkFacets = [...linkFacetsCollection.values()].filter((lf) => lf.linkId === editingLinkId);
+    const allFacets = [...facetsCollection.values()];
+    const tagDefs = allFacets.filter((f) => f.type === "tag");
+    const ratingDef = allFacets.find((f) => f.type === "rating");
+    const rating = ratingDef
+      ? Math.round((linkFacets.find((lf) => lf.facetDefinitionId === ratingDef.id)?.numericValue ?? 0) / 20)
+      : 0;
+    const tagNames = tagDefs
+      .filter((d) => linkFacets.some((lf) => lf.facetDefinitionId === d.id))
+      .map((d) => d.name);
+    return {
+      title: l.title as string,
+      description: l.description as string,
+      url: l.url as string,
+      originalTitle: l.originalTitle as string | null,
+      faviconUrl: l.faviconUrl as string | null,
+      rating,
+      tags: tagNames,
+    };
+  }, [editingLinkId, linksCollection, linkFacetsCollection, facetsCollection]);
+
   const deferredSearchMode = useDeferredValue(searchMode);
 
   const searchResultsData = useMemo(() => {
@@ -868,8 +902,10 @@ export default function Home() {
             display={searchDisplay}
             glass={glass}
             onRatingChange={updateRating}
-            onEditLink={(linkId) => {}}
-            onLinkContextMenu={() => {}}
+            onEditLink={setEditingLinkId}
+            onLinkContextMenu={(e, linkId, linkUrl) => {
+              setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
+            }}
           />
         </div>
 
@@ -913,8 +949,10 @@ export default function Home() {
                   saveLayoutDebounced={saveLayoutDebounced}
                   linksReady={linksReady}
                   onRatingChange={updateRating}
-                  onEditLink={(linkId) => {}}
-                  onLinkContextMenu={() => {}}
+                  onEditLink={setEditingLinkId}
+                  onLinkContextMenu={(e, linkId, linkUrl) => {
+                    setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
+                  }}
                 />
             )}
           </main>
@@ -946,6 +984,39 @@ export default function Home() {
         bg={pendingBg}
         onChangeBg={(partial) => setPendingBg((p) => ({ ...p, ...partial }))}
       />
+
+      {/* Link edit panel */}
+      <LinkEditPanel
+        open={!!editingLinkId}
+        linkId={editingLinkId}
+        linkTitle={editingLinkData?.title ?? ""}
+        linkDescription={editingLinkData?.description ?? ""}
+        linkUrl={editingLinkData?.url ?? ""}
+        linkFaviconUrl={editingLinkData?.faviconUrl ?? null}
+        linkOriginalTitle={editingLinkData?.originalTitle ?? null}
+        linkRating={editingLinkData?.rating ?? 0}
+        linkTags={editingLinkData?.tags ?? []}
+        allTags={allTags}
+        glass={glass}
+        onClose={() => setEditingLinkId(null)}
+        onUpdateLink={updateLink}
+        onUpdateRating={updateRating}
+        onAddTag={addTag}
+        onRemoveTag={removeTag}
+      />
+
+      {/* Link context menu */}
+      {contextMenu && (
+        <LinkContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          linkId={contextMenu.linkId}
+          linkUrl={contextMenu.linkUrl}
+          glass={glass}
+          onEdit={(id) => setEditingLinkId(id)}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
 
       {/* Unsaved changes modal */}
       {showUnsavedModal && (

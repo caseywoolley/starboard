@@ -44,7 +44,7 @@ type LinkItemProps = {
   glass: GlassTheme;
   onRatingChange: (linkId: string, rating: number) => void;
   onEdit?: (linkId: string) => void;
-  onContextMenu?: (e: React.MouseEvent, linkId: string) => void;
+  onContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 };
 
 type InternalProps = LinkItemProps & { scale: Scale };
@@ -107,7 +107,7 @@ const LinkItemList = memo(function LinkItemList({
         onContextMenu
           ? (e) => {
               e.preventDefault();
-              onContextMenu(e, link.id);
+              onContextMenu(e, link.id, link.url);
             }
           : undefined
       }
@@ -270,7 +270,7 @@ const LinkItemCard = memo(function LinkItemCard({
         onContextMenu
           ? (e) => {
               e.preventDefault();
-              onContextMenu(e, link.id);
+              onContextMenu(e, link.id, link.url);
             }
           : undefined
       }
