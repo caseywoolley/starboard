@@ -183,21 +183,30 @@ export function bulkLoad<T extends object>(collection: Collection<T, string>, it
 export function hydrateEssentialsFromLocalStorage(): boolean {
   try {
     let hadData = false;
+
+    // Settings — always try to hydrate if present (this is the fast path for theme + background)
     const s = localStorage.getItem("sb-settings");
     if (s) {
       const parsed = JSON.parse(s);
-      if (parsed.id) { bulkLoad(settingsCollection, [parsed]); hadData = true; }
+      if (parsed && typeof parsed === "object") {
+        // We accept the object even if it doesn't have an id yet (defensive)
+        bulkLoad(settingsCollection, [parsed]);
+        hadData = true;
+      }
     }
+
     const c = localStorage.getItem("sb-collections");
     if (c) {
       const cols = JSON.parse(c);
       if (Array.isArray(cols) && cols.length > 0) { bulkLoad(collectionsCollection, cols); hadData = true; }
     }
+
     const f = localStorage.getItem("sb-facets");
     if (f) {
       const facets = JSON.parse(f);
       if (Array.isArray(facets) && facets.length > 0) { bulkLoad(facetsCollection, facets); hadData = true; }
     }
+
     return hadData;
   } catch (e) {
     console.warn("[sb-db] localStorage hydration failed", e);
@@ -207,10 +216,18 @@ export function hydrateEssentialsFromLocalStorage(): boolean {
 
 export function persistEssentialsToLocalStorage(): void {
   try {
+    // Collections + facets (existing)
     const cols = [...collectionsCollection.values()];
     localStorage.setItem("sb-collections", JSON.stringify(cols));
+
     const facs = [...facetsCollection.values()];
     localStorage.setItem("sb-facets", JSON.stringify(facs));
+
+    // Settings — also persist here for the fast synchronous boot path
+    const settingsRows = [...settingsCollection.values()];
+    if (settingsRows.length > 0) {
+      localStorage.setItem("sb-settings", JSON.stringify(settingsRows[0]));
+    }
   } catch (e) {
     console.warn("[sb-db] localStorage persist failed", e);
   }

@@ -186,7 +186,10 @@ export const userSettings = sqliteTable(
       .$defaultFn(() => crypto.randomUUID()),
     userId: text("user_id").notNull(),
     backgroundImage: text("background_image"),
-    backgroundOverlayOpacity: integer("background_overlay_opacity").notNull().default(40),
+    // Signed tint: positive = darken with black, negative = lighten with white, 0 = no tint
+    backgroundOverlayOpacity: integer("background_overlay_opacity").notNull().default(0),
+    // Extra blur on the background image (px)
+    backgroundBlur: integer("background_blur").notNull().default(0),
     gridColumns: integer("grid_columns").notNull().default(6),
     theme: text("theme").notNull().default("glass-dark"),
     glassOpacity: integer("glass_opacity").notNull().default(75),

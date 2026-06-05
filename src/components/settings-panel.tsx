@@ -14,6 +14,7 @@ type GlassSettings = {
 type BgSettings = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
+  backgroundBlur?: number;
 };
 
 type SettingsPanelProps = {
@@ -87,7 +88,14 @@ export function SettingsPanel({
             <BackgroundPickerInline
               currentImage={bg.backgroundImage}
               currentOpacity={bg.backgroundOverlayOpacity}
-              onChange={(image, opacity) => onChangeBg({ backgroundImage: image, backgroundOverlayOpacity: opacity })}
+              currentBlur={(bg as any).backgroundBlur ?? 0}
+              onChange={(image, opacity, blur) => 
+                onChangeBg({ 
+                  backgroundImage: image, 
+                  backgroundOverlayOpacity: opacity, 
+                  backgroundBlur: blur 
+                } as any)
+              }
               onOpenPicker={() => {}}
             />
           </div>
@@ -203,22 +211,24 @@ export function SettingsPanel({
 function BackgroundPickerInline({
   currentImage,
   currentOpacity,
+  currentBlur = 0,
   onChange,
   onOpenPicker,
 }: {
   currentImage: string | null;
   currentOpacity: number;
-  onChange: (image: string | null, opacity: number) => void;
+  currentBlur?: number;
+  onChange: (image: string | null, opacity: number, blur: number) => void;
   onOpenPicker: () => void;
 }) {
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
-  const originalRef = useState({ image: currentImage, opacity: currentOpacity });
+  const originalRef = useState({ image: currentImage, opacity: currentOpacity, blur: currentBlur });
 
   return (
     <>
       <button
         onClick={() => {
-          originalRef[1]({ image: currentImage, opacity: currentOpacity });
+          originalRef[1]({ image: currentImage, opacity: currentOpacity, blur: currentBlur });
           setLocalPickerOpen(true);
         }}
         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/8 transition-colors"
@@ -234,16 +244,20 @@ function BackgroundPickerInline({
         </div>
         <div className="flex-1 text-left">
           <span className="text-[12px] text-white/70 block">Change Background</span>
-          <span className="text-[10px] text-white/30">{currentOpacity}% overlay</span>
+          <span className="text-[10px] text-white/30">
+            {currentOpacity === 0 ? "No tint" : currentOpacity > 0 ? `+${currentOpacity}% darken` : `${currentOpacity}% lighten`}
+            {currentBlur > 0 ? ` · ${currentBlur}px blur` : ""}
+          </span>
         </div>
       </button>
       {localPickerOpen && (
         <BackgroundPicker
           currentImage={currentImage}
           currentOpacity={currentOpacity}
-          onChange={(image, opacity) => onChange(image, opacity)}
+          currentBlur={currentBlur}
+          onChange={(image, opacity, blur) => onChange(image, opacity, blur)}
           onCancel={() => {
-            onChange(originalRef[0].image, originalRef[0].opacity);
+            onChange(originalRef[0].image, originalRef[0].opacity, originalRef[0].blur);
             setLocalPickerOpen(false);
           }}
           onClose={() => setLocalPickerOpen(false)}

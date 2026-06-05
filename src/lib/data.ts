@@ -22,6 +22,7 @@ export type SmartCollection = {
 export type SettingsData = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
+  backgroundBlur?: number;   // new: px of blur on background image
   theme: string;
   glassOpacity: number;
   glassBlur: number;
@@ -241,7 +242,8 @@ export function saveSettings(payload: Partial<SettingsData>): SettingsData {
       .values({
         userId: TEMP_USER_ID,
         backgroundImage: payload.backgroundImage ?? null,
-        backgroundOverlayOpacity: payload.backgroundOverlayOpacity ?? 40,
+        backgroundOverlayOpacity: payload.backgroundOverlayOpacity ?? 0,
+        backgroundBlur: payload.backgroundBlur ?? 0,
         gridColumns: 6,
         theme: payload.theme ?? "glass-dark",
         glassOpacity: payload.glassOpacity ?? 75,
@@ -256,6 +258,7 @@ export function saveSettings(payload: Partial<SettingsData>): SettingsData {
     return {
       backgroundImage: inserted.backgroundImage,
       backgroundOverlayOpacity: inserted.backgroundOverlayOpacity,
+      backgroundBlur: inserted.backgroundBlur,
       theme: inserted.theme,
       glassOpacity: inserted.glassOpacity,
       glassBlur: inserted.glassBlur,
@@ -268,6 +271,7 @@ export function saveSettings(payload: Partial<SettingsData>): SettingsData {
     .set({
       backgroundImage: payload.backgroundImage !== undefined ? payload.backgroundImage : existing.backgroundImage,
       backgroundOverlayOpacity: payload.backgroundOverlayOpacity ?? existing.backgroundOverlayOpacity,
+      backgroundBlur: payload.backgroundBlur ?? existing.backgroundBlur,
       theme: payload.theme ?? existing.theme,
       glassOpacity: payload.glassOpacity ?? existing.glassOpacity,
       glassBlur: payload.glassBlur ?? existing.glassBlur,
@@ -281,6 +285,7 @@ export function saveSettings(payload: Partial<SettingsData>): SettingsData {
   return {
     backgroundImage: updated.backgroundImage,
     backgroundOverlayOpacity: updated.backgroundOverlayOpacity,
+    backgroundBlur: updated.backgroundBlur,
     theme: updated.theme,
     glassOpacity: updated.glassOpacity,
     glassBlur: updated.glassBlur,

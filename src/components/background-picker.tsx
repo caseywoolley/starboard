@@ -21,39 +21,52 @@ const PRESETS = [
 export function BackgroundPicker({
   currentImage,
   currentOpacity,
+  currentBlur = 0,
   onChange,
   onCancel,
   onClose,
 }: {
   currentImage: string | null;
   currentOpacity: number;
-  onChange: (image: string | null, opacity: number) => void;
+  currentBlur?: number;
+  onChange: (image: string | null, opacity: number, blur: number) => void;
   onCancel: () => void;
   onClose: () => void;
 }) {
   const [url, setUrl] = useState(currentImage ?? "");
   const [opacity, setOpacity] = useState(currentOpacity);
-  const hasChanges = url !== (currentImage ?? "") || opacity !== currentOpacity;
+  const [blur, setBlur] = useState(currentBlur);
+
+  const hasChanges =
+    url !== (currentImage ?? "") ||
+    opacity !== currentOpacity ||
+    blur !== currentBlur;
 
   function handleSelect(newUrl: string) {
     setUrl(newUrl);
-    onChange(newUrl, opacity);
+    onChange(newUrl, opacity, blur);
   }
 
   function handleOpacityChange(val: number) {
     setOpacity(val);
-    onChange(url || null, val);
+    onChange(url || null, val, blur);
   }
 
   function handleUrlChange(val: string) {
     setUrl(val);
-    onChange(val || null, opacity);
+    onChange(val || null, opacity, blur);
+  }
+
+  function handleBlurChange(val: number) {
+    setBlur(val);
+    onChange(url || null, opacity, val);
   }
 
   function handleCancel() {
     setUrl(currentImage ?? "");
     setOpacity(currentOpacity);
-    onChange(currentImage ?? null, currentOpacity);
+    setBlur(currentBlur);
+    onChange(currentImage ?? null, currentOpacity, currentBlur);
     onCancel();
   }
 
@@ -70,21 +83,49 @@ export function BackgroundPicker({
         />
       </div>
 
-      {/* Opacity slider */}
+      {/* Darkness / Lightness slider (signed) — center is neutral */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] text-white/40">Darkness</span>
-          <span className="text-[11px] text-white/40">{opacity}%</span>
+          <span className="text-[11px] text-white/40">Darkness / Lightness</span>
+          <span className="text-[11px] text-white/40">
+            {opacity === 0 ? "0" : opacity > 0 ? `+${opacity}` : opacity}%
+          </span>
         </div>
         <input
           type="range"
-          min={0}
-          max={80}
+          min={-100}
+          max={100}
+          step={1}
           value={opacity}
           onChange={(e) => handleOpacityChange(Number(e.target.value))}
           className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
           style={{
-            background: `linear-gradient(to right, #3b82f6 ${(opacity / 80) * 100}%, rgba(255,255,255,0.1) ${(opacity / 80) * 100}%)`,
+            background: `linear-gradient(to right, #fff 0%, rgba(255,255,255,0.25) 48%, #3b82f6 52%, #3b82f6 100%)`,
+          }}
+        />
+        <div className="flex justify-between text-[9px] text-white/35 mt-0.5">
+          <span>Lighten</span>
+          <span className="text-white/20">0</span>
+          <span>Darken</span>
+        </div>
+      </div>
+
+      {/* Background Blur slider */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] text-white/40">Background Blur</span>
+          <span className="text-[11px] text-white/40">{blur}px</span>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={40}
+          step={1}
+          value={blur}
+          onChange={(e) => handleBlurChange(Number(e.target.value))}
+          className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+          style={{
+            background: `linear-gradient(to right, #3b82f6 ${(blur / 40) * 100}%, rgba(255,255,255,0.1) ${(blur / 40) * 100}%)`,
           }}
         />
       </div>

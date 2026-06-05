@@ -205,6 +205,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
 
       try {
         const res = await fetch("/api/preload");
+        if (!res.ok) {
+          throw new Error(`preload HTTP ${res.status}`);
+        }
         const data = await res.json();
         if (cancelled) return;
 
@@ -214,11 +217,13 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateLinkFacets(data.linkFacets ?? []);
         hydrateSettings(data.settings ?? null);
         persistSettings(data.settings);
-        persistEssentialsToLocalStorage();
+        persistEssentialsToLocalStorage();   // ensures latest settings (incl. backgroundBlur) are in localStorage for next boot
 
         updatePreloadCache(data).catch(() => {});
       } catch (e) {
-        console.error("[sb] preload error:", e);
+        // Do not crash the app. We already hydrated whatever we had from cache.
+        // This is expected during schema drift in dev or temporary network issues.
+        console.warn("[sb] /api/preload failed (continuing from cache):", e);
       }
 
       if (!cancelled) setLinksReady(true);
@@ -361,7 +366,23 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const updated = await res.json();
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      console.error("[saveSettings] server error", res.status, text);
+      throw new Error(`Failed to save settings (${res.status})`);
+    }
+
+    let updated: any;
+    try {
+      updated = await res.json();
+    } catch {
+      // Fallback: the response had no body (or invalid JSON).
+      // Merge payload into the local copy so the UI doesn't break.
+      const existingRow = [...settingsCollection.values()][0];
+      updated = { ...(existingRow || {}), ...payload };
+    }
+
     const existing = [...settingsCollection.values()];
     if (existing.length > 0) {
       settingsCollection.update(existing[0].id, (draft) => {

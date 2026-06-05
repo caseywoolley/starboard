@@ -389,7 +389,11 @@ export default function Home() {
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [showSettings, setShowSettings] = useState(false);
   const [pendingGlass, setPendingGlass] = useState({ theme: "glass-dark" as "glass-dark" | "glass-light", opacity: 75, blur: 20, shadow: 30 });
-  const [pendingBg, setPendingBg] = useState({ backgroundImage: null as string | null, backgroundOverlayOpacity: 55 });
+  const [pendingBg, setPendingBg] = useState({ 
+    backgroundImage: null as string | null, 
+    backgroundOverlayOpacity: 0,    // signed: >0 = darken with black, <0 = lighten with white, 0 = no tint
+    backgroundBlur: 0               // px of blur applied to the background image
+  });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
@@ -462,7 +466,11 @@ export default function Home() {
       glassBlur: settingsData.glassBlur ?? 20,
     });
     setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: (settingsData as any).glassShadow ?? 30 });
-    setPendingBg({ backgroundImage: settingsData.backgroundImage, backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55 });
+    setPendingBg({ 
+      backgroundImage: settingsData.backgroundImage, 
+      backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 0,
+      backgroundBlur: (settingsData as any).backgroundBlur ?? 0,
+    });
   }, [settingsData]);
 
   useEffect(() => {
@@ -692,7 +700,16 @@ export default function Home() {
     }
     document.documentElement.style.setProperty("--sb-bg", bgImage ? `url(${bgImage})` : "none");
   }, [bgImage]);
-  const overlayOpacity = (pendingBg.backgroundOverlayOpacity ?? 40) / 100;
+  // Signed overlay: positive = black tint (darken), negative = white tint (lighten), 0 = no tint
+  const rawOverlay = pendingBg.backgroundOverlayOpacity ?? 0;
+  const overlayAmount = Math.abs(rawOverlay) / 100;
+  const overlayColor = rawOverlay > 0 
+    ? `rgba(0, 0, 0, ${overlayAmount})` 
+    : rawOverlay < 0 
+      ? `rgba(255, 255, 255, ${overlayAmount})` 
+      : 'transparent';
+
+  const bgBlur = pendingBg.backgroundBlur ?? 0;
   const glassOpacity = pendingGlass.opacity ?? 75;
   const glassBlur = pendingGlass.blur ?? 20;
   const glassShadow = (pendingGlass.shadow ?? 30) / 100;
@@ -713,14 +730,15 @@ export default function Home() {
         suppressHydrationWarning
         className="fixed inset-0 bg-cover bg-center bg-no-repeat"
         style={{
-            backgroundImage: `var(--sb-bg, none)`,
+          backgroundImage: `var(--sb-bg, none)`,
           opacity: bgImage ? 1 : 0,
+          filter: bgBlur > 0 ? `blur(${bgBlur}px)` : undefined,
         }}
       />
-      {/* Dark overlay */}
+      {/* Tint overlay: black to darken, white to lighten (0 = neutral) */}
       <div
         className="fixed inset-0 pointer-events-none z-0"
-        style={{ background: `rgba(0, 0, 0, ${overlayOpacity})` }}
+        style={{ background: overlayColor }}
       />
 
       {/* Content */}
@@ -941,7 +959,8 @@ export default function Home() {
                 glassShadow: pendingGlass.shadow,
                 backgroundImage: pendingBg.backgroundImage,
                 backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
-              });
+                backgroundBlur: pendingBg.backgroundBlur,
+              } as any);
             }
           setShowSettings(false);
           setOriginalSettings(null);
