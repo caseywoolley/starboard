@@ -96,7 +96,7 @@ export function createCollection(payload: {
           showDates: false,
           showVisitCount: false,
           showSource: false,
-          faviconSize: "sm",
+          size: "sm",
         }
       ),
       layoutPosition: payload.layoutPosition ? JSON.stringify(payload.layoutPosition) : null,

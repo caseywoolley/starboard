@@ -16,6 +16,7 @@ import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
 import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
+import { getSize } from "@/types";
 import { useStarboard } from "@/lib/starboard-context";
 import { searchLinks as dbSearchLinks } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
@@ -43,12 +44,12 @@ const defaultDisplay: DisplaySettings = {
   viewMode: "list",
   showFavicon: true,
   showTitle: true,
-  showDescription: false,
-  showRating: false,
-  showDates: false,
-  showVisitCount: false,
+  showDescription: true,
+  showRating: true,
+  showDates: true,
+  showVisitCount: true,
   showSource: false,
-  faviconSize: "sm",
+  size: "sm",
 };
 
 const defaultFilters: FilterRules = {
@@ -126,8 +127,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
     : `0 4px 16px rgba(0, 0, 0, ${glass.shadowValue}), inset 0 1px 0 rgba(255, 255, 255, ${opacityPct * 0.05})`;
 
   const searchGAP = 2;
-  const cardFavSize = CARD_FAV_SIZES[display.faviconSize ?? "sm"];
-  const listFavSize = LIST_FAV_SIZES[display.faviconSize ?? "sm"];
+  const cardFavSize = CARD_FAV_SIZES[getSize(display)];
+  const listFavSize = LIST_FAV_SIZES[getSize(display)];
   const descH = display.showDescription ? 20 : 0;
   const metaH = (display.showRating || display.showVisitCount || display.showDates || display.showSource) ? 18 : 0;
   const listRowH = 48;
@@ -633,7 +634,7 @@ export default function Home() {
     }));
   }
 
-  function toggleDisplay(key: keyof Omit<DisplaySettings, "viewMode" | "faviconSize">) {
+  function toggleDisplay(key: keyof Omit<DisplaySettings, "viewMode" | "size" | "faviconSize">) {
     setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
   }
 

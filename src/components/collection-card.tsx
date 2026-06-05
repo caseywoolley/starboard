@@ -4,6 +4,7 @@ import { useRef, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { FaviconImage } from "@/components/favicon";
 import type { DisplaySettings, FilterRules } from "@/types";
+import { getSize } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
 
 const CARD_FAV_SIZES = { sm: 16, md: 32, lg: 64 } as const;
@@ -82,8 +83,8 @@ export function CollectionCard({
     ? `rgba(255, 255, 255, ${opacityPct * 0.27})`
     : `rgba(255, 255, 255, ${opacityPct * 0.16})`);
 
-  const listFavSize = LIST_FAV_SIZES[ds.faviconSize ?? "sm"];
-  const cardFavSize = CARD_FAV_SIZES[ds.faviconSize ?? "sm"];
+  const listFavSize = LIST_FAV_SIZES[getSize(ds)];
+  const cardFavSize = CARD_FAV_SIZES[getSize(ds)];
 
   // Virtual scroll setup
   const scrollRef = useRef<HTMLDivElement>(null);

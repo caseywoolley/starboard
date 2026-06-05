@@ -64,7 +64,7 @@ function matchViewCommand(input: string): MatchResult {
     const token: ViewSettingToken = {
       type: "view-setting",
       id: crypto.randomUUID(),
-      setting: "faviconSize",
+      setting: "size",
       value: sizeMatch[2].toLowerCase(),
     };
     return { token, consumed: sizeMatch[0] };

@@ -10,7 +10,7 @@ const defaultDisplay: DisplaySettings = {
   showDates: false,
   showVisitCount: false,
   showSource: false,
-  faviconSize: "sm",
+  size: "sm",
 };
 
 export function compileTokens(
@@ -111,8 +111,8 @@ export function compileTokens(
       case "view-setting":
         if (token.setting === "viewMode") {
           display.viewMode = token.value as DisplaySettings["viewMode"];
-        } else if (token.setting === "faviconSize") {
-          display.faviconSize = token.value as DisplaySettings["faviconSize"];
+        } else if (token.setting === "size" || token.setting === "faviconSize") {
+          display.size = token.value as DisplaySettings["size"];
         }
         break;
     }

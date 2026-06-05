@@ -55,10 +55,16 @@ export type DisplaySettings = {
   showDates: boolean;
   showVisitCount: boolean;
   showSource: boolean;
+  size?: "sm" | "md" | "lg";
+  /** @deprecated Use size instead */
   faviconSize?: "sm" | "md" | "lg";
   theme?: "dark" | "light";
   opacity?: number;
 };
+
+export function getSize(ds: DisplaySettings): "sm" | "md" | "lg" {
+  return ds.size ?? ds.faviconSize ?? "sm";
+}
 
 export type FilterRules = {
   textQuery?: string;

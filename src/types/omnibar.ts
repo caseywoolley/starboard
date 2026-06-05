@@ -59,7 +59,7 @@ export type SortToken = {
 export type ViewSettingToken = {
   type: "view-setting";
   id: string;
-  setting: "viewMode" | "faviconSize";
+  setting: "viewMode" | "size" | "faviconSize";
   value: string;
 };
 
