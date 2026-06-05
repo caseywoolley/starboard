@@ -245,6 +245,9 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts,
   saveLayoutDebounced,
   linksReady,
+  onRatingChange,
+  onEditLink,
+  onLinkContextMenu,
 }: {
   collections: any[];
   onEdit: (id: string, name: string) => void;
@@ -254,6 +257,9 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
   linksReady: boolean;
+  onRatingChange?: (linkId: string, rating: number) => void;
+  onEditLink?: (linkId: string) => void;
+  onLinkContextMenu?: (e: React.MouseEvent, linkId: string) => void;
 }) {
   const cards = useMemo(() => {
     const result: Array<{
@@ -304,13 +310,16 @@ const CollectionGrid = memo(function CollectionGrid({
       {cards.map(({ key, collection, previewLinks, totalCount }) => (
         <div key={key} className="collection-grid-item">
            <CollectionCard
-             collection={collection}
-             links={previewLinks}
-             totalCount={totalCount}
-             onEdit={(id) => onEdit(id, collection.name)}
-             glass={glass}
-             linksReady={linksReady}
-           />
+              collection={collection}
+              links={previewLinks}
+              totalCount={totalCount}
+              onEdit={(id) => onEdit(id, collection.name)}
+              glass={glass}
+              linksReady={linksReady}
+              onRatingChange={onRatingChange}
+              onEditLink={onEditLink}
+              onLinkContextMenu={onLinkContextMenu}
+            />
         </div>
       ))}
     </ReactGridLayout>
@@ -330,6 +339,10 @@ export default function Home() {
     saveSettings,
     isReady,
     linksReady,
+    updateRating,
+    updateLink,
+    addTag,
+    removeTag,
   } = useStarboard();
 
   const [collections, setCollections] = useState<any[]>(queryCollections);
@@ -854,8 +867,8 @@ export default function Home() {
             textQuery={searchFilters.textQuery ?? ""}
             display={searchDisplay}
             glass={glass}
-            onRatingChange={() => {}}
-            onEditLink={() => {}}
+            onRatingChange={updateRating}
+            onEditLink={(linkId) => {}}
             onLinkContextMenu={() => {}}
           />
         </div>
@@ -887,19 +900,22 @@ export default function Home() {
           <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
             {!searchMode && (
                <CollectionGrid
-                 collections={collections}
-                 onEdit={(id, name) => {
-                   setSearchMode(true);
-                   setEditingId(id);
-                   setCollectionName(name || "");
-                 }}
-                 glass={glass}
-                 gridWidth={gridWidth}
-                 gridCols={gridCols}
-                 collectionLayouts={collectionLayouts}
-                 saveLayoutDebounced={saveLayoutDebounced}
-                 linksReady={linksReady}
-               />
+                  collections={collections}
+                  onEdit={(id, name) => {
+                    setSearchMode(true);
+                    setEditingId(id);
+                    setCollectionName(name || "");
+                  }}
+                  glass={glass}
+                  gridWidth={gridWidth}
+                  gridCols={gridCols}
+                  collectionLayouts={collectionLayouts}
+                  saveLayoutDebounced={saveLayoutDebounced}
+                  linksReady={linksReady}
+                  onRatingChange={updateRating}
+                  onEditLink={(linkId) => {}}
+                  onLinkContextMenu={() => {}}
+                />
             )}
           </main>
         )}

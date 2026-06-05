@@ -46,6 +46,7 @@ export async function PATCH(
     "description",
     "isPublic",
     "source",
+    "originalTitle",
   ] as const;
 
   const updates: Record<string, unknown> = {};

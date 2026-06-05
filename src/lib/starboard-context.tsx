@@ -23,6 +23,7 @@ import {
   linksCollection,
   collectionsCollection,
   facetsCollection,
+  linkFacetsCollection,
   settingsCollection,
   domainFaviconsCollection,
   getDomainFavicon,
@@ -78,6 +79,10 @@ interface StarboardContextValue {
   deleteCollection: (id: string) => Promise<void>;
   saveLayout: (updates: any[]) => Promise<void>;
   saveSettings: (payload: any) => Promise<any>;
+  updateLink: (id: string, data: { title?: string; description?: string; originalTitle?: string }) => Promise<any>;
+  updateRating: (linkId: string, rating: number) => Promise<void>;
+  addTag: (linkId: string, tagName: string) => Promise<any>;
+  removeTag: (linkId: string, tagName: string) => Promise<void>;
   isReady: boolean;
   linksReady: boolean;
   getDomainFavicon: (domain: string) => DomainFaviconRecord | undefined;
@@ -445,6 +450,84 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     bustFaviconCache(domain);
   }, []);
 
+  const updateLink = useCallback(async (id: string, data: { title?: string; description?: string; originalTitle?: string }) => {
+    const res = await fetch(`/api/links/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error("Failed to update link");
+    const updated = await res.json();
+    linksCollection.update(id, (draft) => {
+      Object.assign(draft, updated);
+    });
+    return updated;
+  }, []);
+
+  const updateRating = useCallback(async (linkId: string, rating: number) => {
+    const res = await fetch(`/api/links/${linkId}/rating`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating }),
+    });
+    if (!res.ok) throw new Error("Failed to update rating");
+    const ratingDef = [...facetsCollection.values()].find(
+      (f) => f.name === "Rating" && f.type === "rating"
+    );
+    if (ratingDef) {
+      const existingFacet = [...linkFacetsCollection.values()].find(
+        (lf) => lf.linkId === linkId && lf.facetDefinitionId === ratingDef.id
+      );
+      if (rating === 0) {
+        if (existingFacet) {
+          linkFacetsCollection.delete(existingFacet.id);
+        }
+      } else {
+        if (existingFacet) {
+          linkFacetsCollection.update(existingFacet.id, (draft) => {
+            draft.numericValue = rating * 20;
+          });
+        }
+      }
+    }
+  }, []);
+
+  const addTag = useCallback(async (linkId: string, tagName: string) => {
+    const res = await fetch(`/api/links/${linkId}/tags`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tagName }),
+    });
+    if (!res.ok) throw new Error("Failed to add tag");
+    const linkFacet = await res.json();
+    linkFacetsCollection.insert({
+      id: linkFacet.id,
+      linkId: linkFacet.linkId,
+      facetDefinitionId: linkFacet.facetDefinitionId,
+      numericValue: null,
+      textContent: null,
+    });
+    return linkFacet;
+  }, []);
+
+  const removeTag = useCallback(async (linkId: string, tagName: string) => {
+    const res = await fetch(`/api/links/${linkId}/tags/${encodeURIComponent(tagName)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) throw new Error("Failed to remove tag");
+    const tagDef = [...facetsCollection.values()].find(
+      (f) => f.name === tagName && f.type === "tag"
+    );
+    if (tagDef) {
+      const existingFacet = [...linkFacetsCollection.values()].find(
+        (lf) => lf.linkId === linkId && lf.facetDefinitionId === tagDef.id
+      );
+      if (existingFacet) {
+        linkFacetsCollection.delete(existingFacet.id);
+      }
+    }
+  }, []);
+
   const value = useMemo(
     (): StarboardContextValue => ({
       collections: snapshot.collections,
@@ -456,6 +539,10 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       deleteCollection,
       saveLayout,
       saveSettings,
+      updateLink,
+      updateRating,
+      addTag,
+      removeTag,
       isReady,
       linksReady,
       getDomainFavicon,
@@ -464,7 +551,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       toggleFaviconSource,
       removeCustomFavicon,
     }),
-    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
+    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, updateLink, updateRating, addTag, removeTag, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
   );
 
   return (
