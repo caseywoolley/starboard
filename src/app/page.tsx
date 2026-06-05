@@ -979,6 +979,7 @@ export default function Home() {
         }}
         onOpen={() => setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } })}
         glass={pendingGlass}
+        glassTheme={glass}
         onChangeGlass={(partial) => setPendingGlass((p) => ({ ...p, ...partial }))}
         original={originalSettings}
         bg={pendingBg}

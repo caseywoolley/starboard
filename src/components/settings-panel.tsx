@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ImageIcon, XIcon, SunIcon, MoonIcon } from "@/components/icons";
 import { BackgroundPicker } from "@/components/background-picker";
+import type { GlassTheme } from "@/lib/glass-theme";
 
 type GlassSettings = {
   theme: "glass-dark" | "glass-light";
@@ -22,6 +23,7 @@ type SettingsPanelProps = {
   onClose: (save: boolean) => void;
   onOpen: (original: { glass: GlassSettings; bg: BgSettings }) => void;
   glass: GlassSettings;
+  glassTheme: GlassTheme;
   onChangeGlass: (g: Partial<GlassSettings>) => void;
   original: { glass: GlassSettings; bg: BgSettings } | null;
   bg: BgSettings;
@@ -33,6 +35,7 @@ export function SettingsPanel({
   onClose,
   onOpen,
   glass,
+  glassTheme,
   onChangeGlass,
   original,
   bg,
@@ -66,25 +69,28 @@ export function SettingsPanel({
         className="fixed top-0 right-0 h-full z-40 w-80 flex flex-col transition-transform duration-300 ease-out"
         style={{
           transform: open ? "translateX(0)" : "translateX(100%)",
-          background: "var(--sb-bg-surface)",
-          borderLeft: "1px solid var(--sb-border)",
-          boxShadow: "-8px 0 32px rgba(0,0,0,0.2)",
+          background: glassTheme.panelBg,
+          borderLeft: `1px solid ${glassTheme.panelBorder}`,
+          boxShadow: `-8px 0 32px rgba(0,0,0,${glassTheme.shadowValue * 0.5})`,
         }}
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <h2 className="text-[14px] font-semibold text-white">Appearance</h2>
+        <div className="flex items-center justify-between px-5 py-4" style={{ borderBottom: `1px solid ${glassTheme.dividerColor}` }}>
+          <h2 className="text-[14px] font-semibold" style={{ color: glassTheme.panelText }}>Appearance</h2>
           <button
             onClick={() => onClose(true)}
-            className="p-1.5 rounded-lg text-white/40 hover:text-white/70 hover:bg-white/5 transition-colors"
+            className="p-1.5 rounded-lg transition-colors"
+            style={{ color: glassTheme.panelTextMuted }}
+            onMouseEnter={(e) => e.currentTarget.style.color = glassTheme.panelText}
+            onMouseLeave={(e) => e.currentTarget.style.color = glassTheme.panelTextMuted}
           >
             <XIcon className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6 custom-scrollbar">
           {/* Background Section */}
           <div>
-            <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold mb-3">Background</h3>
+            <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Background</h3>
             <BackgroundPickerInline
               currentImage={bg.backgroundImage}
               currentOpacity={bg.backgroundOverlayOpacity}
@@ -97,20 +103,21 @@ export function SettingsPanel({
                 } as any)
               }
               onOpenPicker={() => {}}
+              glassTheme={glassTheme}
             />
           </div>
 
           {/* Theme */}
           <div>
-            <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold mb-3">Theme</h3>
+            <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Theme</h3>
             <div className="flex gap-2">
               <button
                 onClick={() => onChangeGlass({ theme: "glass-dark" })}
                 className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl border transition-colors"
                 style={{
-                  background: glass.theme === "glass-dark" ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.04)",
-                  borderColor: glass.theme === "glass-dark" ? "rgba(59,130,246,0.3)" : "rgba(255,255,255,0.06)",
-                  color: glass.theme === "glass-dark" ? "#93bbfd" : "var(--sb-text-tertiary)",
+                  background: glass.theme === "glass-dark" ? "rgba(59,130,246,0.15)" : glassTheme.panelInputBg,
+                  borderColor: glass.theme === "glass-dark" ? "rgba(59,130,246,0.3)" : glassTheme.panelInputBorder,
+                  color: glass.theme === "glass-dark" ? "#93bbfd" : glassTheme.panelTextMuted,
                 }}
               >
                 <MoonIcon className="w-4 h-4" />
@@ -120,9 +127,9 @@ export function SettingsPanel({
                 onClick={() => onChangeGlass({ theme: "glass-light" })}
                 className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl border transition-colors"
                 style={{
-                  background: glass.theme === "glass-light" ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.04)",
-                  borderColor: glass.theme === "glass-light" ? "rgba(59,130,246,0.3)" : "rgba(255,255,255,0.06)",
-                  color: glass.theme === "glass-light" ? "#93bbfd" : "var(--sb-text-tertiary)",
+                  background: glass.theme === "glass-light" ? "rgba(59,130,246,0.15)" : glassTheme.panelInputBg,
+                  borderColor: glass.theme === "glass-light" ? "rgba(59,130,246,0.3)" : glassTheme.panelInputBorder,
+                  color: glass.theme === "glass-light" ? "#93bbfd" : glassTheme.panelTextMuted,
                 }}
               >
                 <SunIcon className="w-4 h-4" />
@@ -134,8 +141,8 @@ export function SettingsPanel({
           {/* Opacity */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Opacity</h3>
-              <span className="text-[11px] text-white/40">{glass.opacity}%</span>
+              <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Opacity</h3>
+              <span className="text-[11px]" style={{ color: glassTheme.panelTextMuted }}>{glass.opacity}%</span>
             </div>
             <input
               type="range"
@@ -145,7 +152,7 @@ export function SettingsPanel({
               onChange={(e) => onChangeGlass({ opacity: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${((glass.opacity - 20) / 75) * 100}%, rgba(255,255,255,0.1) ${((glass.opacity - 20) / 75) * 100}%)`,
+                background: `linear-gradient(to right, #3b82f6 ${((glass.opacity - 20) / 75) * 100}%, ${glassTheme.panelInputBg} ${((glass.opacity - 20) / 75) * 100}%)`,
               }}
             />
           </div>
@@ -153,8 +160,8 @@ export function SettingsPanel({
           {/* Blur */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Blur</h3>
-              <span className="text-[11px] text-white/40">{glass.blur}px</span>
+              <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Blur</h3>
+              <span className="text-[11px]" style={{ color: glassTheme.panelTextMuted }}>{glass.blur}px</span>
             </div>
             <input
               type="range"
@@ -164,7 +171,7 @@ export function SettingsPanel({
               onChange={(e) => onChangeGlass({ blur: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${(glass.blur / 40) * 100}%, rgba(255,255,255,0.1) ${(glass.blur / 40) * 100}%)`,
+                background: `linear-gradient(to right, #3b82f6 ${(glass.blur / 40) * 100}%, ${glassTheme.panelInputBg} ${(glass.blur / 40) * 100}%)`,
               }}
             />
           </div>
@@ -172,8 +179,8 @@ export function SettingsPanel({
           {/* Shadow */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[11px] uppercase tracking-wider text-white/30 font-semibold">Shadow</h3>
-              <span className="text-[11px] text-white/40">{glass.shadow}%</span>
+              <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Shadow</h3>
+              <span className="text-[11px]" style={{ color: glassTheme.panelTextMuted }}>{glass.shadow}%</span>
             </div>
             <input
               type="range"
@@ -183,7 +190,7 @@ export function SettingsPanel({
               onChange={(e) => onChangeGlass({ shadow: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${(glass.shadow / 100) * 100}%, rgba(255,255,255,0.1) ${(glass.shadow / 100) * 100}%)`,
+                background: `linear-gradient(to right, #3b82f6 ${(glass.shadow / 100) * 100}%, ${glassTheme.panelInputBg} ${(glass.shadow / 100) * 100}%)`,
               }}
             />
           </div>
@@ -194,9 +201,9 @@ export function SettingsPanel({
               onClick={handleReset}
               className="w-full py-2.5 rounded-xl text-[12px] font-medium transition-colors"
               style={{
-                background: "rgba(255,255,255,0.06)",
-                color: "var(--sb-text-secondary)",
-                border: "1px solid rgba(255,255,255,0.08)",
+                background: glassTheme.panelInputBg,
+                color: glassTheme.panelTextSecondary,
+                border: `1px solid ${glassTheme.panelInputBorder}`,
               }}
             >
               Cancel All Changes
@@ -214,12 +221,14 @@ function BackgroundPickerInline({
   currentBlur = 0,
   onChange,
   onOpenPicker,
+  glassTheme,
 }: {
   currentImage: string | null;
   currentOpacity: number;
   currentBlur?: number;
   onChange: (image: string | null, opacity: number, blur: number) => void;
   onOpenPicker: () => void;
+  glassTheme: GlassTheme;
 }) {
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
   const originalRef = useState({ image: currentImage, opacity: currentOpacity, blur: currentBlur });
@@ -231,20 +240,24 @@ function BackgroundPickerInline({
           originalRef[1]({ image: currentImage, opacity: currentOpacity, blur: currentBlur });
           setLocalPickerOpen(true);
         }}
-        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/8 transition-colors"
+        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors"
+        style={{
+          borderColor: glassTheme.panelInputBorder,
+          background: glassTheme.panelInputBg,
+        }}
       >
-        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-white/10">
+        <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0" style={{ background: glassTheme.panelInputBg }}>
           {currentImage ? (
             <img src={currentImage} alt="" className="w-full h-full object-cover" />
           ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <ImageIcon className="w-4 h-4 text-white/30" />
+            <div className="w-full h-full flex items-center justify-center" style={{ color: glassTheme.panelTextMuted }}>
+              <ImageIcon className="w-4 h-4" />
             </div>
           )}
         </div>
         <div className="flex-1 text-left">
-          <span className="text-[12px] text-white/70 block">Change Background</span>
-          <span className="text-[10px] text-white/30">
+          <span className="text-[12px] block" style={{ color: glassTheme.panelText }}>Change Background</span>
+          <span className="text-[10px]" style={{ color: glassTheme.panelTextMuted }}>
             {currentOpacity === 0 ? "No tint" : currentOpacity > 0 ? `+${currentOpacity}% darken` : `${currentOpacity}% lighten`}
             {currentBlur > 0 ? ` · ${currentBlur}px blur` : ""}
           </span>
