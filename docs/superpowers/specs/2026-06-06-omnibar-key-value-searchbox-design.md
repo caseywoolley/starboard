@@ -112,13 +112,14 @@ Registry contents:
 | visited | Visited | date | last week, yesterday, today, last month | no | no | filter |
 | modified | Modified | date | last week, yesterday, today, last month | no | no | filter |
 | visits | Visit count | numeric | 5+, 10+, 0 | no | no | filter |
-| rating | Rating | numeric | (per facet) | no | no | filter |
 
 Notes:
 - `view`/`grid`→`cards` alias mapping preserved (grid and cards both map to `cards` viewMode).
 - `sort` pill keeps the asc/desc direction toggle on the pill itself.
-- `rating` facet handling reuses existing rating token logic; facets discovered
-  from in-memory `facetsCollection`.
+- **`rating` filter key is deferred** (out of scope for this change). The current
+  parser never creates `RatingFilterToken`, so omitting a `rating` *filter* key
+  preserves behavioral parity. `sort by rating` and `show rating` remain. A future
+  change can add facet-aware rating filtering once facet-selection UX is designed.
 
 ## Adapter
 
@@ -135,7 +136,6 @@ In `omnibar-parameters.ts`:
   - `domain`/`title`/`url`/`notes` → `TextSearchToken { field }`.
   - `added`/`visited`/`modified` → `DateFilterToken` via `parseDateExpression()`.
   - `visits` → `NumericRangeToken { field: "visit_count" }`.
-  - `rating` → `RatingFilterToken`.
   - returns `null` if the value is empty/invalid (pill stays in edit state).
 - `tokenToParam(token: OmnibarToken): { key: string; value: string } | null`
   - inverse mapping for re-editing an existing pill.
