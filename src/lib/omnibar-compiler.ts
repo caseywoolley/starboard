@@ -10,6 +10,7 @@ const defaultDisplay: DisplaySettings = {
   showDates: false,
   showVisitCount: false,
   showSource: false,
+  showTags: true,
   size: "sm",
 };
 

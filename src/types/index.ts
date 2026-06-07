@@ -55,6 +55,7 @@ export type DisplaySettings = {
   showDates: boolean;
   showVisitCount: boolean;
   showSource: boolean;
+  showTags: boolean;
   size?: "sm" | "md" | "lg";
   /** @deprecated Use size instead */
   faviconSize?: "sm" | "md" | "lg";

@@ -34,7 +34,7 @@ export async function PATCH(
   let ratingFacetDef = db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, "Rating"), eq(facetDefinitions.type, "rating")))
+    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.type, "rating")))
     .get();
 
   if (!ratingFacetDef) {
@@ -42,7 +42,7 @@ export async function PATCH(
       .insert(facetDefinitions)
       .values({
         userId: TEMP_USER_ID,
-        name: "Rating",
+        name: "Starmarks Rating",
         type: "rating",
       })
       .returning()
@@ -50,9 +50,14 @@ export async function PATCH(
   }
 
   if (rating === 0) {
-    db.delete(linkFacets)
+    const existing = db
+      .select()
+      .from(linkFacets)
       .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, ratingFacetDef.id)))
-      .run();
+      .get();
+    if (existing) {
+      db.delete(linkFacets).where(eq(linkFacets.id, existing.id)).run();
+    }
   } else {
     const existing = db
       .select()

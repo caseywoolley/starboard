@@ -87,6 +87,9 @@ export function initCollections() {
       id: "starboard-links",
       getKey: (l) => l.id,
       sync: noopSync,
+      onInsert: async () => {},
+      onUpdate: async () => {},
+      onDelete: async () => {},
     });
   } catch (e) {
     console.error("[sb] links collection failed", e);
@@ -106,12 +109,18 @@ export function initCollections() {
     id: "starboard-facets",
     getKey: (f) => f.id,
     sync: noopSync,
+    onInsert: async () => {},
+    onUpdate: async () => {},
+    onDelete: async () => {},
   });
 
   linkFacetsCollection = createCollection<LinkFacetRecord, string>({
     id: "starboard-link-facets",
     getKey: (lf) => lf.id,
     sync: noopSync,
+    onInsert: async () => {},
+    onUpdate: async () => {},
+    onDelete: async () => {},
   });
 
   settingsCollection = createCollection<SettingsRecord, string>({
@@ -247,6 +256,25 @@ export type EnrichedLink = LinkRecord & {
 let linkFacetsByLinkId: Map<string, LinkFacetRecord[]> | null = null;
 let tagDefIds: Set<string> | null = null;
 
+// User-set rating overrides. This is the source of truth for any rating the
+// user has changed this session. enrichLink reads this FIRST so optimistic
+// updates are instant and can never be clobbered by preload bulkLoad().
+// Key: linkId, Value: rating 0-5 (0 means explicitly cleared).
+const ratingOverrides = new Map<string, number>();
+
+export function setRatingOverride(linkId: string, rating: number) {
+  ratingOverrides.set(linkId, rating);
+}
+
+export function getRatingOverride(linkId: string): number | undefined {
+  return ratingOverrides.get(linkId);
+}
+
+export function invalidateLinkFacetIndexes() {
+  linkFacetsByLinkId = null;
+  tagDefIds = null;
+}
+
 function ensureIndexes() {
   if (linkFacetsByLinkId) return;
   linkFacetsByLinkId = new Map();
@@ -274,11 +302,18 @@ function enrichLink(link: LinkRecord): EnrichedLink {
     .map((lf) => facetsCollection.get(lf.facetDefinitionId)?.name ?? "")
     .filter(Boolean);
 
+  // User override wins over whatever the preload/bulkLoad put in the collection.
+  const override = ratingOverrides.get(link.id);
+  const rating =
+    override !== undefined
+      ? override
+      : ratingFacet
+        ? Math.round((ratingFacet.numericValue ?? 0) / RATING_SCALE)
+        : 0;
+
   return {
     ...link,
-    rating: ratingFacet
-      ? Math.round((ratingFacet.numericValue ?? 0) / RATING_SCALE)
-      : 0,
+    rating,
     tags,
   };
 }

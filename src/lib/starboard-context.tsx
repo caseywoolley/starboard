@@ -30,6 +30,9 @@ import {
   bulkLoad,
   hydrateEssentialsFromLocalStorage,
   persistEssentialsToLocalStorage,
+  invalidateLinkFacetIndexes,
+  setRatingOverride,
+  getRatingOverride,
 } from "@/lib/starboard-db";
 import { initPreloadCache, getCachedPreloadData, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
 import { bustFaviconCache } from "@/components/favicon";
@@ -69,6 +72,7 @@ interface StarboardContextValue {
   collections: SmartCollection[];
   settings: SettingsData | null;
   facets: Facet[];
+  linkFacetsVersion: number;
   searchLinks: (
     filters: FilterRules,
     limit?: number,
@@ -80,7 +84,7 @@ interface StarboardContextValue {
   saveLayout: (updates: any[]) => Promise<void>;
   saveSettings: (payload: any) => Promise<any>;
   updateLink: (id: string, data: { title?: string; description?: string; originalTitle?: string }) => Promise<any>;
-  updateRating: (linkId: string, rating: number) => Promise<void>;
+  updateRating: (linkId: string, rating: number) => void;
   addTag: (linkId: string, tagName: string) => Promise<any>;
   removeTag: (linkId: string, tagName: string) => Promise<void>;
   isReady: boolean;
@@ -127,10 +131,12 @@ function subscribeToCollections(callback: () => void) {
   const unsub1 = collectionsCollection.subscribeChanges(callback);
   const unsub2 = settingsCollection.subscribeChanges(callback);
   const unsub3 = facetsCollection.subscribeChanges(callback);
+  const unsub4 = linkFacetsCollection.subscribeChanges(callback);
   return () => {
     unsub1.unsubscribe();
     unsub2.unsubscribe();
     unsub3.unsubscribe();
+    unsub4.unsubscribe();
   };
 }
 
@@ -184,6 +190,15 @@ try {
 export function StarboardProvider({ children }: { children: ReactNode }) {
   const [isReady, setIsReady] = useState(essentialsReady);
   const [linksReady, setLinksReady] = useState(false);
+  const [linkFacetsVersion, setLinkFacetsVersion] = useState(0);
+
+  // Subscribe to linkFacetsCollection changes to trigger re-renders when ratings/tags change
+  useEffect(() => {
+    const unsub = linkFacetsCollection.subscribeChanges(() => {
+      setLinkFacetsVersion(v => v + 1);
+    });
+    return () => unsub.unsubscribe();
+  }, []);
 
   const snapshot = useSyncExternalStore(subscribeToCollections, getSnapshot, getServerSnapshot);
 
@@ -294,6 +309,24 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const updateRating = useCallback((linkId: string, rating: number) => {
+    // 1. Optimistic: record the override and re-render immediately.
+    //    enrichLink reads this override first, so the UI updates instantly and
+    //    preload/bulkLoad can never clobber it.
+    setRatingOverride(linkId, rating);
+    invalidateLinkFacetIndexes();
+    setLinkFacetsVersion((v) => v + 1);
+
+    // 2. Persist in the background. Fire-and-forget.
+    fetch(`/api/links/${linkId}/rating`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating }),
+    }).catch((error) => {
+      console.error("Error persisting rating:", error);
+    });
+  }, []);
+
   const createCollection = useCallback(async (payload: any) => {
     const res = await fetch("/api/collections", {
       method: "POST",
@@ -315,6 +348,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         showDates: true,
         showVisitCount: true,
         showSource: false,
+        showTags: true,
         size: "sm",
       },
       layoutPosition: null,
@@ -451,44 +485,28 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateLink = useCallback(async (id: string, data: { title?: string; description?: string; originalTitle?: string }) => {
-    const res = await fetch(`/api/links/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    if (!res.ok) throw new Error("Failed to update link");
-    const updated = await res.json();
-    linksCollection.update(id, (draft) => {
-      Object.assign(draft, updated);
-    });
-    return updated;
-  }, []);
+    // Optimistic update: apply locally first
+    const prev = linksCollection.get(id);
+    if (prev) {
+      linksCollection.update(id, (draft) => {
+        if (data.title !== undefined) draft.title = data.title;
+        if (data.description !== undefined) draft.description = data.description;
+        if (data.originalTitle !== undefined) draft.originalTitle = data.originalTitle;
+      });
+    }
 
-  const updateRating = useCallback(async (linkId: string, rating: number) => {
-    const res = await fetch(`/api/links/${linkId}/rating`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rating }),
-    });
-    if (!res.ok) throw new Error("Failed to update rating");
-    const ratingDef = [...facetsCollection.values()].find(
-      (f) => f.name === "Rating" && f.type === "rating"
-    );
-    if (ratingDef) {
-      const existingFacet = [...linkFacetsCollection.values()].find(
-        (lf) => lf.linkId === linkId && lf.facetDefinitionId === ratingDef.id
-      );
-      if (rating === 0) {
-        if (existingFacet) {
-          linkFacetsCollection.delete(existingFacet.id);
-        }
-      } else {
-        if (existingFacet) {
-          linkFacetsCollection.update(existingFacet.id, (draft) => {
-            draft.numericValue = rating * 20;
-          });
-        }
+    // Persist to backend
+    try {
+      const res = await fetch(`/api/links/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!res.ok) {
+        console.error("Failed to update link:", res.status, await res.text());
       }
+    } catch (error) {
+      console.error("Error updating link:", error);
     }
   }, []);
 
@@ -507,6 +525,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       numericValue: null,
       textContent: null,
     });
+    invalidateLinkFacetIndexes();
     return linkFacet;
   }, []);
 
@@ -524,6 +543,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       );
       if (existingFacet) {
         linkFacetsCollection.delete(existingFacet.id);
+        invalidateLinkFacetIndexes();
       }
     }
   }, []);
@@ -533,6 +553,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       collections: snapshot.collections,
       settings: snapshot.settings,
       facets: snapshot.facets,
+      linkFacetsVersion,
       searchLinks,
       createCollection,
       updateCollection,
@@ -551,7 +572,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       toggleFaviconSource,
       removeCustomFavicon,
     }),
-    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, updateLink, updateRating, addTag, removeTag, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
+    [snapshot, searchLinks, linkFacetsVersion, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, updateLink, updateRating, addTag, removeTag, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
   );
 
   return (

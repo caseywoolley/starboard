@@ -20,7 +20,7 @@ import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { getSize } from "@/types";
 import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 import { useStarboard } from "@/lib/starboard-context";
-import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection } from "@/lib/starboard-db";
+import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
@@ -51,6 +51,7 @@ const defaultDisplay: DisplaySettings = {
   showDates: true,
   showVisitCount: true,
   showSource: false,
+  showTags: true,
   size: "sm",
 };
 
@@ -248,6 +249,7 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts,
   saveLayoutDebounced,
   linksReady,
+  linkFacetsVersion,
   onRatingChange,
   onEditLink,
   onLinkContextMenu,
@@ -260,6 +262,7 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
   linksReady: boolean;
+  linkFacetsVersion: number;
   onRatingChange?: (linkId: string, rating: number) => void;
   onEditLink?: (linkId: string) => void;
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
@@ -291,7 +294,7 @@ const CollectionGrid = memo(function CollectionGrid({
       });
     }
     return result;
-  }, [collections, linksReady]);
+  }, [collections, linksReady, linkFacetsVersion]);
 
   return (
     <ReactGridLayout
@@ -342,6 +345,7 @@ export default function Home() {
     saveSettings,
     isReady,
     linksReady,
+    linkFacetsVersion,
     updateRating,
     updateLink,
     addTag,
@@ -416,9 +420,13 @@ export default function Home() {
     const allFacets = [...facetsCollection.values()];
     const tagDefs = allFacets.filter((f) => f.type === "tag");
     const ratingDef = allFacets.find((f) => f.type === "rating");
-    const rating = ratingDef
-      ? Math.round((linkFacets.find((lf) => lf.facetDefinitionId === ratingDef.id)?.numericValue ?? 0) / 20)
-      : 0;
+    const override = getRatingOverride(editingLinkId);
+    const rating =
+      override !== undefined
+        ? override
+        : ratingDef
+          ? Math.round((linkFacets.find((lf) => lf.facetDefinitionId === ratingDef.id)?.numericValue ?? 0) / 20)
+          : 0;
     const tagNames = tagDefs
       .filter((d) => linkFacets.some((lf) => lf.facetDefinitionId === d.id))
       .map((d) => d.name);
@@ -427,18 +435,18 @@ export default function Home() {
       description: l.description as string,
       url: l.url as string,
       originalTitle: l.originalTitle as string | null,
-      faviconUrl: l.faviconUrl as string | null,
       rating,
       tags: tagNames,
     };
-  }, [editingLinkId, linksCollection, linkFacetsCollection, facetsCollection]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingLinkId, linkFacetsVersion]);
 
   const deferredSearchMode = useDeferredValue(searchMode);
 
   const searchResultsData = useMemo(() => {
     if (!deferredSearchMode) return { links: [], total: 0 };
     return searchLinks(debouncedFilters, -1, 0);
-  }, [deferredSearchMode, debouncedFilters, searchLinks]);
+  }, [deferredSearchMode, debouncedFilters, searchLinks, linkFacetsVersion]);
   const searchResults = searchResultsData.links;
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
@@ -948,6 +956,7 @@ export default function Home() {
                   collectionLayouts={collectionLayouts}
                   saveLayoutDebounced={saveLayoutDebounced}
                   linksReady={linksReady}
+                  linkFacetsVersion={linkFacetsVersion}
                   onRatingChange={updateRating}
                   onEditLink={setEditingLinkId}
                   onLinkContextMenu={(e, linkId, linkUrl) => {
@@ -993,7 +1002,6 @@ export default function Home() {
         linkTitle={editingLinkData?.title ?? ""}
         linkDescription={editingLinkData?.description ?? ""}
         linkUrl={editingLinkData?.url ?? ""}
-        linkFaviconUrl={editingLinkData?.faviconUrl ?? null}
         linkOriginalTitle={editingLinkData?.originalTitle ?? null}
         linkRating={editingLinkData?.rating ?? 0}
         linkTags={editingLinkData?.tags ?? []}

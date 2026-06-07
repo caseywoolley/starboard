@@ -340,7 +340,7 @@ const LinkItemCard = memo(function LinkItemCard({
 
       {/* Row 3: rating + tags + metadata */}
       {(display.showRating ||
-        link.tags.length > 0 ||
+        (display.showTags && link.tags.length > 0) ||
         display.showVisitCount ||
         display.showDates) && (
         <div
@@ -367,7 +367,7 @@ const LinkItemCard = memo(function LinkItemCard({
               />
             </div>
           )}
-          {link.tags.map((tag) => (
+          {display.showTags && link.tags.map((tag) => (
             <span
               key={tag}
               style={{

@@ -14,13 +14,12 @@ type LinkEditPanelProps = {
   linkDescription: string;
   linkUrl: string;
   linkOriginalTitle: string | null;
-  linkFaviconUrl: string | null;
   linkRating: number;
   linkTags: string[];
   allTags: string[];
   onClose: () => void;
   onUpdateLink: (id: string, data: { title?: string; description?: string; originalTitle?: string }) => Promise<any>;
-  onUpdateRating: (linkId: string, rating: number) => Promise<void>;
+  onUpdateRating: (linkId: string, rating: number) => void;
   onAddTag: (linkId: string, tagName: string) => Promise<any>;
   onRemoveTag: (linkId: string, tagName: string) => Promise<void>;
 };
@@ -33,7 +32,6 @@ export function LinkEditPanel({
   linkDescription: descProp,
   linkUrl: urlProp,
   linkOriginalTitle: originalTitleProp,
-  linkFaviconUrl: faviconUrlProp,
   linkRating: ratingProp,
   linkTags: tagsProp,
   allTags,
@@ -70,7 +68,7 @@ export function LinkEditPanel({
     setNewTag("");
     setShowTagSuggestions(false);
     setCopied(false);
-  }, [open, titleProp, descProp, ratingProp, tagsProp]);
+  }, [open, linkId, titleProp, descProp, ratingProp, tagsProp]);
 
   const handleTitleBlur = async () => {
     if (!linkId) return;
@@ -118,10 +116,10 @@ export function LinkEditPanel({
     } catch {}
   };
 
-  const handleRatingChange = async (newRating: number) => {
+  const handleRatingChange = (newRating: number) => {
     if (!linkId) return;
     setRating(newRating);
-    await onUpdateRating(linkId, newRating);
+    onUpdateRating(linkId, newRating);
   };
 
   return (

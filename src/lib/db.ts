@@ -5,9 +5,16 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { initializeFTS } from "@/db/fts";
 import path from "path";
 
-const sqlite = new Database("data/starboard.db");
-sqlite.pragma("journal_mode = WAL");
-sqlite.pragma("foreign_keys = ON");
+// Cache the SQLite connection on globalThis so Next.js HMR / Turbopack
+// module re-evaluations reuse the same connection instead of opening
+// competing WAL-mode connections that can't see each other's writes.
+const g = globalThis as any;
+if (!g.__starboard_sqlite) {
+  g.__starboard_sqlite = new Database("data/starboard.db");
+  g.__starboard_sqlite.pragma("journal_mode = WAL");
+  g.__starboard_sqlite.pragma("foreign_keys = ON");
+}
+const sqlite: InstanceType<typeof Database> = g.__starboard_sqlite;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PROPER, RESILIENT DATABASE INITIALIZATION
@@ -158,7 +165,7 @@ function initializeDatabase() {
     ["smart_collections", "description", "TEXT"],
     ["smart_collections", "include_following", "INTEGER NOT NULL DEFAULT 0"],
     ["smart_collections", "is_pinned", "INTEGER NOT NULL DEFAULT 0"],
-    ["smart_collections", "display_settings", `TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false}'`],
+    ["smart_collections", "display_settings", `TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}'`],
     ["smart_collections", "layout_position", "TEXT"],
     // --- user_settings ---
     ["user_settings", "background_image", "TEXT"],
@@ -204,6 +211,16 @@ function initializeDatabase() {
   }
 }
 
-initializeDatabase();
+if (!g.__starboard_db_initialized) {
+  initializeDatabase();
+  g.__starboard_db_initialized = true;
+} else {
+  // Verify globalThis guard is working — this should appear on HMR reloads
+  // but NOT on every API call
+}
 
-export const db = drizzle(sqlite, { schema });
+if (!g.__starboard_drizzle) {
+  g.__starboard_drizzle = drizzle(sqlite, { schema });
+}
+
+export const db: ReturnType<typeof drizzle> = g.__starboard_drizzle;

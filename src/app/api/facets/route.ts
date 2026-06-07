@@ -65,5 +65,5 @@ export async function GET() {
     .orderBy(desc(facetDefinitions.useCount))
     .all();
 
-  return NextResponse.json({ facets });
+  return NextResponse.json(facets);
 }
