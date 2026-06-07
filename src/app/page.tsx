@@ -22,6 +22,7 @@ import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item
 import { useStarboard } from "@/lib/starboard-context";
 import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
+import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
 
@@ -655,6 +656,37 @@ export default function Home() {
     []
   );
 
+  const allLinksForSuggest = useMemo(
+    () => (linksReady ? searchLinks({}, -1, 0).links : []),
+    [linksReady, linkFacetsVersion, searchLinks]
+  );
+
+  const omnibarSuggestions = useCallback(
+    (param: OmnibarParam, query: string): OmnibarParamOption[] => {
+      const q = query.toLowerCase();
+      if (param.suggest === "tags") {
+        const set = new Set<string>();
+        for (const l of allLinksForSuggest) for (const t of (l.tags ?? [])) set.add(t);
+        return [...set]
+          .filter((t) => t.toLowerCase().includes(q))
+          .slice(0, 8)
+          .map((t) => ({ value: t, label: t }));
+      }
+      if (param.suggest === "domains") {
+        const set = new Set<string>();
+        for (const l of allLinksForSuggest) {
+          try { set.add(new URL(l.url).hostname.replace(/^www\./, "")); } catch {}
+        }
+        return [...set]
+          .filter((d) => d.toLowerCase().includes(q))
+          .slice(0, 8)
+          .map((d) => ({ value: d, label: d }));
+      }
+      return [];
+    },
+    [allLinksForSuggest]
+  );
+
   const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
     if (col.layoutPosition) {
       const scale = gridCols / REFERENCE_COLS;
@@ -814,6 +846,7 @@ export default function Home() {
               isModalOpen={isModalOpen}
               className="w-full max-w-2xl"
               glassStyle={glass}
+              dynamicSuggestions={omnibarSuggestions}
             />
           </div>
 
