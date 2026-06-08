@@ -275,6 +275,26 @@ export function invalidateLinkFacetIndexes() {
   tagDefIds = null;
 }
 
+// Link facet change notification system.
+// Components subscribe via useSyncExternalStore to re-render when ratings/tags change.
+// This is a module-level signal, NOT in React context, so only subscribing components update.
+let _linkFacetVersion = 0;
+const _linkFacetListeners = new Set<() => void>();
+
+export function getLinkFacetVersion(): number {
+  return _linkFacetVersion;
+}
+
+export function subscribeLinkFacetChanges(callback: () => void): () => void {
+  _linkFacetListeners.add(callback);
+  return () => { _linkFacetListeners.delete(callback); };
+}
+
+export function notifyLinkFacetChange() {
+  _linkFacetVersion++;
+  _linkFacetListeners.forEach(cb => cb());
+}
+
 function ensureIndexes() {
   if (linkFacetsByLinkId) return;
   linkFacetsByLinkId = new Map();

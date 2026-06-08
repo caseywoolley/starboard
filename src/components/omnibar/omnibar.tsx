@@ -1,8 +1,25 @@
 "use client";
 
 import { useState, useRef, useCallback, useMemo, useEffect } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  closestCenter,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  horizontalListSortingStrategy,
+  useSortable,
+  arrayMove,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 import type { OmnibarToken } from "@/types/omnibar";
+import type { DragEndEvent } from "@dnd-kit/core";
 import type { FilterRules, DisplaySettings } from "@/types/index";
 import { compileTokens } from "@/lib/omnibar-compiler";
 import { parseInput } from "@/lib/omnibar-parser";
@@ -33,6 +50,38 @@ type OmnibarProps = {
   dynamicSuggestions?: (param: OmnibarParam, query: string) => OmnibarParamOption[];
 };
 
+function SortablePill({ token, editing, ...props }: {
+  token: OmnibarToken;
+  editing: boolean;
+  onUpdate: (updated: OmnibarToken) => void;
+  onRemove: (id: string) => void;
+  onStartEdit: (id: string) => void;
+  onCommitEdit: () => void;
+  glassStyle?: { isLight: boolean; bg: string; contentBg: string; cardBg: string; cardHoverBg: string; text: string; textSecondary: string; border: string; };
+  dynamicSuggestions?: (param: OmnibarParam, query: string) => OmnibarParamOption[];
+  pendingKey?: string;
+  dropdownPortalRef?: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: token.id });
+  return (
+    <div
+      ref={setNodeRef}
+      className="inline-flex"
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: editing ? 0.5 : (isDragging ? 0.4 : 1),
+        zIndex: isDragging ? 10 : undefined,
+        position: "relative",
+      }}
+      {...attributes}
+      {...listeners}
+    >
+      <OmnibarPill token={token} editing={editing} {...props} />
+    </div>
+  );
+}
+
 export function Omnibar({
   onChange,
   initialTokens,
@@ -56,6 +105,7 @@ export function Omnibar({
   const [pendingKey, setPendingKey] = useState<Record<string, string>>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownPortalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { if (!active) setIsFocused(false); }, [active]);
   useEffect(() => { onTokensChange?.(tokens); }, [tokens, onTokensChange]);
@@ -108,11 +158,11 @@ export function Omnibar({
     switch (e.key) {
       case "ArrowDown": e.preventDefault(); setKeySel((i) => (i + 1) % keySuggestions.length); return true;
       case "ArrowUp": e.preventDefault(); setKeySel((i) => (i - 1 + keySuggestions.length) % keySuggestions.length); return true;
-      case "Tab": e.preventDefault(); insertKey(keySuggestions[keySel]); return true;
+      case "Tab": e.preventDefault(); insertKey(keySuggestions[0]); return true;
       case "Enter":
         // Enter selects a key ONLY if the input does not look like free text / shorthand.
         if (!inputValue.includes(":") && inputValue.trim() && keySuggestions.length > 0) {
-          e.preventDefault(); insertKey(keySuggestions[keySel]); return true;
+          e.preventDefault(); insertKey(keySuggestions[0]); return true;
         }
         return false;
       case "Backspace":
@@ -153,6 +203,23 @@ export function Omnibar({
     inputRef.current?.focus();
   }, []);
 
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const handleDragEnd = useCallback((event: DragEndEvent) => {
+    const { active, over } = event;
+    if (over && active.id !== over.id) {
+      setTokens((prev) => {
+        const oldIndex = prev.findIndex((t) => t.id === active.id);
+        const newIndex = prev.findIndex((t) => t.id === over.id);
+        if (oldIndex === -1 || newIndex === -1) return prev;
+        return arrayMove(prev, oldIndex, newIndex);
+      });
+    }
+  }, []);
+
   const handleFocus = useCallback(() => {
     setIsFocused(true);
     onSearchModeChange?.(true);
@@ -173,7 +240,7 @@ export function Omnibar({
 
   const pillGlass = glassStyle
     ? {
-        isLight: glassStyle.isLight, contentBg: glassStyle.contentBg, cardBg: glassStyle.cardBg,
+        isLight: glassStyle.isLight, bg: glassStyle.bg, contentBg: glassStyle.contentBg, cardBg: glassStyle.cardBg,
         cardHoverBg: glassStyle.cardHoverBg, text: glassStyle.text, textSecondary: glassStyle.textSecondary,
         border: glassStyle.border,
       }
@@ -184,11 +251,16 @@ export function Omnibar({
   // key it represents until the user commits a value.
 
   return (
-    <div ref={containerRef} className="relative w-full">
+    <div
+      ref={(el) => {
+        (containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        if (searchbarRef) (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+      }}
+      className="relative w-full">
       <div className={`mx-auto relative ${className ?? "w-full"}`}>
-        <div
-          ref={(el) => { if (searchbarRef) (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}
-          className="flex items-center flex-wrap gap-2 px-4 py-2.5 rounded-xl border min-h-[46px]"
+        <div className={`flex items-center flex-wrap gap-2 px-4 py-2.5 min-h-[46px] border rounded-t-xl ${
+            isFocused && keySuggestions.length > 0 ? "border-b-0" : "rounded-xl"
+          }`}
           style={{
             background: glassStyle?.bg ?? "rgba(0,0,0,0.2)",
             borderColor: isFocused ? (glassStyle?.isLight ? "rgba(0,0,0,0.15)" : "rgba(255,255,255,0.2)") : (glassStyle?.border ?? "rgba(255,255,255,0.1)"),
@@ -200,22 +272,27 @@ export function Omnibar({
         >
           <SearchIcon className="w-4 h-4 shrink-0" style={{ color: glassStyle?.textSecondary ?? "rgba(255,255,255,0.4)" }} />
 
-          {tokens.map((token) => (
-            <OmnibarPill
-              key={token.id}
-              token={token}
-              editing={editingId === token.id}
-              onUpdate={handleUpdateToken}
-              onRemove={handleRemoveToken}
-              onStartEdit={handleStartEdit}
-              onCommitEdit={handleCommitEdit}
-              glassStyle={pillGlass}
-              dynamicSuggestions={dynamicSuggestions}
-              pendingKey={pendingKey[token.id]}
-            />
-          ))}
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={tokens.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
+              {tokens.map((token) => (
+                <SortablePill
+                  key={token.id}
+                  token={token}
+                  editing={editingId === token.id}
+                  onUpdate={handleUpdateToken}
+                  onRemove={handleRemoveToken}
+                  onStartEdit={handleStartEdit}
+                  onCommitEdit={handleCommitEdit}
+                  glassStyle={pillGlass}
+                  dynamicSuggestions={dynamicSuggestions}
+                  pendingKey={pendingKey[token.id]}
+                  dropdownPortalRef={dropdownPortalRef}
+                />
+              ))}
+            </SortableContext>
+          </DndContext>
 
-          <div className="relative flex-1 min-w-[180px]">
+          <div className="flex-1 min-w-[180px]">
             <OmnibarInput
               ref={inputRef}
               value={inputValue}
@@ -225,15 +302,6 @@ export function Omnibar({
               onFocus={handleFocus}
               glassStyle={glassStyle ? { isLight: glassStyle.isLight, text: glassStyle.text, textSecondary: glassStyle.textSecondary } : undefined}
             />
-            {isFocused && keySuggestions.length > 0 && (
-              <OmnibarKeyDropdown
-                options={keySuggestions}
-                selectedIndex={keySel}
-                onSelect={insertKey}
-                onHover={setKeySel}
-                glassStyle={pillGlass ? { ...pillGlass, blur: glassStyle?.blur, shadow: glassStyle?.cardShadow } : undefined}
-              />
-            )}
           </div>
 
           {totalCount !== undefined && (
@@ -242,6 +310,16 @@ export function Omnibar({
             </span>
           )}
         </div>
+        <div ref={dropdownPortalRef} />
+        {isFocused && keySuggestions.length > 0 && !editingId && (
+          <OmnibarKeyDropdown
+            options={keySuggestions}
+            selectedIndex={keySel}
+            onSelect={insertKey}
+            onHover={setKeySel}
+            glassStyle={pillGlass ? { ...pillGlass, blur: glassStyle?.blur, shadow: glassStyle?.cardShadow } : undefined}
+          />
+        )}
       </div>
     </div>
   );

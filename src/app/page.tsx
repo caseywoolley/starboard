@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect, useDeferredValue } from "react";
+import { memo, useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect, useDeferredValue, useSyncExternalStore } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ReactGridLayout,
@@ -20,7 +20,7 @@ import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { getSize } from "@/types";
 import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 import { useStarboard } from "@/lib/starboard-context";
-import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride } from "@/lib/starboard-db";
+import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride, getLinkFacetVersion, subscribeLinkFacetChanges } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
@@ -250,7 +250,7 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts,
   saveLayoutDebounced,
   linksReady,
-  linkFacetsVersion,
+  linkFacetVersion,
   onRatingChange,
   onEditLink,
   onLinkContextMenu,
@@ -263,7 +263,7 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
   linksReady: boolean;
-  linkFacetsVersion: number;
+  linkFacetVersion: number;
   onRatingChange?: (linkId: string, rating: number) => void;
   onEditLink?: (linkId: string) => void;
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
@@ -295,7 +295,7 @@ const CollectionGrid = memo(function CollectionGrid({
       });
     }
     return result;
-  }, [collections, linksReady, linkFacetsVersion]);
+  }, [collections, linksReady, linkFacetVersion]);
 
   return (
     <ReactGridLayout
@@ -346,12 +346,13 @@ export default function Home() {
     saveSettings,
     isReady,
     linksReady,
-    linkFacetsVersion,
     updateRating,
     updateLink,
     addTag,
     removeTag,
   } = useStarboard();
+
+  const linkFacetVersion = useSyncExternalStore(subscribeLinkFacetChanges, getLinkFacetVersion, getLinkFacetVersion);
 
   const [collections, setCollections] = useState<any[]>(queryCollections);
 
@@ -440,14 +441,14 @@ export default function Home() {
       tags: tagNames,
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingLinkId, linkFacetsVersion]);
+  }, [editingLinkId, linkFacetVersion]);
 
   const deferredSearchMode = useDeferredValue(searchMode);
 
   const searchResultsData = useMemo(() => {
     if (!deferredSearchMode) return { links: [], total: 0 };
     return searchLinks(debouncedFilters, -1, 0);
-  }, [deferredSearchMode, debouncedFilters, searchLinks, linkFacetsVersion]);
+  }, [deferredSearchMode, debouncedFilters, searchLinks, linkFacetVersion]);
   const searchResults = searchResultsData.links;
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
@@ -658,7 +659,7 @@ export default function Home() {
 
   const allLinksForSuggest = useMemo(
     () => (linksReady ? searchLinks({}, -1, 0).links : []),
-    [linksReady, linkFacetsVersion, searchLinks]
+    [linksReady, linkFacetVersion, searchLinks]
   );
 
   const omnibarSuggestions = useCallback(
@@ -989,7 +990,7 @@ export default function Home() {
                   collectionLayouts={collectionLayouts}
                   saveLayoutDebounced={saveLayoutDebounced}
                   linksReady={linksReady}
-                  linkFacetsVersion={linkFacetsVersion}
+                  linkFacetVersion={linkFacetVersion}
                   onRatingChange={updateRating}
                   onEditLink={setEditingLinkId}
                   onLinkContextMenu={(e, linkId, linkUrl) => {

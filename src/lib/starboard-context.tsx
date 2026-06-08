@@ -31,6 +31,7 @@ import {
   hydrateEssentialsFromLocalStorage,
   persistEssentialsToLocalStorage,
   invalidateLinkFacetIndexes,
+  notifyLinkFacetChange,
   setRatingOverride,
   getRatingOverride,
 } from "@/lib/starboard-db";
@@ -72,7 +73,6 @@ interface StarboardContextValue {
   collections: SmartCollection[];
   settings: SettingsData | null;
   facets: Facet[];
-  linkFacetsVersion: number;
   searchLinks: (
     filters: FilterRules,
     limit?: number,
@@ -131,12 +131,10 @@ function subscribeToCollections(callback: () => void) {
   const unsub1 = collectionsCollection.subscribeChanges(callback);
   const unsub2 = settingsCollection.subscribeChanges(callback);
   const unsub3 = facetsCollection.subscribeChanges(callback);
-  const unsub4 = linkFacetsCollection.subscribeChanges(callback);
   return () => {
     unsub1.unsubscribe();
     unsub2.unsubscribe();
     unsub3.unsubscribe();
-    unsub4.unsubscribe();
   };
 }
 
@@ -190,15 +188,6 @@ try {
 export function StarboardProvider({ children }: { children: ReactNode }) {
   const [isReady, setIsReady] = useState(essentialsReady);
   const [linksReady, setLinksReady] = useState(false);
-  const [linkFacetsVersion, setLinkFacetsVersion] = useState(0);
-
-  // Subscribe to linkFacetsCollection changes to trigger re-renders when ratings/tags change
-  useEffect(() => {
-    const unsub = linkFacetsCollection.subscribeChanges(() => {
-      setLinkFacetsVersion(v => v + 1);
-    });
-    return () => unsub.unsubscribe();
-  }, []);
 
   const snapshot = useSyncExternalStore(subscribeToCollections, getSnapshot, getServerSnapshot);
 
@@ -313,9 +302,10 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     // 1. Optimistic: record the override and re-render immediately.
     //    enrichLink reads this override first, so the UI updates instantly and
     //    preload/bulkLoad can never clobber it.
+    //    NOTE: we do NOT invalidate the link facet indexes because the override
+    //    is stored in a separate Map, independent of the facet data.
     setRatingOverride(linkId, rating);
-    invalidateLinkFacetIndexes();
-    setLinkFacetsVersion((v) => v + 1);
+    notifyLinkFacetChange();
 
     // 2. Persist in the background. Fire-and-forget.
     fetch(`/api/links/${linkId}/rating`, {
@@ -526,6 +516,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       textContent: null,
     });
     invalidateLinkFacetIndexes();
+    notifyLinkFacetChange();
     return linkFacet;
   }, []);
 
@@ -544,6 +535,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       if (existingFacet) {
         linkFacetsCollection.delete(existingFacet.id);
         invalidateLinkFacetIndexes();
+        notifyLinkFacetChange();
       }
     }
   }, []);
@@ -553,7 +545,6 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       collections: snapshot.collections,
       settings: snapshot.settings,
       facets: snapshot.facets,
-      linkFacetsVersion,
       searchLinks,
       createCollection,
       updateCollection,
@@ -572,7 +563,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       toggleFaviconSource,
       removeCustomFavicon,
     }),
-    [snapshot, searchLinks, linkFacetsVersion, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, updateLink, updateRating, addTag, removeTag, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
+    [snapshot, searchLinks, createCollection, updateCollection, deleteCollection, saveLayout, saveSettings, updateLink, updateRating, addTag, removeTag, isReady, linksReady, refetchFavicon, uploadCustomFavicon, toggleFaviconSource, removeCustomFavicon],
   );
 
   return (
