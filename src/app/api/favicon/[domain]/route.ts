@@ -69,10 +69,14 @@ async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer; b
   return { buffer: png, base64, isFallback };
 }
 
-function serveImage(buffer: Buffer, isFallback = false, maxAge = 31536000): Response {
+function serveImage(buffer: Buffer, isFallback = false): Response {
   const headers: Record<string, string> = {
     "Content-Type": "image/png",
-    "Cache-Control": `public, max-age=${maxAge}, immutable`,
+    // Real favicons: immutable for a year (manual changes cache-bust via ?v=N).
+    // Fallbacks: short TTL so newly-available favicons get picked up.
+    "Cache-Control": isFallback
+      ? "public, max-age=3600"
+      : "public, max-age=31536000, immutable",
   };
   if (isFallback) headers["X-Favicon-Fallback"] = "1";
   return new Response(new Uint8Array(buffer), { headers });

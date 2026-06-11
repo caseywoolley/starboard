@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, memo } from "react";
-import { useSyncExternalStore } from "react";
-import { domainFaviconsCollection, type DomainFaviconRecord } from "@/lib/starboard-db";
+import { useState, useRef, useEffect, useCallback, useSyncExternalStore, memo } from "react";
 import { FaviconManagerContent } from "@/components/favicon-manager";
 import { createPortal } from "react-dom";
-import { getFaviconImage, cacheFaviconImage, hasFaviconImage, removeFaviconImage } from "@/lib/favicon-image-cache";
 
 export function extractDomain(url: string): string | null {
   try {
@@ -24,6 +21,29 @@ function hashColor(domain: string): string {
   return `hsl(${h}, 30%, 35%)`;
 }
 
+// ─── Cache-bust version store ────────────────────────────────────────────────
+// Favicons are plain <img src="/api/favicon/[domain]"> with immutable browser
+// caching. When the user manually changes a favicon (refetch/upload/toggle/
+// remove) we bump a per-domain version that is appended as ?v=N to bypass the
+// browser cache. This is the ONLY reactive favicon state — notifications fire
+// solely on manual favicon mutations, which are rare.
+const faviconVersions = new Map<string, number>();
+const faviconVersionListeners = new Set<() => void>();
+
+function subscribeFaviconVersions(cb: () => void): () => void {
+  faviconVersionListeners.add(cb);
+  return () => { faviconVersionListeners.delete(cb); };
+}
+
+export function bustFaviconCache(domain: string) {
+  faviconVersions.set(domain, (faviconVersions.get(domain) ?? 0) + 1);
+  faviconVersionListeners.forEach((cb) => cb());
+}
+
+// Track domains whose <img> failed to load so sibling instances skip straight
+// to the letter placeholder instead of re-requesting a known-broken URL.
+const failedDomains = new Set<string>();
+
 type FaviconImageProps = {
   url: string;
   size: number;
@@ -39,139 +59,36 @@ export const FaviconImage = memo(function FaviconImage({
 }: FaviconImageProps) {
   const domain = extractDomain(url);
 
-  const internalDomainRef = useRef(domain);
-  internalDomainRef.current = domain;
-
-  // Reactive: re-renders when the collection is updated (e.g. after cache populate or background warm)
-  // Returns the full record or null if no record yet
-  const faviconEntry: DomainFaviconRecord | null = useSyncExternalStore(
-    useCallback(
-      (cb: () => void) => {
-        const unsub = domainFaviconsCollection.subscribeChanges(cb);
-        return () => unsub.unsubscribe();
-      },
-      [],
-    ),
-    useCallback(() => {
-      if (!domain) return null;
-      return domainFaviconsCollection.get(domain) ?? null;
-    }, [domain]),
-    () => null,
+  const version = useSyncExternalStore(
+    subscribeFaviconVersions,
+    () => (domain ? faviconVersions.get(domain) ?? 0 : 0),
+    () => 0,
   );
 
   const [showManager_, setShowManager] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [errored, setErrored] = useState(() => (domain ? failedDomains.has(domain) : false));
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Draw pre-decoded ImageBitmap to canvas (instant, 0ms decode time)
-  useEffect(() => {
-    if (!domain || !canvasRef.current) return;
-    
-    const bitmap = getFaviconImage(domain);
-    if (bitmap && canvasRef.current) {
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        // Clear and draw the pre-decoded bitmap
-        ctx.clearRect(0, 0, size, size);
-        ctx.drawImage(bitmap, 0, 0, size, size);
-      }
-    }
-  }, [domain, size]);
+  // A version bump (manual favicon change) should retry even previously failed domains.
+  const lastVersionRef = useRef(version);
+  if (lastVersionRef.current !== version) {
+    lastVersionRef.current = version;
+    if (domain) failedDomains.delete(domain);
+    if (errored) setErrored(false);
+  }
 
-  // On first encounter (no record exists): fetch base64 data and populate the collection.
-  // Once a record exists (even with null faviconData), never try again.
-  useEffect(() => {
-    if (!domain || faviconEntry !== null) return;
-    let cancelled = false;
-    const currentDomain = domain;
-    fetch(`/api/favicon/${domain}/data`)
-      .then((r) => r.json())
-      .then(async (data) => {
-        if (cancelled || internalDomainRef.current !== currentDomain) return;
-        const record = {
-          domain,
-          userId: "dev-user",
-          faviconSource: data.faviconSource ?? "default",
-          faviconData: data.faviconData ?? null,
-          lastFetchedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        const existing = domainFaviconsCollection.get(domain);
-        if (existing) {
-          domainFaviconsCollection.update(domain, (draft) => {
-            Object.assign(draft, record);
-          });
-        } else {
-          domainFaviconsCollection.insert(record);
-        }
-        // Pre-decode the image for instant future renders
-        if (data.faviconData) {
-          await cacheFaviconImage(domain, data.faviconData);
-        }
-      })
-      .catch(() => {
-        if (cancelled || internalDomainRef.current !== currentDomain) return;
-        const existing = domainFaviconsCollection.get(domain);
-        if (existing) return;
-        domainFaviconsCollection.insert({
-          domain,
-          userId: "dev-user",
-          faviconSource: "default",
-          faviconData: null,
-          lastFetchedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-      });
-    return () => { cancelled = true; };
-  }, [domain, faviconEntry]);
+  const handleError = useCallback(() => {
+    if (domain) failedDomains.add(domain);
+    setErrored(true);
+  }, [domain]);
 
   if (!domain) return null;
 
   const sizeStyle = { width: size, height: size, minWidth: size };
 
-  // Have pre-decoded image → render canvas (instant paint, 0ms decode)
-  if (hasFaviconImage(domain)) {
-    return (
-      <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
-        <canvas
-          ref={canvasRef}
-          width={size}
-          height={size}
-          className={className ?? "rounded-sm shrink-0"}
-          style={sizeStyle}
-        />
-        {showManager && renderManager()}
-      </div>
-    );
-  }
-
-  // Have data but not yet decoded → decode now and render as data URL
-  if (faviconEntry?.faviconData) {
-    // Cache the image for next render
-    cacheFaviconImage(domain, faviconEntry.faviconData);
-    
-    return (
-      <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
-        <img
-          src={`data:image/png;base64,${faviconEntry.faviconData}`}
-          alt=""
-          width={size}
-          height={size}
-          loading="lazy"
-          decoding="async"
-          className={className ?? "rounded-sm shrink-0"}
-          style={sizeStyle}
-        />
-        {showManager && renderManager()}
-      </div>
-    );
-  }
-
-  // Loading state → colored placeholder (no skeleton — instant paint, no wait for API)
-  if (faviconEntry === null) {
-    return (
-      <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
+  return (
+    <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
+      {errored ? (
         <div
           className={`${className ?? "rounded-sm shrink-0"} flex items-center justify-center font-semibold overflow-hidden`}
           style={{
@@ -184,55 +101,39 @@ export const FaviconImage = memo(function FaviconImage({
         >
           {domain.charAt(0).toUpperCase()}
         </div>
-        {showManager && renderManager()}
-      </div>
-    );
-  }
-
-  // Failed or no favicon → colored placeholder
-  return (
-    <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
-      <div
-        className={className ?? "rounded-sm shrink-0"}
-        style={{
-          ...sizeStyle,
-          background: hashColor(domain),
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontSize: Math.max(10, Math.round(size * 0.44)),
-          color: "rgba(255,255,255,0.7)",
-          fontWeight: 600,
-          lineHeight: 1,
-          overflow: "hidden",
-        }}
-      >
-        {domain.charAt(0).toUpperCase()}
-      </div>
-      {showManager && renderManager()}
+      ) : (
+        <img
+          src={`/api/favicon/${domain}${version > 0 ? `?v=${version}` : ""}`}
+          alt=""
+          width={size}
+          height={size}
+          loading="lazy"
+          decoding="async"
+          className={className ?? "rounded-sm shrink-0"}
+          style={sizeStyle}
+          onError={handleError}
+        />
+      )}
+      {showManager && (
+        <>
+          <button
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowManager((v) => !v); }}
+            className="absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity z-10 cursor-pointer"
+            style={{ background: "rgba(0,0,0,0.6)" }}
+            title="Manage favicon"
+          >
+            <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+            </svg>
+          </button>
+          {showManager_ && (
+            <FaviconManagerPortal domain={domain} onClose={() => setShowManager(false)} triggerRef={containerRef} />
+          )}
+        </>
+      )}
     </div>
   );
-
-  function renderManager() {
-    return (
-      <>
-        <button
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowManager((v) => !v); }}
-          className="absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity z-10 cursor-pointer"
-          style={{ background: "rgba(0,0,0,0.6)" }}
-          title="Manage favicon"
-        >
-          <svg className="w-2.5 h-2.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-          </svg>
-        </button>
-        {showManager_ && domain && (
-          <FaviconManagerPortal domain={domain} onClose={() => setShowManager(false)} triggerRef={containerRef} />
-        )}
-      </>
-    );
-  }
 });
 
 function FaviconManagerPortal({
@@ -266,44 +167,4 @@ function FaviconManagerPortal({
     </div>,
     document.body,
   );
-}
-
-/** Ultra-lightweight favicon for dense grids. No canvas, no DB subscription, no refs.
- *  Reads synchronously from the in-memory collection — cheaper in bulk at the cost
- *  of not auto-updating when data arrives (picks up changes on parent re-render). */
-export const GridFavicon = memo(function GridFavicon({ url, size, className }: { url: string; size: number; className?: string }) {
-  const domain = extractDomain(url);
-  if (!domain) return null;
-
-  const existing = domainFaviconsCollection.get(domain);
-  const s = { width: size, height: size, minWidth: size };
-
-  // Data available → render as CSS background-image (no canvas, no decode)
-  if (existing?.faviconData) {
-    return (
-      <div
-        className={`${className ?? "rounded-sm"} bg-cover bg-center bg-no-repeat`}
-        style={{ ...s, backgroundImage: `url(data:image/png;base64,${existing.faviconData})` }}
-      />
-    );
-  }
-
-  // Colored letter placeholder (no fetch — batch warm handles this upstream)
-  return (
-    <div
-      className={`${className ?? "rounded-sm"} flex items-center justify-center font-semibold overflow-hidden`}
-      style={{ ...s, background: hashColor(domain), fontSize: Math.max(10, Math.round(size * 0.44)), color: "rgba(255,255,255,0.7)", lineHeight: 1 }}
-    >
-      {domain.charAt(0).toUpperCase()}
-    </div>
-  );
-});
-
-export function bustFaviconCache(domain: string) {
-  const existing = domainFaviconsCollection.get(domain);
-  if (existing) {
-    domainFaviconsCollection.delete(domain);
-  }
-  // Also clear the pre-decoded image cache to force re-decode on next render
-  removeFaviconImage(domain);
 }
