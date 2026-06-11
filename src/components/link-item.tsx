@@ -1,7 +1,12 @@
 "use client";
 
-import { memo } from "react";
-import type { EnrichedLink } from "@/lib/starboard-db";
+import { memo, useMemo, useSyncExternalStore } from "react";
+import type { EnrichedLink, LinkRecord } from "@/lib/starboard-db";
+import {
+  enrichLink,
+  getLinkVersion,
+  subscribeLinkFacetChanges,
+} from "@/lib/starboard-db";
 import type { DisplaySettings } from "@/types";
 import { getSize } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
@@ -39,7 +44,10 @@ type Scale = (typeof SIZE_SCALES)[keyof typeof SIZE_SCALES];
 // ─── Props ───────────────────────────────────────────────────────────────────
 
 type LinkItemProps = {
-  link: EnrichedLink;
+  /** Raw link record — enrichment (rating/tags) happens lazily inside LinkItem,
+   *  so list-level memos never pay for enriching off-screen rows. Already-enriched
+   *  links are also accepted and re-enriched cheaply (O(1) map lookups). */
+  link: LinkRecord;
   display: DisplaySettings;
   glass: GlassTheme;
   onRatingChange: (linkId: string, rating: number) => void;
@@ -47,7 +55,7 @@ type LinkItemProps = {
   onContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 };
 
-type InternalProps = LinkItemProps & { scale: Scale };
+type InternalProps = Omit<LinkItemProps, "link"> & { link: EnrichedLink; scale: Scale };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -436,8 +444,22 @@ export const LinkItem = memo(function LinkItem(props: LinkItemProps) {
   const scale = SIZE_SCALES[sizeKey];
   const isList = props.display.viewMode === "list";
 
-  if (isList) return <LinkItemList {...props} scale={scale} />;
-  return <LinkItemCard {...props} scale={scale} />;
+  // Per-link reactivity: re-render only when THIS link's facets change
+  // (rating click, tag add/remove) — not when any other link changes.
+  const version = useSyncExternalStore(
+    subscribeLinkFacetChanges,
+    () => getLinkVersion(props.link.id),
+    () => 0,
+  );
+
+  const enriched = useMemo(
+    () => enrichLink(props.link),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.link, version],
+  );
+
+  if (isList) return <LinkItemList {...props} link={enriched} scale={scale} />;
+  return <LinkItemCard {...props} link={enriched} scale={scale} />;
 });
 
 // ─── Row Height Calculator (for virtualizer) ─────────────────────────────────

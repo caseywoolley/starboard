@@ -20,7 +20,7 @@ import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
 import { getSize } from "@/types";
 import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 import { useStarboard } from "@/lib/starboard-context";
-import { searchLinks as dbSearchLinks, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride, getLinkFacetVersion, subscribeLinkFacetChanges } from "@/lib/starboard-db";
+import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride, getLinkFacetVersion, getFacetStructureVersion, subscribeLinkFacetChanges, filtersUseRating } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
@@ -250,7 +250,6 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts,
   saveLayoutDebounced,
   linksReady,
-  linkFacetVersion,
   onRatingChange,
   onEditLink,
   onLinkContextMenu,
@@ -263,11 +262,33 @@ const CollectionGrid = memo(function CollectionGrid({
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
   linksReady: boolean;
-  linkFacetVersion: number;
   onRatingChange?: (linkId: string, rating: number) => void;
   onEditLink?: (linkId: string) => void;
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
+  // Preview cap: cards are short virtualized lists; fetching/sorting beyond
+  // this is wasted work. total still reflects the full match count.
+  const PREVIEW_LIMIT = 30;
+
+  const anyCollectionUsesRating = useMemo(
+    () =>
+      collections.some((col: any) => {
+        const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
+        return fr ? filtersUseRating(fr) : false;
+      }),
+    [collections],
+  );
+
+  // Internal subscription with relevance-aware snapshot: rating changes only
+  // produce a new snapshot when some collection actually uses ratings; tag
+  // structure changes always do. A star click on a non-rating dashboard
+  // costs zero grid work.
+  const facetVersion = useSyncExternalStore(
+    subscribeLinkFacetChanges,
+    () => (anyCollectionUsesRating ? getLinkFacetVersion() : getFacetStructureVersion()),
+    () => 0,
+  );
+
   const cards = useMemo(() => {
     const result: Array<{
       key: string;
@@ -282,7 +303,7 @@ const CollectionGrid = memo(function CollectionGrid({
       let totalCount = 0;
       try {
         if (filterRules) {
-          const linkResult = dbSearchLinks(filterRules, -1, 0);
+          const linkResult = searchLinksRaw(filterRules, PREVIEW_LIMIT, 0);
           previewLinks = linkResult.links;
           totalCount = linkResult.total;
         }
@@ -295,7 +316,8 @@ const CollectionGrid = memo(function CollectionGrid({
       });
     }
     return result;
-  }, [collections, linksReady, linkFacetVersion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collections, linksReady, facetVersion]);
 
   return (
     <ReactGridLayout
@@ -338,7 +360,6 @@ export default function Home() {
     collections: queryCollections,
     settings: settingsData,
     facets,
-    searchLinks,
     createCollection,
     updateCollection,
     deleteCollection,
@@ -445,10 +466,15 @@ export default function Home() {
 
   const deferredSearchMode = useDeferredValue(searchMode);
 
+  // Raw search — no enrichment here; LinkItem enriches only visible rows.
+  // Rating version is a dependency ONLY when the query actually uses ratings
+  // (rating sort or rating filter), so a star click doesn't re-run the search.
+  const searchRatingVersion = filtersUseRating(debouncedFilters) ? linkFacetVersion : 0;
   const searchResultsData = useMemo(() => {
     if (!deferredSearchMode) return { links: [], total: 0 };
-    return searchLinks(debouncedFilters, -1, 0);
-  }, [deferredSearchMode, debouncedFilters, searchLinks, linkFacetVersion]);
+    return searchLinksRaw(debouncedFilters, -1, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deferredSearchMode, debouncedFilters, linksReady, searchRatingVersion]);
   const searchResults = searchResultsData.links;
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
@@ -657,35 +683,51 @@ export default function Home() {
     []
   );
 
-  const allLinksForSuggest = useMemo(
-    () => (linksReady ? searchLinks({}, -1, 0).links : []),
-    [linksReady, linkFacetVersion, searchLinks]
+  // Suggestion sources derived directly from raw collections — no enrichment
+  // of the whole dataset. Tags come from facet definitions (already in memory);
+  // domains from link URLs. Neither depends on rating changes.
+  const suggestFacetVersion = getFacetStructureVersion();
+  const suggestTags = useMemo(
+    () => {
+      void suggestFacetVersion;
+      return [...facetsCollection.values()]
+        .filter((f) => f.type === "tag")
+        .map((f) => f.name);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [linksReady, suggestFacetVersion, facets]
+  );
+  const suggestDomains = useMemo(
+    () => {
+      if (!linksReady) return [] as string[];
+      const set = new Set<string>();
+      for (const l of linksCollection.values()) {
+        try { set.add(new URL(l.url).hostname.replace(/^www\./, "")); } catch {}
+      }
+      return [...set];
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [linksReady]
   );
 
   const omnibarSuggestions = useCallback(
     (param: OmnibarParam, query: string): OmnibarParamOption[] => {
       const q = query.toLowerCase();
       if (param.suggest === "tags") {
-        const set = new Set<string>();
-        for (const l of allLinksForSuggest) for (const t of (l.tags ?? [])) set.add(t);
-        return [...set]
+        return suggestTags
           .filter((t) => t.toLowerCase().includes(q))
           .slice(0, 8)
           .map((t) => ({ value: t, label: t }));
       }
       if (param.suggest === "domains") {
-        const set = new Set<string>();
-        for (const l of allLinksForSuggest) {
-          try { set.add(new URL(l.url).hostname.replace(/^www\./, "")); } catch {}
-        }
-        return [...set]
+        return suggestDomains
           .filter((d) => d.toLowerCase().includes(q))
           .slice(0, 8)
           .map((d) => ({ value: d, label: d }));
       }
       return [];
     },
-    [allLinksForSuggest]
+    [suggestTags, suggestDomains]
   );
 
   const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
@@ -990,7 +1032,6 @@ export default function Home() {
                   collectionLayouts={collectionLayouts}
                   saveLayoutDebounced={saveLayoutDebounced}
                   linksReady={linksReady}
-                  linkFacetVersion={linkFacetVersion}
                   onRatingChange={updateRating}
                   onEditLink={setEditingLinkId}
                   onLinkContextMenu={(e, linkId, linkUrl) => {
