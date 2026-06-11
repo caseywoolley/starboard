@@ -151,6 +151,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
 
   const searchVirtualItems = searchVirtualizer.getVirtualItems();
 
+  const hasResults = hasSearched && results.length > 0;
+
   return (
     <div ref={contentRef} className="flex-1 min-w-0 custom-scrollbar overflow-y-auto"
       style={{
@@ -159,7 +161,18 @@ const DashboardResultsList = memo(function DashboardResultsList({
         paddingTop: "10px",
       } as React.CSSProperties}
     >
-      <div style={{ background: "transparent", minHeight: "200px" }}>
+      {/* Single backdrop-blur surface for ALL rows — per-row backdrop-filter is
+          one of the most expensive paint operations in Chromium and multiplies
+          by every visible row. One layer here gives the same glass look. */}
+      <div style={{
+        background: "transparent",
+        minHeight: "200px",
+        ...(hasResults ? {
+          backdropFilter: `blur(${glass.blur}px)`,
+          WebkitBackdropFilter: `blur(${glass.blur}px)`,
+          borderRadius: 12,
+        } : null),
+      }}>
         {(hasSearched && results.length > 0) ? (
           isList ? (
             <div style={{ height: `${searchVirtualizer.getTotalSize()}px`, position: "relative" }}>
@@ -174,8 +187,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
                       background: searchCardBg,
                       border: `1px solid ${searchCardBorder}`,
                       boxShadow: searchCardShadow,
-                      backdropFilter: `blur(${glass.blur}px)`,
-                      WebkitBackdropFilter: `blur(${glass.blur}px)`,
                       borderRadius: 12,
                       overflow: "hidden",
                     }}>
@@ -206,8 +217,6 @@ const DashboardResultsList = memo(function DashboardResultsList({
                           background: searchCardBg,
                           border: `1px solid ${searchCardBorder}`,
                           boxShadow: searchCardShadow,
-                          backdropFilter: `blur(${glass.blur}px)`,
-                          WebkitBackdropFilter: `blur(${glass.blur}px)`,
                           borderRadius: 12,
                           overflow: "hidden",
                           padding: "3px",
