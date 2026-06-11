@@ -263,7 +263,8 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     } catch {}
   }
 
-  // Warm favicon cache: collect uncached domains and batch-fetch them
+  // Warm favicon cache: collect uncached domains and batch-fetch them in small
+  // idle-scheduled chunks so we never block boot or hold a minutes-long request.
   function warmFaviconCache(prefetchedDomains: string[]) {
     const allLinks = [...linksCollection.values()];
     const cachedDomains = new Set([...domainFaviconsCollection.values()].map((d) => d.domain));
@@ -277,30 +278,47 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     const uncached = [...allDomains];
     if (uncached.length === 0) return;
 
-    (async () => {
+    const CHUNK_SIZE = 50;
+    let index = 0;
+
+    const scheduleIdle = (fn: () => void) => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(fn, { timeout: 2000 });
+      else setTimeout(fn, 500);
+    };
+
+    const warmNextChunk = async () => {
+      const chunk = uncached.slice(index, index + CHUNK_SIZE);
+      index += CHUNK_SIZE;
+      if (chunk.length === 0) return;
       try {
         const res = await fetch("/api/favicon/batch-warm", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ domains: uncached }),
+          body: JSON.stringify({ domains: chunk }),
         });
-        if (!res.ok) return;
-        const data = await res.json();
-        const warmed = data.results?.filter((r: any) => r.faviconData) ?? [];
-        if (warmed.length === 0) return;
-        const records = warmed.map((r: any) => ({
-          domain: r.domain,
-          userId: "dev-user",
-          faviconSource: "default" as const,
-          faviconData: r.faviconData,
-          lastFetchedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        }));
-        bulkLoad(domainFaviconsCollection, records);
+        if (res.ok) {
+          const data = await res.json();
+          const warmed = data.results?.filter((r: any) => r.ok) ?? [];
+          if (warmed.length > 0) {
+            const now = new Date().toISOString();
+            const records = warmed.map((r: any) => ({
+              domain: r.domain,
+              userId: "dev-user",
+              faviconSource: "default" as const,
+              faviconData: null,
+              lastFetchedAt: now,
+              updatedAt: now,
+            }));
+            bulkLoad(domainFaviconsCollection, records);
+          }
+        }
       } catch (e) {
-        console.warn("[sb] favicon warm failed:", e);
+        console.warn("[sb] favicon warm chunk failed:", e);
       }
-    })();
+      if (index < uncached.length) scheduleIdle(warmNextChunk);
+    };
+
+    scheduleIdle(warmNextChunk);
   }
 
   const searchLinks = useCallback(

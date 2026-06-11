@@ -13,7 +13,7 @@ function getDefaultPath(domain: string): string {
   return path.join(FAVICONS_DIR, domain, "default.png");
 }
 
-async function fetchOne(domain: string): Promise<{ domain: string; faviconData: string | null }> {
+async function fetchOne(domain: string): Promise<{ domain: string; ok: boolean }> {
   try {
     const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
@@ -42,14 +42,14 @@ async function fetchOne(domain: string): Promise<{ domain: string; faviconData: 
       })
       .run();
 
-    return { domain, faviconData: base64 };
+    return { domain, ok: true };
   } catch {
-    return { domain, faviconData: null };
+    return { domain, ok: false };
   }
 }
 
-async function batchFetch(domains: string[]): Promise<{ domain: string; faviconData: string | null }[]> {
-  const results: { domain: string; faviconData: string | null }[] = [];
+async function batchFetch(domains: string[]): Promise<{ domain: string; ok: boolean }[]> {
+  const results: { domain: string; ok: boolean }[] = [];
   for (let i = 0; i < domains.length; i += CONCURRENCY) {
     const batch = domains.slice(i, i + CONCURRENCY);
     const batchResults = await Promise.allSettled(batch.map(fetchOne));
