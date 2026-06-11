@@ -335,7 +335,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     //    NOTE: we do NOT invalidate the link facet indexes because the override
     //    is stored in a separate Map, independent of the facet data.
     setRatingOverride(linkId, rating);
-    notifyLinkFacetChange();
+    notifyLinkFacetChange(linkId);
 
     // 2. Persist in the background. Fire-and-forget.
     fetch(`/api/links/${linkId}/rating`, {
@@ -546,7 +546,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       textContent: null,
     });
     invalidateLinkFacetIndexes();
-    notifyLinkFacetChange();
+    notifyLinkFacetChange(linkId);
     return linkFacet;
   }, []);
 
@@ -565,7 +565,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       if (existingFacet) {
         linkFacetsCollection.delete(existingFacet.id);
         invalidateLinkFacetIndexes();
-        notifyLinkFacetChange();
+        notifyLinkFacetChange(linkId);
       }
     }
   }, []);

@@ -1,0 +1,157 @@
+import { describe, it, expect, beforeEach } from "vitest";
+import {
+  initCollections,
+  hydrateLinks,
+  hydrateFacets,
+  hydrateLinkFacets,
+  searchLinks,
+  searchLinksRaw,
+  enrichLink,
+  setRatingOverride,
+  notifyLinkFacetChange,
+  getLinkVersion,
+  getFacetStructureVersion,
+  invalidateLinkFacetIndexes,
+  filtersUseRating,
+  type LinkRecord,
+} from "@/lib/starboard-db";
+
+function makeLink(id: string, overrides: Partial<LinkRecord> = {}): LinkRecord {
+  return {
+    id,
+    url: `https://example-${id}.com/page`,
+    title: `Link ${id}`,
+    originalTitle: null,
+    description: null,
+    faviconUrl: null,
+    capturedAt: `2026-01-0${(Number(id) % 9) + 1}T00:00:00.000Z`,
+    lastVisitedAt: null,
+    lastModifiedAt: null,
+    visitCount: 0,
+    source: "manual",
+    ...overrides,
+  };
+}
+
+const RATING_DEF = { id: "def-rating", name: "rating", type: "rating", color: null };
+const TAG_DEF = { id: "def-tag-foo", name: "foo", type: "tag", color: null };
+
+describe("searchLinksRaw", () => {
+  beforeEach(() => {
+    initCollections();
+    invalidateLinkFacetIndexes();
+  });
+
+  it("returns unenriched links honoring limit and offset", () => {
+    hydrateLinks([
+      makeLink("1", { capturedAt: "2026-01-01T00:00:00.000Z" }),
+      makeLink("2", { capturedAt: "2026-01-02T00:00:00.000Z" }),
+      makeLink("3", { capturedAt: "2026-01-03T00:00:00.000Z" }),
+    ]);
+    const { links, total } = searchLinksRaw({}, 2, 0);
+    expect(total).toBe(3);
+    expect(links).toHaveLength(2);
+    // default sort: date_captured desc
+    expect(links[0].id).toBe("3");
+    expect(links[1].id).toBe("2");
+    // raw records — no rating/tags fields
+    expect((links[0] as any).rating).toBeUndefined();
+    expect((links[0] as any).tags).toBeUndefined();
+
+    const page2 = searchLinksRaw({}, 2, 2);
+    expect(page2.links).toHaveLength(1);
+    expect(page2.links[0].id).toBe("1");
+  });
+
+  it("limit -1 returns all matches", () => {
+    hydrateLinks([makeLink("1"), makeLink("2"), makeLink("3")]);
+    const { links } = searchLinksRaw({}, -1, 0);
+    expect(links).toHaveLength(3);
+  });
+
+  it("sorts by rating using facet values and overrides", () => {
+    hydrateLinks([makeLink("1"), makeLink("2"), makeLink("3")]);
+    hydrateFacets([RATING_DEF]);
+    hydrateLinkFacets([
+      { id: "lf1", linkId: "1", facetDefinitionId: "def-rating", numericValue: 100, textContent: null }, // 5 stars
+      { id: "lf2", linkId: "2", facetDefinitionId: "def-rating", numericValue: 40, textContent: null },  // 2 stars
+    ]);
+    const desc = searchLinksRaw({ sort: { field: "rating", direction: "desc" } } as any, -1, 0);
+    expect(desc.links.map((l) => l.id)).toEqual(["1", "2", "3"]);
+
+    // Override link 3 to 4 stars — must win over facet data
+    setRatingOverride("3", 4);
+    const after = searchLinksRaw({ sort: { field: "rating", direction: "desc" } } as any, -1, 0);
+    expect(after.links.map((l) => l.id)).toEqual(["1", "3", "2"]);
+  });
+});
+
+describe("searchLinks (enriched, back-compat)", () => {
+  beforeEach(() => {
+    initCollections();
+    invalidateLinkFacetIndexes();
+  });
+
+  it("returns enriched links with rating and tags", () => {
+    hydrateLinks([makeLink("1")]);
+    hydrateFacets([RATING_DEF, TAG_DEF]);
+    hydrateLinkFacets([
+      { id: "lf1", linkId: "1", facetDefinitionId: "def-rating", numericValue: 60, textContent: null },
+      { id: "lf2", linkId: "1", facetDefinitionId: "def-tag-foo", numericValue: null, textContent: null },
+    ]);
+    const { links } = searchLinks({}, -1, 0);
+    expect(links[0].rating).toBe(3);
+    expect(links[0].tags).toEqual(["foo"]);
+  });
+});
+
+describe("enrichLink export", () => {
+  beforeEach(() => {
+    initCollections();
+    invalidateLinkFacetIndexes();
+  });
+
+  it("enriches a raw link record", () => {
+    hydrateLinks([makeLink("1")]);
+    hydrateFacets([RATING_DEF]);
+    hydrateLinkFacets([
+      { id: "lf1", linkId: "1", facetDefinitionId: "def-rating", numericValue: 80, textContent: null },
+    ]);
+    const enriched = enrichLink(makeLink("1"));
+    expect(enriched.rating).toBe(4);
+    expect(enriched.tags).toEqual([]);
+  });
+});
+
+describe("per-link versions", () => {
+  beforeEach(() => {
+    initCollections();
+    invalidateLinkFacetIndexes();
+  });
+
+  it("notifyLinkFacetChange(linkId) bumps only that link's version", () => {
+    const a0 = getLinkVersion("a");
+    const b0 = getLinkVersion("b");
+    notifyLinkFacetChange("a");
+    expect(getLinkVersion("a")).toBe(a0 + 1);
+    expect(getLinkVersion("b")).toBe(b0);
+  });
+
+  it("facet structure version bumps on index invalidation, not on rating notify", () => {
+    const s0 = getFacetStructureVersion();
+    notifyLinkFacetChange("a");
+    expect(getFacetStructureVersion()).toBe(s0);
+    invalidateLinkFacetIndexes();
+    expect(getFacetStructureVersion()).toBe(s0 + 1);
+  });
+});
+
+describe("filtersUseRating", () => {
+  it("detects rating sort and rating filters", () => {
+    expect(filtersUseRating({ sort: { field: "rating", direction: "desc" } } as any)).toBe(true);
+    expect(filtersUseRating({ multiSort: [{ field: "rating", direction: "asc" }] } as any)).toBe(true);
+    expect(filtersUseRating({ ratingFilters: [{ facetName: "rating", min: 3 }] } as any)).toBe(true);
+    expect(filtersUseRating({ sort: { field: "title", direction: "asc" } } as any)).toBe(false);
+    expect(filtersUseRating({} as any)).toBe(false);
+  });
+});

@@ -270,19 +270,34 @@ export function getRatingOverride(linkId: string): number | undefined {
   return ratingOverrides.get(linkId);
 }
 
+// Facet STRUCTURE version: bumped when tags are added/removed (index rebuild).
+// Memos that derive tag/domain lists depend on this — NOT on rating changes.
+let _facetStructureVersion = 0;
+
+export function getFacetStructureVersion(): number {
+  return _facetStructureVersion;
+}
+
 export function invalidateLinkFacetIndexes() {
   linkFacetsByLinkId = null;
   tagDefIds = null;
+  _facetStructureVersion++;
 }
 
 // Link facet change notification system.
 // Components subscribe via useSyncExternalStore to re-render when ratings/tags change.
 // This is a module-level signal, NOT in React context, so only subscribing components update.
+// Per-link versions let row components re-render only when THEIR link changed.
 let _linkFacetVersion = 0;
+const _linkVersions = new Map<string, number>();
 const _linkFacetListeners = new Set<() => void>();
 
 export function getLinkFacetVersion(): number {
   return _linkFacetVersion;
+}
+
+export function getLinkVersion(linkId: string): number {
+  return _linkVersions.get(linkId) ?? 0;
 }
 
 export function subscribeLinkFacetChanges(callback: () => void): () => void {
@@ -290,8 +305,9 @@ export function subscribeLinkFacetChanges(callback: () => void): () => void {
   return () => { _linkFacetListeners.delete(callback); };
 }
 
-export function notifyLinkFacetChange() {
+export function notifyLinkFacetChange(linkId?: string) {
   _linkFacetVersion++;
+  if (linkId) _linkVersions.set(linkId, (_linkVersions.get(linkId) ?? 0) + 1);
   _linkFacetListeners.forEach(cb => cb());
 }
 
@@ -310,7 +326,20 @@ function ensureIndexes() {
   );
 }
 
-function enrichLink(link: LinkRecord): EnrichedLink {
+/** Override-aware rating for a link (0-5). Used by enrichment and rating sorts. */
+export function getLinkRatingValue(linkId: string): number {
+  const override = ratingOverrides.get(linkId);
+  if (override !== undefined) return override;
+  ensureIndexes();
+  const facets = linkFacetsByLinkId!.get(linkId) ?? [];
+  const ratingFacet = facets.find((f) => {
+    const def = facetsCollection.get(f.facetDefinitionId);
+    return def?.type === "rating" && f.numericValue !== null;
+  });
+  return ratingFacet ? Math.round((ratingFacet.numericValue ?? 0) / RATING_SCALE) : 0;
+}
+
+export function enrichLink(link: LinkRecord): EnrichedLink {
   ensureIndexes();
   const facets = linkFacetsByLinkId!.get(link.id) ?? [];
   const ratingFacet = facets.find((f) => {
@@ -342,7 +371,53 @@ function matchTextQuery(text: string, query: string): boolean {
   return text?.toLowerCase().includes(query.toLowerCase()) ?? false;
 }
 
-function matchLink(link: LinkRecord, filters: FilterRules): boolean {
+// Per-record timestamp cache — parse ISO dates once per link object instead of
+// per comparison inside filter/sort hot loops.
+type LinkTimestamps = { cap: number; vis: number; mod: number };
+const timestampCache = new WeakMap<LinkRecord, LinkTimestamps>();
+
+function getTimestamps(link: LinkRecord): LinkTimestamps {
+  let ts = timestampCache.get(link);
+  if (!ts) {
+    ts = {
+      cap: link.capturedAt ? new Date(link.capturedAt).getTime() : 0,
+      vis: link.lastVisitedAt ? new Date(link.lastVisitedAt).getTime() : 0,
+      mod: link.lastModifiedAt ? new Date(link.lastModifiedAt).getTime() : 0,
+    };
+    timestampCache.set(link, ts);
+  }
+  return ts;
+}
+
+// Date filter bounds parsed once per search, not once per link.
+type DateBounds = {
+  capturedAfter: number;
+  capturedBefore: number;
+  visitedAfter: number;
+  lastModifiedAfter: number;
+} | null;
+
+function parseDateBounds(filters: FilterRules): DateBounds {
+  const df = filters.dateFilters;
+  if (!df) return null;
+  return {
+    capturedAfter: df.capturedAfter ? new Date(df.capturedAfter).getTime() : -Infinity,
+    capturedBefore: df.capturedBefore ? new Date(df.capturedBefore).getTime() : Infinity,
+    visitedAfter: df.visitedAfter ? new Date(df.visitedAfter).getTime() : -Infinity,
+    lastModifiedAfter: df.lastModifiedAfter ? new Date(df.lastModifiedAfter).getTime() : -Infinity,
+  };
+}
+
+/** True when these filters depend on rating data (so memos can include the
+ *  rating version in deps only when relevant). */
+export function filtersUseRating(filters: FilterRules): boolean {
+  if (filters.ratingFilters && filters.ratingFilters.length > 0) return true;
+  if (filters.sort?.field === "rating") return true;
+  if (filters.multiSort?.some((s) => s.field === "rating")) return true;
+  return false;
+}
+
+function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBounds): boolean {
   if (filters.sources && filters.sources.length > 0) {
     if (!filters.sources.includes(link.source as LinkSource)) return false;
   }
@@ -361,21 +436,12 @@ function matchLink(link: LinkRecord, filters: FilterRules): boolean {
     }
   }
 
-  if (filters.dateFilters) {
-    const df = filters.dateFilters;
-    const captured = new Date(link.capturedAt).getTime();
-    if (df.capturedAfter && captured < new Date(df.capturedAfter).getTime())
-      return false;
-    if (df.capturedBefore && captured > new Date(df.capturedBefore).getTime())
-      return false;
-    if (df.visitedAfter && link.lastVisitedAt) {
-      const visited = new Date(link.lastVisitedAt).getTime();
-      if (visited < new Date(df.visitedAfter).getTime()) return false;
-    }
-    if (df.lastModifiedAfter && link.lastModifiedAt) {
-      const mod = new Date(link.lastModifiedAt).getTime();
-      if (mod < new Date(df.lastModifiedAfter).getTime()) return false;
-    }
+  if (dateBounds) {
+    const ts = getTimestamps(link);
+    if (ts.cap < dateBounds.capturedAfter) return false;
+    if (ts.cap > dateBounds.capturedBefore) return false;
+    if (link.lastVisitedAt && ts.vis < dateBounds.visitedAfter) return false;
+    if (link.lastModifiedAt && ts.mod < dateBounds.lastModifiedAfter) return false;
   }
 
   if (filters.visitCount) {
@@ -433,13 +499,16 @@ function getLinkRating(linkId: string, facetName: string): number | null {
   return Math.round(lf.numericValue / RATING_SCALE);
 }
 
-export function searchLinks(
+/** Filter + sort + slice WITHOUT enrichment. Callers that render rows should
+ *  enrich lazily per visible row (enrichLink is exported for that). */
+export function searchLinksRaw(
   filters: FilterRules,
   limit: number,
   offset: number,
-): { links: EnrichedLink[]; total: number } {
+): { links: LinkRecord[]; total: number } {
+  const dateBounds = parseDateBounds(filters);
   const allLinks = [...linksCollection.values()];
-  const matching = allLinks.filter((l) => matchLink(l, filters));
+  const matching = allLinks.filter((l) => matchLink(l, filters, dateBounds));
 
   // Build sort pipeline
   const sortPipeline: Array<{ field: string; multiplier: number }> = [];
@@ -453,6 +522,13 @@ export function searchLinks(
     sortPipeline.push({ field: sortField, multiplier: sortDir === "asc" ? 1 : -1 });
   }
 
+  // Precompute rating lookups once — never call enrichLink inside a comparator.
+  let ratingMap: Map<string, number> | null = null;
+  if (sortPipeline.some((s) => s.field === "rating")) {
+    ratingMap = new Map();
+    for (const l of matching) ratingMap.set(l.id, getLinkRatingValue(l.id));
+  }
+
   matching.sort((a, b) => {
     for (const { field: sf, multiplier } of sortPipeline) {
       let cmp = 0;
@@ -463,20 +539,14 @@ export function searchLinks(
         case "visit_count":
           cmp = a.visitCount - b.visitCount;
           break;
-        case "last_visited": {
-          const av = a.lastVisitedAt ? new Date(a.lastVisitedAt).getTime() : 0;
-          const bv = b.lastVisitedAt ? new Date(b.lastVisitedAt).getTime() : 0;
-          cmp = av - bv;
+        case "last_visited":
+          cmp = getTimestamps(a).vis - getTimestamps(b).vis;
           break;
-        }
-        case "rating": {
-          const ar = enrichLink(a).rating;
-          const br = enrichLink(b).rating;
-          cmp = ar - br;
+        case "rating":
+          cmp = (ratingMap!.get(a.id) ?? 0) - (ratingMap!.get(b.id) ?? 0);
           break;
-        }
         default:
-          cmp = new Date(a.capturedAt).getTime() - new Date(b.capturedAt).getTime();
+          cmp = getTimestamps(a).cap - getTimestamps(b).cap;
       }
       if (cmp !== 0) return cmp * multiplier;
     }
@@ -486,9 +556,17 @@ export function searchLinks(
   const total = matching.length;
   const slice =
     limit === -1 ? matching : matching.slice(offset, offset + limit);
-  const enriched = slice.map(enrichLink);
 
-  return { links: enriched, total };
+  return { links: slice, total };
+}
+
+export function searchLinks(
+  filters: FilterRules,
+  limit: number,
+  offset: number,
+): { links: EnrichedLink[]; total: number } {
+  const { links, total } = searchLinksRaw(filters, limit, offset);
+  return { links: links.map(enrichLink), total };
 }
 
 export function getDomainFavicon(domain: string): DomainFaviconRecord | undefined {
