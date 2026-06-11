@@ -105,7 +105,11 @@ const DashboardResultsList = memo(function DashboardResultsList({
     const el = contentRef.current;
     if (!el) return;
     const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) setContainerWidth(entry.contentRect.width);
+      for (const entry of entries) {
+        // Ignore 0-width reports from hidden containers (display:none during
+        // view switching) — keeps column count stable while not visible.
+        if (entry.contentRect.width > 0) setContainerWidth(entry.contentRect.width);
+      }
     });
     observer.observe(el);
     return () => observer.disconnect();
@@ -623,6 +627,18 @@ export default function Home() {
     setHasTokens(tokens.length > 0);
   }, []);
 
+  // Stable callbacks for the always-mounted memoized CollectionGrid —
+  // inline arrows here would invalidate its memo on every Home render.
+  const handleEditCollection = useCallback((id: string, name: string) => {
+    setSearchMode(true);
+    setEditingId(id);
+    setCollectionName(name || "");
+  }, []);
+
+  const handleLinkContextMenu = useCallback((e: React.MouseEvent, linkId: string, linkUrl: string) => {
+    setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
+  }, []);
+
   function exitSearch() {
     if (editingId && hasEditChanges) {
       setShowUnsavedModal(true);
@@ -987,58 +1003,48 @@ export default function Home() {
             glass={glass}
             onRatingChange={updateRating}
             onEditLink={setEditingLinkId}
-            onLinkContextMenu={(e, linkId, linkUrl) => {
-              setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
-            }}
+            onLinkContextMenu={handleLinkContextMenu}
           />
         </div>
 
-        {/* Collection grid — always mounted, hidden during search */}
+        {/* Collection grid — ALWAYS mounted; search mode just hides it via CSS.
+            Switching dashboard ↔ search is a pure visibility toggle: no remount,
+            no virtualizer/grid-layout teardown, no preview re-query. */}
         {collections.length === 0 ? (
           <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
-            {!searchMode && (
-              <div className="flex flex-col items-center justify-center h-[60vh]">
-                <button
-                  onClick={() => {
-                    setSearchMode(true);
-                  }}
-                  className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
-                  style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
-                >
-                  <SearchIcon className="w-8 h-8" style={{ color: glass.btnText }} />
-                </button>
-                <p className="text-[14px] font-medium" style={{ color: glass.textMuted }}>
-                  Create your first collection
-                </p>
-                <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
-                  Search your links and save as a collection
-                </p>
-              </div>
-            )}
+            <div className="flex flex-col items-center justify-center h-[60vh]">
+              <button
+                onClick={() => {
+                  setSearchMode(true);
+                }}
+                className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
+              >
+                <SearchIcon className="w-8 h-8" style={{ color: glass.btnText }} />
+              </button>
+              <p className="text-[14px] font-medium" style={{ color: glass.textMuted }}>
+                Create your first collection
+              </p>
+              <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
+                Search your links and save as a collection
+              </p>
+            </div>
           </main>
         ) : (
           <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
-            {!searchMode && (
-               <CollectionGrid
-                  collections={collections}
-                  onEdit={(id, name) => {
-                    setSearchMode(true);
-                    setEditingId(id);
-                    setCollectionName(name || "");
-                  }}
-                  glass={glass}
-                  gridWidth={gridWidth}
-                  gridCols={gridCols}
-                  collectionLayouts={collectionLayouts}
-                  saveLayoutDebounced={saveLayoutDebounced}
-                  linksReady={linksReady}
-                  onRatingChange={updateRating}
-                  onEditLink={setEditingLinkId}
-                  onLinkContextMenu={(e, linkId, linkUrl) => {
-                    setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
-                  }}
-                />
-            )}
+            <CollectionGrid
+              collections={collections}
+              onEdit={handleEditCollection}
+              glass={glass}
+              gridWidth={gridWidth}
+              gridCols={gridCols}
+              collectionLayouts={collectionLayouts}
+              saveLayoutDebounced={saveLayoutDebounced}
+              linksReady={linksReady}
+              onRatingChange={updateRating}
+              onEditLink={setEditingLinkId}
+              onLinkContextMenu={handleLinkContextMenu}
+            />
           </main>
         )}
       </div>

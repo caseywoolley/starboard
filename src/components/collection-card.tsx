@@ -77,7 +77,9 @@ export function CollectionCard({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const updateWidth = () => setContentWidth(el.clientWidth);
+    // Ignore 0-width reports from hidden containers (display:none during
+    // view switching) — keeps column count stable while not visible.
+    const updateWidth = () => { if (el.clientWidth > 0) setContentWidth(el.clientWidth); };
     updateWidth();
     const ro = new ResizeObserver(updateWidth);
     ro.observe(el);
