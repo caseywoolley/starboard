@@ -35,9 +35,8 @@ import {
   setRatingOverride,
   getRatingOverride,
 } from "@/lib/starboard-db";
-import { initPreloadCache, getCachedPreloadData, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
+import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
 import { bustFaviconCache } from "@/components/favicon";
-import { preloadFaviconImages } from "@/lib/favicon-image-cache";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
 export type SmartCollection = {
@@ -208,7 +207,6 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateSettings(cached.settings ?? null);
         hydrateDomainFavicons(cached.domainFavicons ?? []);
         persistSettings(cached.settings);
-        await preloadFaviconImages(cached.domainFavicons ?? []);
         if (!cancelled) setLinksReady(true);
       }
 
@@ -217,18 +215,26 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         if (!res.ok) {
           throw new Error(`preload HTTP ${res.status}`);
         }
-        const data = await res.json();
+        const text = await res.text();
         if (cancelled) return;
 
-        hydrateLinks(data.links ?? []);
-        hydrateCollections(data.collections ?? []);
-        hydrateFacets(data.facets ?? []);
-        hydrateLinkFacets(data.linkFacets ?? []);
-        hydrateSettings(data.settings ?? null);
-        persistSettings(data.settings);
-        persistEssentialsToLocalStorage();   // ensures latest settings (incl. backgroundBlur) are in localStorage for next boot
+        // Cheap content check: if the fresh payload is byte-identical to what
+        // we already hydrated from IndexedDB, skip the second bulkLoad pass
+        // entirely (no re-render, no IndexedDB rewrite).
+        const freshHash = hashString(text);
+        if (!hasCachedPreloadData() || freshHash !== getCachedPreloadHash()) {
+          const data = JSON.parse(text);
+          hydrateLinks(data.links ?? []);
+          hydrateCollections(data.collections ?? []);
+          hydrateFacets(data.facets ?? []);
+          hydrateLinkFacets(data.linkFacets ?? []);
+          hydrateSettings(data.settings ?? null);
+          hydrateDomainFavicons(data.domainFavicons ?? []);
+          persistSettings(data.settings);
+          persistEssentialsToLocalStorage();   // ensures latest settings (incl. backgroundBlur) are in localStorage for next boot
 
-        updatePreloadCache(data).catch(() => {});
+          updatePreloadCache(data, freshHash).catch(() => {});
+        }
       } catch (e) {
         // Do not crash the app. We already hydrated whatever we had from cache.
         // This is expected during schema drift in dev or temporary network issues.
@@ -244,6 +250,12 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  function hashString(s: string): number {
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return h;
+  }
 
   function persistSettings(s: any) {
     try {

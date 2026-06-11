@@ -12,7 +12,15 @@ export async function GET() {
       db.select().from(facetDefinitions).where(eq(facetDefinitions.userId, TEMP_USER_ID)).all(),
       db.select().from(linkFacets).all(),
       db.select().from(userSettings).where(eq(userSettings.userId, TEMP_USER_ID)).get(),
-      db.select().from(domainFavicons).where(eq(domainFavicons.userId, TEMP_USER_ID)).all(),
+      // Lightweight favicon metadata only — NO base64 faviconData.
+      // Favicons are served as cacheable images via /api/favicon/[domain].
+      db.select({
+        domain: domainFavicons.domain,
+        userId: domainFavicons.userId,
+        faviconSource: domainFavicons.faviconSource,
+        lastFetchedAt: domainFavicons.lastFetchedAt,
+        updatedAt: domainFavicons.updatedAt,
+      }).from(domainFavicons).where(eq(domainFavicons.userId, TEMP_USER_ID)).all(),
     ]);
 
     const normalizeJson = (val: any) => (typeof val === "string" ? JSON.parse(val) : val);
@@ -28,7 +36,7 @@ export async function GET() {
       facets: allFacets,
       linkFacets: allLinkFacets,
       settings: settingsRow ?? null,
-      domainFavicons: allDomainFavicons,
+      domainFavicons: allDomainFavicons.map((d) => ({ ...d, faviconData: null })),
     });
   } catch (err) {
     // Never let the preload route kill the app with a non-JSON response.

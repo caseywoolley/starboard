@@ -11,9 +11,12 @@ type PreloadCache = {
   key: "v1";
   data: any;
   cachedAt: number;
+  /** djb2 hash of the raw /api/preload response text this cache was built from */
+  hash?: number | null;
 };
 
 let cachedData: any | null = null;
+let cachedHash: number | null = null;
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -44,7 +47,7 @@ async function loadFromDB(): Promise<PreloadCache | null> {
   }
 }
 
-async function saveToDB(data: any): Promise<void> {
+async function saveToDB(data: any, hash: number | null): Promise<void> {
   try {
     const db = await openDB();
     const tx = db.transaction(STORE_NAME, "readwrite");
@@ -52,6 +55,7 @@ async function saveToDB(data: any): Promise<void> {
       key: "v1",
       data,
       cachedAt: Date.now(),
+      hash,
     } satisfies PreloadCache);
     tx.oncomplete = () => {};
   } catch (e) {
@@ -67,6 +71,7 @@ export async function initPreloadCache(): Promise<void> {
     const entry = await loadFromDB();
     if (entry) {
       cachedData = entry.data;
+      cachedHash = entry.hash ?? null;
     }
   })();
   return initPromise;
@@ -76,16 +81,22 @@ export function getCachedPreloadData(): any | null {
   return cachedData;
 }
 
+export function getCachedPreloadHash(): number | null {
+  return cachedHash;
+}
+
 export function hasCachedPreloadData(): boolean {
   return cachedData !== null;
 }
 
 export function clearPreloadCache(): void {
   cachedData = null;
-  saveToDB(null).catch(() => {});
+  cachedHash = null;
+  saveToDB(null, null).catch(() => {});
 }
 
-export async function updatePreloadCache(data: any): Promise<void> {
+export async function updatePreloadCache(data: any, hash: number | null = null): Promise<void> {
   cachedData = data;
-  await saveToDB(data);
+  cachedHash = hash;
+  await saveToDB(data, hash);
 }
