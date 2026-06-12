@@ -389,11 +389,9 @@ export default function Home() {
 
   const linkFacetVersion = useSyncExternalStore(subscribeLinkFacetChanges, getLinkFacetVersion, getLinkFacetVersion);
 
-  const [collections, setCollections] = useState<any[]>(queryCollections);
-
-  useEffect(() => {
-    setCollections(queryCollections);
-  }, [queryCollections]);
+  // Use context collections directly — mirroring them into local state added an
+  // extra render cycle on every change for no benefit.
+  const collections = queryCollections;
 
   const [dragLayouts, setDragLayouts] = useState<LayoutItem[] | null>(null);
   useEffect(() => { setDragLayouts(null); }, [queryCollections]);

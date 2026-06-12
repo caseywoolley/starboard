@@ -1,4 +1,27 @@
-import * as chrono from "chrono-node";
+// chrono-node is a moderately heavy NLP date library used only for free-form
+// typed date expressions (the common phrases below are handled by fast regexes).
+// Load it lazily so it stays out of the main bundle / boot path.
+let chrono: typeof import("chrono-node") | null = null;
+let chronoLoading: Promise<void> | null = null;
+
+export function warmDateParser(): Promise<void> {
+  if (chrono) return Promise.resolve();
+  if (!chronoLoading) {
+    chronoLoading = import("chrono-node").then((mod) => {
+      chrono = mod;
+    });
+  }
+  return chronoLoading;
+}
+
+// Warm at idle after module load (client only) so chrono is usually ready by
+// the time the user types a free-form date into the omnibar.
+if (typeof window !== "undefined") {
+  const idle = typeof requestIdleCallback === "function"
+    ? (fn: () => void) => requestIdleCallback(fn, { timeout: 5000 })
+    : (fn: () => void) => setTimeout(fn, 1500);
+  idle(() => { warmDateParser().catch(() => {}); });
+}
 
 /** Format a Date as YYYY-MM-DD */
 function fmt(d: Date): string {
@@ -65,6 +88,14 @@ export function parseDateExpression(
   }
 
   // ── Fall back to chrono-node for everything else ───────────────────
+
+  // Not loaded yet (first ms after boot): kick the load and parse nothing.
+  // The common phrases above still work; free-form parsing resumes on the
+  // next keystroke once the module arrives.
+  if (!chrono) {
+    warmDateParser().catch(() => {});
+    return null;
+  }
 
   const results = chrono.parse(input);
   if (results.length === 0) return null;

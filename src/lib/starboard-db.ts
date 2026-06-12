@@ -479,6 +479,13 @@ function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBound
   return true;
 }
 
+/** All link-facet rows for a link via the prebuilt index (O(1) lookup instead
+ *  of scanning the full linkFacets collection). */
+export function getLinkFacetsForLink(linkId: string): LinkFacetRecord[] {
+  ensureIndexes();
+  return linkFacetsByLinkId!.get(linkId) ?? [];
+}
+
 function getLinkTags(linkId: string): string[] {
   ensureIndexes();
   const facets = linkFacetsByLinkId!.get(linkId) ?? [];

@@ -34,6 +34,7 @@ import {
   notifyLinkFacetChange,
   setRatingOverride,
   getRatingOverride,
+  getLinkFacetsForLink,
 } from "@/lib/starboard-db";
 import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
 import { bustFaviconCache } from "@/components/favicon";
@@ -126,10 +127,19 @@ type Snapshot = {
   facets: Facet[];
 };
 
+// Dirty flag set by collection change notifications. getSnapshot only rebuilds
+// (and only returns a new object identity) after an actual change — no
+// JSON.stringify diffing on the hot notification path.
+let snapshotDirty = true;
+
 function subscribeToCollections(callback: () => void) {
-  const unsub1 = collectionsCollection.subscribeChanges(callback);
-  const unsub2 = settingsCollection.subscribeChanges(callback);
-  const unsub3 = facetsCollection.subscribeChanges(callback);
+  const onChange = () => {
+    snapshotDirty = true;
+    callback();
+  };
+  const unsub1 = collectionsCollection.subscribeChanges(onChange);
+  const unsub2 = settingsCollection.subscribeChanges(onChange);
+  const unsub3 = facetsCollection.subscribeChanges(onChange);
   return () => {
     unsub1.unsubscribe();
     unsub2.unsubscribe();
@@ -142,9 +152,11 @@ const StarboardContext = createContext<StarboardContextValue | null>(null);
 const EMPTY_SNAPSHOT: Snapshot = { collections: [], settings: null, facets: [] };
 
 let cachedSnapshot: Snapshot = EMPTY_SNAPSHOT;
-let cachedSnapshotKey = "";
 
 function getSnapshot(): Snapshot {
+  if (!snapshotDirty) return cachedSnapshot;
+  snapshotDirty = false;
+
   const cols = [...collectionsCollection.values()].map(collectionToData);
   const facs = [...facetsCollection.values()].map((f) => ({
     id: f.id,
@@ -155,14 +167,7 @@ function getSnapshot(): Snapshot {
   const settingsArr = [...settingsCollection.values()];
   const settings = settingsArr.length > 0 ? settingsToData(settingsArr[0] as SettingsRecord) : null;
 
-  const newSnapshot = { collections: cols, settings, facets: facs };
-  const newKey = JSON.stringify(newSnapshot);
-
-  if (newKey !== cachedSnapshotKey) {
-    cachedSnapshot = newSnapshot;
-    cachedSnapshotKey = newKey;
-  }
-
+  cachedSnapshot = { collections: cols, settings, facets: facs };
   return cachedSnapshot;
 }
 
@@ -559,8 +564,8 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       (f) => f.name === tagName && f.type === "tag"
     );
     if (tagDef) {
-      const existingFacet = [...linkFacetsCollection.values()].find(
-        (lf) => lf.linkId === linkId && lf.facetDefinitionId === tagDef.id
+      const existingFacet = getLinkFacetsForLink(linkId).find(
+        (lf) => lf.facetDefinitionId === tagDef.id
       );
       if (existingFacet) {
         linkFacetsCollection.delete(existingFacet.id);
