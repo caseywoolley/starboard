@@ -1,13 +1,29 @@
 "use client";
 
-import { useId, useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 
 const STAR_PATH =
   "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z";
 
 const EMPTY_FILL = "rgba(255,255,255,0.08)";
 
-const safeCSS = typeof CSS !== "undefined" ? CSS.escape.bind(CSS) : (s: string) => s;
+// Shared SVG gradient — render <StarRatingDefs /> ONCE at the app root instead
+// of 5 <defs> + a <style> block per rating widget (hundreds of duplicated DOM
+// nodes with virtualized lists). Bounce keyframes live in globals.css.
+const SHARED_GRADIENT_ID = "sb-star-grad";
+
+export function StarRatingDefs() {
+  return (
+    <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden focusable="false">
+      <defs>
+        <linearGradient id={SHARED_GRADIENT_ID} x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0%" stopColor="#d97706" />
+          <stop offset="100%" stopColor="#fbbf24" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
 
 type StarRatingProps = {
   value: number;
@@ -28,8 +44,6 @@ export function StarRating({
   emptyColor = EMPTY_FILL,
   className,
 }: StarRatingProps) {
-  const instanceId = useId();
-  const gradientId = `star-grad-${instanceId}`;
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [bouncingIndex, setBouncingIndex] = useState<number | null>(null);
 
@@ -69,14 +83,6 @@ export function StarRating({
       style={{ display: "inline-flex", alignItems: "center", gap }}
       onMouseLeave={handleMouseLeave}
     >
-      <style>{`
-        @keyframes star-bounce-${safeCSS(instanceId)} {
-          0% { transform: scale(1); }
-          50% { transform: scale(1.25); }
-          100% { transform: scale(1); }
-        }
-      `}</style>
-
       {Array.from({ length: 5 }, (_, i) => {
         const filled = i < displayValue;
         const bouncing = bouncingIndex === i;
@@ -90,9 +96,7 @@ export function StarRating({
             style={{
               cursor: isInteractive ? "pointer" : "default",
               flexShrink: 0,
-              animation: bouncing
-                ? `star-bounce-${safeCSS(instanceId)} 200ms ease-out`
-                : undefined,
+              animation: bouncing ? "sb-star-bounce 200ms ease-out" : undefined,
             }}
             onClick={
               isInteractive ? (e) => handleClick(e, i) : undefined
@@ -101,21 +105,9 @@ export function StarRating({
               isInteractive ? () => handleMouseEnter(i) : undefined
             }
           >
-            <defs>
-              <linearGradient
-                id={`${gradientId}-${i}`}
-                x1="0"
-                y1="1"
-                x2="0"
-                y2="0"
-              >
-                <stop offset="0%" stopColor="#d97706" />
-                <stop offset="100%" stopColor="#fbbf24" />
-              </linearGradient>
-            </defs>
             <path
               d={STAR_PATH}
-              fill={filled ? `url(#${gradientId}-${i})` : emptyColor}
+              fill={filled ? `url(#${SHARED_GRADIENT_ID})` : emptyColor}
               stroke="none"
             />
           </svg>

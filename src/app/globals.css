@@ -94,6 +94,31 @@ input, textarea, select {
   50% { box-shadow: 0 0 16px 2px rgba(59, 130, 246, 0.15); }
 }
 
+@keyframes sb-star-bounce {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+/* Compositor-only hover for glass buttons — replaces JS onMouseEnter/Leave
+   inline-style writes. Colors are provided via CSS custom properties. */
+.sb-hover-btn {
+  background: var(--hbg);
+  color: var(--htext);
+}
+.sb-hover-btn:hover {
+  background: var(--hbg-hover);
+  color: var(--htext-hover);
+}
+
+/* Card-mode link item hover (replaces JS inline-style background swap) */
+.sb-card-item {
+  background: var(--hbg);
+}
+.sb-card-item:hover {
+  background: var(--hbg-hover);
+}
+
 .animate-shimmer {
   animation: shimmer 1.5s ease-in-out infinite;
 }

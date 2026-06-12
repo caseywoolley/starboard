@@ -24,6 +24,7 @@ import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection
 import { Omnibar } from "@/components/omnibar/omnibar";
 import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
+import { StarRatingDefs } from "@/components/star-rating";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
 
 import "react-grid-layout/css/styles.css";
@@ -835,6 +836,8 @@ export default function Home() {
 
   return (
     <div className="relative w-full h-screen overflow-hidden" style={{ background: "var(--sb-bg-deep)" }}>
+      {/* Shared SVG defs for star rating gradients (one per document) */}
+      <StarRatingDefs />
       {/* Background image */}
       <div
         suppressHydrationWarning
@@ -923,18 +926,18 @@ export default function Home() {
             <button
               ref={saveButtonRef}
               onClick={handleSaveClick}
-              className={`cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
+              className={`sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
                 style={{
-                   background: glass.btnBg,
-                   color: glass.btnText,
+                   "--hbg": glass.btnBg,
+                   "--htext": glass.btnText,
+                   "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                   "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
                    borderColor: glass.btnBorder,
                    borderWidth: "1px",
                    boxShadow: glass.glassShadowStyle,
                    backdropFilter: `blur(${glass.blur}px)`,
                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                 }}
-                 onMouseEnter={(e) => { e.currentTarget.style.background = glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`; e.currentTarget.style.color = glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-                 onMouseLeave={(e) => { e.currentTarget.style.background = glass.btnBg; e.currentTarget.style.color = glass.btnText; }}
+                 } as React.CSSProperties}
                 title={editingId ? "Update Collection" : "Save as Collection"}
               >
                 <SaveIcon className="w-3 h-3" />
@@ -942,18 +945,18 @@ export default function Home() {
               </button>
             <button
               onClick={() => window.location.href = "/import"}
-              className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+              className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
                style={{
-                 background: glass.btnBg,
-                 color: glass.btnText,
+                 "--hbg": glass.btnBg,
+                 "--htext": glass.btnText,
+                 "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                 "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
                  borderColor: glass.btnBorder,
                  borderWidth: "1px",
                  boxShadow: glass.glassShadowStyle,
                  backdropFilter: `blur(${glass.blur}px)`,
                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
-               }}
-               onMouseEnter={(e) => { e.currentTarget.style.background = glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`; e.currentTarget.style.color = glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-               onMouseLeave={(e) => { e.currentTarget.style.background = glass.btnBg; e.currentTarget.style.color = glass.btnText; }}
+               } as React.CSSProperties}
                title="Import"
             >
               <ImportIcon className="w-4.5 h-4.5" />
@@ -965,18 +968,18 @@ export default function Home() {
                 }
                 setShowSettings(!showSettings);
               }}
-            className="cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+            className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
             style={{
-              background: glass.btnBg,
-              color: glass.btnText,
+              "--hbg": glass.btnBg,
+              "--htext": glass.btnText,
+              "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+              "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
               borderColor: glass.btnBorder,
               borderWidth: "1px",
               boxShadow: glass.glassShadowStyle,
               backdropFilter: `blur(${glass.blur}px)`,
               WebkitBackdropFilter: `blur(${glass.blur}px)`,
-            }}
-            onMouseEnter={(e) => { e.currentTarget.style.background = glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`; e.currentTarget.style.color = glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)"; }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = glass.btnBg; e.currentTarget.style.color = glass.btnText; }}
+            } as React.CSSProperties}
             title="Settings"
           >
             <SettingsIcon className="w-4.5 h-4.5" />

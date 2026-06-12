@@ -282,20 +282,15 @@ const LinkItemCard = memo(function LinkItemCard({
             }
           : undefined
       }
-      className="group block rounded-lg transition-colors min-w-0 relative"
+      className="sb-card-item group block rounded-lg transition-colors min-w-0 relative"
       style={{
         padding: `${scale.gridPadV}px ${scale.gridPadH}px`,
-        background: glass.cardItemBg,
+        "--hbg": glass.cardItemBg,
+        "--hbg-hover": glass.cardItemHoverBg,
         border: `1px solid ${glass.cardItemBorder}`,
         textDecoration: "none",
         color: "inherit",
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.background = glass.cardItemHoverBg;
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = glass.cardItemBg;
-      }}
+      } as React.CSSProperties}
     >
       {/* Row 1: favicon + title */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>

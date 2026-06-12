@@ -150,10 +150,13 @@ export function CollectionCard({
         </div>
         <button
           onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
-          className="p-1 rounded-md transition-colors shrink-0"
-          style={{ color: isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)" }}
-          onMouseEnter={(e) => { e.currentTarget.style.color = isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)"; e.currentTarget.style.background = isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)"; }}
-          onMouseLeave={(e) => { e.currentTarget.style.color = isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)"; e.currentTarget.style.background = "transparent"; }}
+          className="sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+          style={{
+            "--hbg": "transparent",
+            "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
+            "--hbg-hover": isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)",
+            "--htext-hover": isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)",
+          } as React.CSSProperties}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l-.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l-.22.38a2 2 0 0 0 2.73.73l-.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l-.15.08a2 2 0 0 0 2.73-.73l-.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
