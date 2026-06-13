@@ -29,7 +29,7 @@ const sqlite: InstanceType<typeof Database> = g.__starboard_sqlite;
 // This replaces the previous collection of scattered ALTER TABLE hacks.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function initializeDatabase() {
+export function initializeDatabase() {
   // 1. Run Drizzle migrations (this is the correct, maintainable way)
   //    On a fresh DB this will create all tables from the current schema.
   //    On an existing DB it will apply only pending migrations.
@@ -209,14 +209,6 @@ function initializeDatabase() {
   } catch (e) {
     console.warn("[db] FTS initialization warning:", (e as Error).message);
   }
-}
-
-if (!g.__starboard_db_initialized) {
-  initializeDatabase();
-  g.__starboard_db_initialized = true;
-} else {
-  // Verify globalThis guard is working — this should appear on HMR reloads
-  // but NOT on every API call
 }
 
 if (!g.__starboard_drizzle) {
