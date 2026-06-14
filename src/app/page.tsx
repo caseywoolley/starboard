@@ -185,6 +185,8 @@ const DashboardResultsList = memo(function DashboardResultsList({
                 return (
                   <div key={link.id} data-index={rowIndex}
                     style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`,
+                      height: `${searchRowHeight}px`,
+                      boxSizing: "border-box",
                       background: searchCardBg,
                       border: `1px solid ${searchCardBorder}`,
                       boxShadow: searchCardShadow,
@@ -211,10 +213,12 @@ const DashboardResultsList = memo(function DashboardResultsList({
                 const rowItems = results.slice(start, start + searchColumns);
                 return (
                   <div key={rowIndex} data-index={rowIndex}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px`, contain: "layout style paint" }}>
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)`, height: `${searchRowHeight + searchGAP}px`, display: "grid", gridTemplateColumns: `repeat(${searchColumns}, 1fr)`, gap: `${searchGAP}px`, padding: `0 12px ${searchGAP}px`, boxSizing: "border-box", contain: "layout style paint" }}>
                     {rowItems.map(link => (
                       <div key={link.id}
                         style={{
+                          height: "100%",
+                          boxSizing: "border-box",
                           background: searchCardBg,
                           border: `1px solid ${searchCardBorder}`,
                           boxShadow: searchCardShadow,
@@ -280,9 +284,10 @@ const CollectionGrid = memo(function CollectionGrid({
   onEditLink?: (linkId: string) => void;
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
-  // Preview cap: cards are short virtualized lists; fetching/sorting beyond
-  // this is wasted work. total still reflects the full match count.
-  const PREVIEW_LIMIT = 30;
+  // Cards are fully virtualized lists (only visible rows render to the DOM),
+  // so load every matching link to keep the card scrollable through its full
+  // content. -1 means "unlimited" in searchLinksRaw.
+  const PREVIEW_LIMIT = -1;
 
   const anyCollectionUsesRating = useMemo(
     () =>

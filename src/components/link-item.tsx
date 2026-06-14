@@ -284,6 +284,9 @@ const LinkItemCard = memo(function LinkItemCard({
       }
       className="sb-card-item group block rounded-lg transition-colors min-w-0 relative"
       style={{
+        height: "100%",
+        boxSizing: "border-box",
+        overflow: "hidden",
         padding: `${scale.gridPadV}px ${scale.gridPadH}px`,
         "--hbg": glass.cardItemBg,
         "--hbg-hover": glass.cardItemHoverBg,
@@ -351,8 +354,10 @@ const LinkItemCard = memo(function LinkItemCard({
             display: "flex",
             alignItems: "center",
             gap: 4,
-            flexWrap: "wrap",
+            flexWrap: "nowrap",
+            overflow: "hidden",
             marginTop: 4,
+            minWidth: 0,
           }}
         >
           {display.showRating && (
@@ -382,6 +387,12 @@ const LinkItemCard = memo(function LinkItemCard({
                 padding: "1px 5px",
                 borderRadius: 3,
                 lineHeight: 1.4,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                flexShrink: 1,
+                minWidth: 0,
+                maxWidth: "100%",
               }}
             >
               {tag}
@@ -477,9 +488,12 @@ export function getLinkItemHeight(display: DisplaySettings): number {
     display.showTitle ? s.title + 4 : 0,
   );
   const row2H = display.showDescription ? s.desc * 2 + 8 : 0;
+  // Row 3 (rating / tags / meta) is a single non-wrapping line. Reserve its
+  // height whenever any of those elements can render — including tags, which
+  // were previously omitted and caused the row to overlap the next card.
   const row3H =
-    display.showRating || display.showVisitCount || display.showDates
-      ? s.meta + 12
+    display.showRating || display.showVisitCount || display.showDates || display.showTags
+      ? Math.max(s.meta, display.showRating ? s.star : 0) + 12
       : 0;
   return row1H + row2H + row3H + s.gridPadV * 2 + 2; // +2 for border
 }

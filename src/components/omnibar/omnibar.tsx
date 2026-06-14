@@ -62,17 +62,27 @@ function SortablePill({ token, editing, ...props }: {
   pendingKey?: string;
   dropdownPortalRef?: React.RefObject<HTMLDivElement | null>;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: token.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: token.id,
+    disabled: editing,
+  });
   return (
     <div
       ref={setNodeRef}
       className="inline-flex"
       style={{
-        transform: CSS.Transform.toString(transform),
-        transition,
-        opacity: editing ? 0.5 : (isDragging ? 0.4 : 1),
-        zIndex: isDragging ? 10 : undefined,
+        // Translate only (no sortable scale distortion); lift the active pill
+        // with a slight scale + shadow instead of fading it to a ghost.
+        transform: CSS.Translate.toString(transform),
+        transition: isDragging ? "none" : transition,
+        opacity: editing ? 0.5 : 1,
+        zIndex: isDragging ? 30 : undefined,
         position: "relative",
+        scale: isDragging ? "1.05" : undefined,
+        boxShadow: isDragging ? "0 8px 24px rgba(0,0,0,0.35)" : undefined,
+        borderRadius: 9999,
+        cursor: editing ? "text" : isDragging ? "grabbing" : "grab",
+        touchAction: "none",
       }}
       {...attributes}
       {...listeners}

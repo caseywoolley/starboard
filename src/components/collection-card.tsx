@@ -183,7 +183,7 @@ export function CollectionCard({
               if (isList) {
                 return (
                   <div key={rowIndex} data-index={rowIndex}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
+                    style={{ position: "absolute", top: 0, left: 0, width: "100%", height: `${rowHeight}px`, boxSizing: "border-box", overflow: "hidden", transform: `translateY(${virtualRow.start}px)` }}>
                     <LinkItem
                       link={rowItems[0]}
                       display={ds}
@@ -198,8 +198,8 @@ export function CollectionCard({
 
               return (
                 <div key={rowIndex} data-index={rowIndex}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${virtualRow.start}px)` }}>
-                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: `${gap}px`, padding: `0 ${padding}px`, paddingBottom: isLastRow ? padding : 0 }}>
+                  style={{ position: "absolute", top: 0, left: 0, width: "100%", height: `${rowHeight + (gap || 0)}px`, boxSizing: "border-box", transform: `translateY(${virtualRow.start}px)` }}>
+                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: `${gap}px`, padding: `0 ${padding}px`, paddingBottom: isLastRow ? padding : 0, height: "100%", boxSizing: "border-box" }}>
                     {rowItems.map(link => (
                       <LinkItem
                         key={link.id}
