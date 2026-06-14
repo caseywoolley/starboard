@@ -123,9 +123,11 @@ export function Omnibar({
 
   useEffect(() => { onChange(compiled); }, [compiled, onChange]);
 
-  // Key suggestions
+  // Key suggestions — only show when the user is actively typing a query.
+  // An empty input (e.g. after all pills are completed) yields no live
+  // suggestions, so the dropdown stays closed.
   const keySuggestions = useMemo(
-    () => (isFocused ? getKeySuggestions(inputValue) : []),
+    () => (isFocused && inputValue.trim() ? getKeySuggestions(inputValue) : []),
     [isFocused, inputValue]
   );
   useEffect(() => { setKeySel(0); }, [keySuggestions.length]);
@@ -154,6 +156,13 @@ export function Omnibar({
   }, [inputValue, tokens]);
 
   const handleKeyDropdownKeys = useCallback((e: React.KeyboardEvent): boolean => {
+    // Backspace-to-edit must work whether or not the suggestion dropdown is
+    // open: when the input is empty, focus the last pill for editing.
+    if (e.key === "Backspace" && inputValue === "" && tokens.length > 0) {
+      e.preventDefault();
+      setEditingId(tokens[tokens.length - 1].id);
+      return true;
+    }
     if (keySuggestions.length === 0) return false;
     switch (e.key) {
       case "ArrowDown": e.preventDefault(); setKeySel((i) => (i + 1) % keySuggestions.length); return true;
@@ -163,13 +172,6 @@ export function Omnibar({
         // Enter selects a key ONLY if the input does not look like free text / shorthand.
         if (!inputValue.includes(":") && inputValue.trim() && keySuggestions.length > 0) {
           e.preventDefault(); insertKey(keySuggestions[0]); return true;
-        }
-        return false;
-      case "Backspace":
-        if (inputValue === "" && tokens.length > 0) {
-          e.preventDefault();
-          setEditingId(tokens[tokens.length - 1].id);
-          return true;
         }
         return false;
     }

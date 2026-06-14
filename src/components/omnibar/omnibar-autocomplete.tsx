@@ -15,9 +15,9 @@ type GlassStyle = {
 };
 
 const CATEGORY_INFO: Record<string, { label: string; color: string }> = {
-  display: { label: "Display", color: "rgba(168,85,247,0.6)" },
-  filter:  { label: "Filter",  color: "rgba(16,185,129,0.6)" },
-  sort:    { label: "Sort",    color: "rgba(59,130,246,0.6)" },
+  display: { label: "Display", color: "rgb(168,85,247)" },
+  filter:  { label: "Filter",  color: "rgb(16,185,129)" },
+  sort:    { label: "Sort",    color: "rgb(59,130,246)" },
 };
 
 function panelStyle(glass?: GlassStyle): React.CSSProperties {
@@ -27,6 +27,9 @@ function panelStyle(glass?: GlassStyle): React.CSSProperties {
     WebkitBackdropFilter: glass ? `blur(${glass.blur ?? 16}px)` : "blur(16px)",
     borderColor: glass?.border ?? "rgba(255,255,255,0.1)",
     boxShadow: glass?.shadow,
+    // The omnibar lives inside a header that sets an inherited text-shadow;
+    // reset it here so dropdown text (especially subheadings) stays crisp.
+    textShadow: "none",
   };
 }
 
@@ -92,9 +95,13 @@ export function OmnibarKeyDropdown(props: KeyDropdownProps | ValueDropdownProps)
           return (
             <div key={cat} className="px-3 pt-2 pb-1">
               <div
-                className="text-[11px] font-semibold uppercase tracking-wide mb-1"
-                style={{ color: info.color }}
+                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide mb-1"
+                style={{ color: glassStyle?.text ?? "#e2e8f0" }}
               >
+                <span
+                  className="inline-block w-2 h-2 rounded-full shrink-0"
+                  style={{ background: info.color }}
+                />
                 {info.label}
               </div>
               {items.map((opt) => {

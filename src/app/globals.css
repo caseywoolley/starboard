@@ -65,6 +65,13 @@ body {
   color: var(--sb-accent);
 }
 
+/* Pill value text should use standard selection colors, not the accent
+   color (which makes selected text look like a link). */
+.omnibar-pill-input::selection {
+  background: Highlight;
+  color: HighlightText;
+}
+
 input, textarea, select {
   font-family: var(--font-body);
 }

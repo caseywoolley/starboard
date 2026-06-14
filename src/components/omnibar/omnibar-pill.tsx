@@ -176,14 +176,32 @@ function PillEditor({
       return aStarts - bStarts;
     });
 
-  const commit = (rawValue: string) => {
+  // onFail controls what happens when the typed text has no valid result and
+  // no top suggestion to fall back to:
+  //  - "clear": wipe the invalid second-half text and keep editing (default)
+  //  - "remove": drop the pill entirely (used on blur, when editing is over)
+  const commit = (rawValue: string, onFail: "clear" | "remove" = "clear", allowTopFallback = true) => {
     const next = paramToToken(param, rawValue);
     if (next) {
       onUpdate({ ...next, id: token.id });
       onCommitEdit();
-    } else {
-      onRemove(token.id);
+      return;
     }
+    // Typed text didn't map to a valid value. If there's a top suggestion,
+    // auto-fill the second half of the pill with it.
+    if (allowTopFallback && filteredOptions.length > 0) {
+      commit(filteredOptions[0].value, onFail, false);
+      return;
+    }
+    if (onFail === "remove") {
+      onRemove(token.id);
+      return;
+    }
+    // No results at all: clear the invalid value from the second half of the
+    // pill (keep editing) rather than destroying the pill.
+    setDraft("");
+    setValueSel(0);
+    inputRef.current?.focus();
   };
 
   const applyOption = (opt: OmnibarParamOption) => {
@@ -258,9 +276,9 @@ function PillEditor({
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setValueSel(0); }}
             onKeyDown={handleKeyDown}
-            onBlur={() => { if (draft.trim()) commit(draft); else onRemove(token.id); }}
+            onBlur={() => { if (draft.trim()) commit(draft, "remove"); else onRemove(token.id); }}
             placeholder={param.placeholder}
-            className="bg-transparent outline-none border-none text-[12px] min-w-[60px] p-0 relative z-10"
+            className="omnibar-pill-input bg-transparent outline-none border-none text-[12px] min-w-[60px] p-0 relative z-10"
             style={{ color: glassStyle?.text ?? "inherit", caretColor: glassStyle?.text ?? "inherit", width: `${Math.max(draft.length || param.placeholder.length, 6)}ch` }}
           />
           {ghostSuffix && (

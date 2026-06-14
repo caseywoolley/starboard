@@ -49,7 +49,7 @@ export const OmnibarInput = React.forwardRef<
       onKeyDown={handleKeyDown}
       onFocus={onFocus}
       placeholder="Search or filter..."
-      className="bg-transparent outline-none border-none text-[13px] min-w-[180px] flex-1"
+      className="omnibar-pill-input bg-transparent outline-none border-none text-[13px] min-w-[180px] flex-1"
       style={{
         color: glassStyle?.text ?? "inherit",
         ["--placeholder-color" as string]: glassStyle?.textSecondary,
