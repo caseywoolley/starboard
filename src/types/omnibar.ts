@@ -81,7 +81,8 @@ export type DisplayElement =
   | "rating"
   | "dates"
   | "visits"
-  | "source";
+  | "source"
+  | "tags";
 
 export type DisplayElementsToken = {
   type: "display-elements";

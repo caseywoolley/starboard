@@ -2,7 +2,7 @@ import type { OmnibarToken, SortField, DisplayElement, DisplayElementsToken } fr
 import type { FilterRules, DisplaySettings, LinkSource } from "@/types/index";
 
 // Maps each addressable display element to its DisplaySettings flag.
-// `all`/`tags` are handled specially and not part of this map.
+// `all` is handled specially and not part of this map.
 const DISPLAY_ELEMENT_KEYS: Record<Exclude<DisplayElement, "all">, keyof DisplaySettings> = {
   favicon: "showFavicon",
   title: "showTitle",
@@ -11,6 +11,7 @@ const DISPLAY_ELEMENT_KEYS: Record<Exclude<DisplayElement, "all">, keyof Display
   dates: "showDates",
   visits: "showVisitCount",
   source: "showSource",
+  tags: "showTags",
 };
 const ALL_DISPLAY_ELEMENT_KEYS = Object.values(DISPLAY_ELEMENT_KEYS);
 

@@ -64,4 +64,18 @@ describe("compileTokens display elements", () => {
     expect(display.showFavicon).toBe(true);
     expect(display.showTitle).toBe(false);
   });
+
+  it("tags respond to show/hide rules", () => {
+    // hide tags off the defaults (tags default on)
+    expect(compileTokens([token("hide", "tags")]).display.showTags).toBe(false);
+
+    // show tags => tags on, everything else off
+    const shown = compileTokens([token("show", "tags")]).display;
+    expect(shown.showTags).toBe(true);
+    expect(shown.showFavicon).toBe(false);
+    expect(shown.showTitle).toBe(false);
+
+    // show favicon (no tags) => tags off because show starts from nothing
+    expect(compileTokens([token("show", "favicon")]).display.showTags).toBe(false);
+  });
 });
