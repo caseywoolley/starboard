@@ -7,7 +7,6 @@ import path from "path";
 
 const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
-const FALLBACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#252e3f"/><text x="50%" y="55%" text-anchor="middle" dominant-baseline="middle" fill="#8494a7" font-size="28">&#x2693;</text></svg>`;
 
 function getDefaultPath(domain: string): string {
   return path.join(FAVICONS_DIR, domain, "default.png");
@@ -17,69 +16,74 @@ function getCustomPath(domain: string): string {
   return path.join(FAVICONS_DIR, domain, "custom.png");
 }
 
-async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer; base64: string; isFallback: boolean }> {
+async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer | null; isFallback: boolean }> {
   const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
 
-  let buffer: Buffer;
-  let isFallback = false;
+  let source: Buffer | null = null;
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error("fetch failed");
     const arrayBuf = await res.arrayBuffer();
-    buffer = Buffer.from(arrayBuf);
+    source = Buffer.from(arrayBuf);
   } catch {
-    const fallbackBuf = Buffer.from(FALLBACK_SVG);
-    buffer = await sharp(fallbackBuf).png().toBuffer();
-    isFallback = true;
+    // No favicon available — the client renders a colored-letter placeholder.
+    return { buffer: null, isFallback: true };
   }
 
   let png: Buffer;
   try {
-    png = await sharp(buffer).resize(64, 64).png().toBuffer();
+    png = await sharp(source).resize(64, 64).png().toBuffer();
   } catch {
-    png = await sharp(Buffer.from(FALLBACK_SVG)).png().toBuffer();
-    isFallback = true;
+    // Source wasn't a decodable image — treat as no favicon.
+    return { buffer: null, isFallback: true };
   }
 
   const base64 = png.toString("base64");
 
-  // Only cache real favicons to disk + DB — fallbacks are re-checked on next visit
-  if (!isFallback) {
-    const dir = path.dirname(getDefaultPath(domain));
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(getDefaultPath(domain), png);
+  const dir = path.dirname(getDefaultPath(domain));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(getDefaultPath(domain), png);
 
-    const now = new Date();
-    db.insert(domainFavicons)
-      .values({
-        domain,
-        userId: TEMP_USER_ID,
-        faviconSource: "default",
-        faviconData: base64,
-        lastFetchedAt: now,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: domainFavicons.domain,
-        set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
-      })
-      .run();
-  }
+  const now = new Date();
+  db.insert(domainFavicons)
+    .values({
+      domain,
+      userId: TEMP_USER_ID,
+      faviconSource: "default",
+      faviconData: base64,
+      lastFetchedAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: domainFavicons.domain,
+      set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
+    })
+    .run();
 
-  return { buffer: png, base64, isFallback };
+  return { buffer: png, isFallback: false };
 }
 
 function serveImage(buffer: Buffer, isFallback = false): Response {
-  const headers: Record<string, string> = {
-    "Content-Type": "image/png",
-    // Real favicons: immutable for a year (manual changes cache-bust via ?v=N).
-    // Fallbacks: short TTL so newly-available favicons get picked up.
-    "Cache-Control": isFallback
-      ? "public, max-age=3600"
-      : "public, max-age=31536000, immutable",
-  };
-  if (isFallback) headers["X-Favicon-Fallback"] = "1";
-  return new Response(new Uint8Array(buffer), { headers });
+  // When no real favicon exists, respond with a non-2xx status (no image body)
+  // so the client <img> fires onError and renders the colored-letter
+  // placeholder instead of an anchor glyph. A short TTL lets newly-available
+  // favicons get picked up on a later visit.
+  if (isFallback) {
+    return new Response(null, {
+      status: 404,
+      headers: {
+        "Cache-Control": "public, max-age=3600",
+        "X-Favicon-Fallback": "1",
+      },
+    });
+  }
+  return new Response(new Uint8Array(buffer), {
+    headers: {
+      "Content-Type": "image/png",
+      // Real favicons: immutable for a year (manual changes cache-bust via ?v=N).
+      "Cache-Control": "public, max-age=31536000, immutable",
+    },
+  });
 }
 
 export async function GET(
@@ -107,5 +111,6 @@ export async function GET(
   }
 
   const { buffer, isFallback } = await fetchAndCacheDefault(domain);
-  return serveImage(buffer, isFallback);
+  if (isFallback || !buffer) return serveImage(Buffer.alloc(0), true);
+  return serveImage(buffer, false);
 }

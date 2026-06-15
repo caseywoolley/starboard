@@ -1,5 +1,57 @@
-import type { OmnibarToken, SortField, DisplayElement } from "@/types/omnibar";
+import type { OmnibarToken, SortField, DisplayElement, DisplayElementsToken } from "@/types/omnibar";
 import type { FilterRules, DisplaySettings, LinkSource } from "@/types/index";
+
+// Maps each addressable display element to its DisplaySettings flag.
+// `all`/`tags` are handled specially and not part of this map.
+const DISPLAY_ELEMENT_KEYS: Record<Exclude<DisplayElement, "all">, keyof DisplaySettings> = {
+  favicon: "showFavicon",
+  title: "showTitle",
+  description: "showDescription",
+  rating: "showRating",
+  dates: "showDates",
+  visits: "showVisitCount",
+  source: "showSource",
+};
+const ALL_DISPLAY_ELEMENT_KEYS = Object.values(DISPLAY_ELEMENT_KEYS);
+
+/**
+ * Resolve display-element visibility from `show`/`hide` tokens.
+ *
+ * - `show` is ADDITIVE from nothing: the presence of ANY show token blanks all
+ *   elements first, then enables only what was explicitly shown. So `show
+ *   favicon` => favicon only; adding `show title` => favicon + title.
+ * - `hide` is SUBTRACTIVE: it removes elements from the base set, where the
+ *   base is the show-set (if any show tokens exist) or the default set.
+ * - With neither, the defaults are left untouched.
+ */
+function applyDisplayElements(display: DisplaySettings, tokens: OmnibarToken[]): void {
+  const elementTokens = tokens.filter(
+    (t): t is DisplayElementsToken => t.type === "display-elements",
+  );
+  if (elementTokens.length === 0) return;
+
+  const showTokens = elementTokens.filter((t) => !t.negated);
+  const hideTokens = elementTokens.filter((t) => t.negated);
+
+  const setAll = (value: boolean) => {
+    for (const key of ALL_DISPLAY_ELEMENT_KEYS) (display as Record<string, unknown>)[key] = value;
+  };
+  const setElements = (els: DisplayElement[], value: boolean) => {
+    if (els.includes("all")) { setAll(value); return; }
+    for (const el of els) {
+      const key = DISPLAY_ELEMENT_KEYS[el as Exclude<DisplayElement, "all">];
+      if (key) (display as Record<string, unknown>)[key] = value;
+    }
+  };
+
+  // Build the base: blank slate when showing, otherwise keep the defaults.
+  if (showTokens.length > 0) {
+    setAll(false);
+    for (const tok of showTokens) setElements(tok.elements, true);
+  }
+  // Subtract hides last so they apply to either the show-set or the defaults.
+  for (const tok of hideTokens) setElements(tok.elements, false);
+}
 
 const defaultDisplay: DisplaySettings = {
   viewMode: "list",
@@ -73,38 +125,8 @@ export function compileTokens(
         });
         break;
       case "display-elements":
-        if (token.only) {
-          display.showFavicon = false;
-          display.showTitle = false;
-          display.showDescription = false;
-          display.showRating = false;
-          display.showDates = false;
-          display.showVisitCount = false;
-          display.showSource = false;
-        }
-        if (token.elements.includes("all")) {
-          display.showFavicon = true;
-          display.showTitle = true;
-          display.showDescription = true;
-          display.showRating = true;
-          display.showDates = true;
-          display.showVisitCount = true;
-          display.showSource = true;
-        } else {
-          const elMap: Record<DisplayElement, keyof DisplaySettings> = {
-            all: "showFavicon", // unreachable, handled above
-            favicon: "showFavicon",
-            title: "showTitle",
-            description: "showDescription",
-            rating: "showRating",
-            dates: "showDates",
-            visits: "showVisitCount",
-            source: "showSource",
-          };
-          for (const el of token.elements) {
-            (display as any)[elMap[el]] = !token.negated;
-          }
-        }
+        // Handled in a dedicated pass after the loop (applyDisplayElements),
+        // so show/hide ordering and additive/subtractive semantics are correct.
         break;
       case "sort":
         multiSort.push({ field: token.field, direction: token.direction });
@@ -118,6 +140,9 @@ export function compileTokens(
         break;
     }
   }
+
+  // Resolve show/hide visibility (additive show from nothing, subtractive hide).
+  applyDisplayElements(display, tokens);
 
   // Assemble final FilterRules
   if (textQueries.length > 0) filters.textQuery = textQueries.join(" ");

@@ -20,22 +20,27 @@ export async function POST(
 
   const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
 
-  let buffer: Buffer;
+  let png: Buffer | null = null;
   try {
     const res = await fetch(url);
     if (!res.ok) throw new Error("fetch failed");
     const arrayBuf = await res.arrayBuffer();
-    buffer = Buffer.from(arrayBuf);
+    png = await sharp(Buffer.from(arrayBuf)).resize(64, 64).png().toBuffer();
   } catch {
-    const fallbackSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="8" fill="#252e3f"/><text x="50%" y="55%" text-anchor="middle" dominant-baseline="middle" fill="#8494a7" font-size="28">&#x2693;</text></svg>`;
-    buffer = await sharp(Buffer.from(fallbackSvg)).png().toBuffer();
+    png = null;
   }
 
-  let png: Buffer;
-  try {
-    png = await sharp(buffer).resize(64, 64).png().toBuffer();
-  } catch {
-    png = await sharp(buffer).png().toBuffer();
+  const now = new Date();
+
+  // No favicon available: clear any previously cached default so the GET route
+  // stops serving a stale image and the client shows the letter placeholder.
+  if (!png) {
+    try { fs.rmSync(getDefaultPath(domain), { force: true }); } catch {}
+    db.update(domainFavicons)
+      .set({ faviconData: null, lastFetchedAt: now, updatedAt: now })
+      .where(eq(domainFavicons.domain, domain))
+      .run();
+    return Response.json({ success: true, faviconData: null });
   }
 
   const base64 = png.toString("base64");
@@ -43,7 +48,6 @@ export async function POST(
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(getDefaultPath(domain), png);
 
-  const now = new Date();
   db.insert(domainFavicons)
     .values({
       domain,
