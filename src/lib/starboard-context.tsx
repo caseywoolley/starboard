@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { FilterRules, DisplaySettings, LayoutPosition } from "@/types";
+import type { OmnibarToken } from "@/types/omnibar";
 import {
   initCollections,
   hydrateLinks,
@@ -46,9 +47,26 @@ export type SmartCollection = {
   description: string | null;
   filterRules: FilterRules;
   displaySettings: DisplaySettings;
+  omnibarTokens: OmnibarToken[];
   layoutPosition: LayoutPosition | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+export type CreateCollectionPayload = {
+  name: string;
+  filterRules: FilterRules;
+  displaySettings: DisplaySettings;
+  omnibarTokens?: OmnibarToken[];
+  description?: string | null;
+};
+
+export type UpdateCollectionPayload = {
+  name?: string;
+  filterRules?: FilterRules;
+  displaySettings?: DisplaySettings;
+  omnibarTokens?: OmnibarToken[];
+  description?: string | null;
 };
 
 export type SettingsData = {
@@ -78,8 +96,8 @@ interface StarboardContextValue {
     limit?: number,
     offset?: number,
   ) => { links: EnrichedLink[]; total: number };
-  createCollection: (payload: any) => Promise<any>;
-  updateCollection: (id: string, payload: any) => Promise<any>;
+  createCollection: (payload: CreateCollectionPayload) => Promise<any>;
+  updateCollection: (id: string, payload: UpdateCollectionPayload) => Promise<any>;
   deleteCollection: (id: string) => Promise<void>;
   saveLayout: (updates: any[]) => Promise<void>;
   saveSettings: (payload: any) => Promise<any>;
@@ -115,6 +133,7 @@ function collectionToData(c: any): SmartCollection {
     description: c.description,
     filterRules: c.filterRules,
     displaySettings: c.displaySettings,
+    omnibarTokens: Array.isArray(c.omnibarTokens) ? c.omnibarTokens : [],
     layoutPosition: c.layoutPosition,
     createdAt: new Date(c.createdAt),
     updatedAt: new Date(c.updatedAt),
@@ -352,56 +371,72 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const createCollection = useCallback(async (payload: any) => {
-    const res = await fetch("/api/collections", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const created = await res.json();
+  const createCollection = useCallback(async (payload: CreateCollectionPayload) => {
+    const tempId = crypto.randomUUID();
+    const now = new Date().toISOString();
     collectionsCollection.insert({
-      id: created.id,
-      name: created.name,
-      description: created.description ?? null,
+      id: tempId,
+      name: payload.name,
+      description: payload.description ?? null,
       filterRules: payload.filterRules,
-      displaySettings: payload.displaySettings ?? {
-        viewMode: "list",
-        showFavicon: true,
-        showTitle: true,
-        showDescription: true,
-        showRating: true,
-        showDates: true,
-        showVisitCount: true,
-        showSource: false,
-        showTags: true,
-        size: "sm",
-      },
+      displaySettings: payload.displaySettings,
+      omnibarTokens: payload.omnibarTokens ?? [],
       layoutPosition: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     });
     persistEssentialsToLocalStorage();
-    return created;
+
+    try {
+      const res = await fetch("/api/collections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const created = await res.json();
+      // Swap temp id for server id.
+      collectionsCollection.delete(tempId);
+      collectionsCollection.insert({
+        id: created.id,
+        name: created.name,
+        description: created.description ?? null,
+        filterRules: payload.filterRules,
+        displaySettings: payload.displaySettings,
+        omnibarTokens: payload.omnibarTokens ?? [],
+        layoutPosition: created.layoutPosition ?? null,
+        createdAt: created.createdAt ? new Date(created.createdAt * 1000 || created.createdAt).toISOString() : now,
+        updatedAt: now,
+      });
+      persistEssentialsToLocalStorage();
+      return created;
+    } catch (e) {
+      console.error("[createCollection] failed", e);
+      return { id: tempId };
+    }
   }, []);
 
-  const updateCollection = useCallback(async (id: string, payload: any) => {
-    const res = await fetch(`/api/collections/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const updated = await res.json();
+  const updateCollection = useCallback(async (id: string, payload: UpdateCollectionPayload) => {
     collectionsCollection.update(id, (draft) => {
-      Object.assign(draft, {
-        name: updated.name ?? draft.name,
-        description: updated.description ?? draft.description,
-        filterRules: payload.filterRules ?? draft.filterRules,
-        displaySettings: payload.displaySettings ?? draft.displaySettings,
-        updatedAt: new Date().toISOString(),
-      });
+      if (payload.name !== undefined) draft.name = payload.name;
+      if (payload.description !== undefined) draft.description = payload.description;
+      if (payload.filterRules !== undefined) draft.filterRules = payload.filterRules;
+      if (payload.displaySettings !== undefined) draft.displaySettings = payload.displaySettings;
+      if (payload.omnibarTokens !== undefined) draft.omnibarTokens = payload.omnibarTokens;
+      draft.updatedAt = new Date().toISOString();
     });
     persistEssentialsToLocalStorage();
-    return updated;
+
+    try {
+      const res = await fetch(`/api/collections/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      return await res.json();
+    } catch (e) {
+      console.error("[updateCollection] failed", e);
+      return null;
+    }
   }, []);
 
   const deleteCollection = useCallback(async (id: string) => {

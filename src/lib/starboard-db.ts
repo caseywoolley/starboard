@@ -6,6 +6,7 @@ import type {
   LayoutPosition,
   LinkSource,
 } from "@/types";
+import type { OmnibarToken } from "@/types/omnibar";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -29,6 +30,7 @@ export type CollectionRecord = {
   description: string | null;
   filterRules: FilterRules;
   displaySettings: DisplaySettings;
+  omnibarTokens: OmnibarToken[];
   layoutPosition: LayoutPosition | null;
   createdAt: string;
   updatedAt: string;
