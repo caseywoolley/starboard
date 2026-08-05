@@ -5,7 +5,10 @@ import { useState, useCallback } from "react";
 const STAR_PATH =
   "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z";
 
-const EMPTY_FILL = "rgba(255,255,255,0.08)";
+const EMPTY_FILL = "rgba(255,255,255,0.18)";
+
+// Translucent amber used to preview stars that will be added or removed on hover.
+const CHANGING_FILL = "rgba(251,191,36,0.45)";
 
 // Shared SVG gradient — render <StarRatingDefs /> ONCE at the app root instead
 // of 5 <defs> + a <style> block per rating widget (hundreds of duplicated DOM
@@ -75,7 +78,9 @@ export function StarRating({
     if (isInteractive) setHoverIndex(null);
   }, [isInteractive]);
 
-  const displayValue = hoverIndex !== null ? hoverIndex + 1 : value;
+  const hovering = hoverIndex !== null;
+  // hoverIndex === -1 means the zero-rating zone to the left of the stars.
+  const displayValue = hovering ? hoverIndex + 1 : value;
 
   return (
     <div
@@ -83,9 +88,35 @@ export function StarRating({
       style={{ display: "inline-flex", alignItems: "center", gap }}
       onMouseLeave={handleMouseLeave}
     >
+      {isInteractive && (
+        // Clickable zero-rating zone to the left — clears the rating to 0.
+        <div
+          style={{
+            width: Math.max(6, size * 0.4),
+            height: size,
+            cursor: "pointer",
+            flexShrink: 0,
+          }}
+          onClick={(e) => handleClick(e, -1)}
+          onMouseEnter={() => handleMouseEnter(-1)}
+        />
+      )}
       {Array.from({ length: 5 }, (_, i) => {
         const filled = i < displayValue;
         const bouncing = bouncingIndex === i;
+
+        // While hovering, stars that differ between the current value and the
+        // previewed value are "changing" (being added or removed) — render
+        // them in a lighter color so it's clear which stars will change.
+        const lo = Math.min(value, displayValue);
+        const hi = Math.max(value, displayValue);
+        const changing = hovering && i >= lo && i < hi;
+
+        const fill = changing
+          ? CHANGING_FILL
+          : filled
+            ? `url(#${SHARED_GRADIENT_ID})`
+            : emptyColor;
 
         return (
           <svg
@@ -105,11 +136,7 @@ export function StarRating({
               isInteractive ? () => handleMouseEnter(i) : undefined
             }
           >
-            <path
-              d={STAR_PATH}
-              fill={filled ? `url(#${SHARED_GRADIENT_ID})` : emptyColor}
-              stroke="none"
-            />
+            <path d={STAR_PATH} fill={fill} stroke="none" />
           </svg>
         );
       })}

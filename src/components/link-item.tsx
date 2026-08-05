@@ -18,21 +18,21 @@ import { FaviconImage } from "@/components/favicon";
 export const SIZE_SCALES = {
   sm: {
     favicon: 16, title: 11, desc: 9, meta: 9, tag: 8,
-    star: 10, starGap: 1,
+    star: 20, starGap: 1,
     listPadV: 5, listPadH: 10, gridPadV: 6, gridPadH: 8,
     gap: 4, faviconRadius: 3,
     ratingColMin: 56, visitsColMin: 44, dateColMin: 48,
   },
   md: {
     favicon: 32, title: 13, desc: 10, meta: 10, tag: 9,
-    star: 14, starGap: 1,
+    star: 28, starGap: 1,
     listPadV: 7, listPadH: 12, gridPadV: 8, gridPadH: 10,
     gap: 6, faviconRadius: 4,
     ratingColMin: 80, visitsColMin: 50, dateColMin: 52,
   },
   lg: {
     favicon: 64, title: 14, desc: 11, meta: 11, tag: 10,
-    star: 18, starGap: 1.5,
+    star: 36, starGap: 1.5,
     listPadV: 9, listPadH: 14, gridPadV: 10, gridPadH: 12,
     gap: 8, faviconRadius: 6,
     ratingColMin: 100, visitsColMin: 56, dateColMin: 56,
