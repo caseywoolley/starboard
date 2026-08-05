@@ -69,6 +69,7 @@ export async function GET() {
         filterRules: normalizeJson(c.filterRules),
         displaySettings: normalizeJson(c.displaySettings),
         layoutPosition: c.layoutPosition ? normalizeJson(c.layoutPosition) : null,
+        omnibarTokens: c.omnibarTokens ? normalizeJson(c.omnibarTokens) : [],
       })),
       facets: allFacets,
       linkFacets: allLinkFacets,

@@ -48,6 +48,7 @@ export async function PATCH(
     "filterRules",
     "displaySettings",
     "layoutPosition",
+    "omnibarTokens",
     "isPinned",
   ] as const;
 

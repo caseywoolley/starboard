@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { smartCollections } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 
 const TEMP_USER_ID = "dev-user";
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
-  const { name, description, filterRules, displaySettings, layoutPosition } = body;
+  const { name, description, filterRules, displaySettings, layoutPosition, omnibarTokens } = body;
 
   if (!name || !filterRules) {
     return NextResponse.json(
@@ -23,17 +24,9 @@ export async function POST(request: NextRequest) {
       name,
       description: description ?? null,
       filterRules,
-      displaySettings: displaySettings ?? {
-        viewMode: "icons",
-        showFavicon: true,
-        showTitle: true,
-        showDescription: false,
-        showRating: false,
-        showDates: false,
-        showVisitCount: false,
-        showSource: false,
-      },
+      displaySettings: displaySettings ?? DEFAULT_DISPLAY_SETTINGS,
       layoutPosition: layoutPosition ?? null,
+      omnibarTokens: Array.isArray(omnibarTokens) ? omnibarTokens : [],
     })
     .returning()
     .get();
