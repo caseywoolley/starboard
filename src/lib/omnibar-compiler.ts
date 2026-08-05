@@ -1,5 +1,6 @@
 import type { OmnibarToken, SortField, DisplayElement, DisplayElementsToken } from "@/types/omnibar";
 import type { FilterRules, DisplaySettings, LinkSource } from "@/types/index";
+import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 
 // Maps each addressable display element to its DisplaySettings flag.
 // `all` is handled specially and not part of this map.
@@ -54,24 +55,11 @@ function applyDisplayElements(display: DisplaySettings, tokens: OmnibarToken[]):
   for (const tok of hideTokens) setElements(tok.elements, false);
 }
 
-const defaultDisplay: DisplaySettings = {
-  viewMode: "list",
-  showFavicon: true,
-  showTitle: true,
-  showDescription: false,
-  showRating: false,
-  showDates: false,
-  showVisitCount: false,
-  showSource: false,
-  showTags: true,
-  size: "sm",
-};
-
 export function compileTokens(
   tokens: OmnibarToken[]
 ): { filters: FilterRules; display: DisplaySettings } {
   const filters: FilterRules = {};
-  const display: DisplaySettings = { ...defaultDisplay };
+  const display: DisplaySettings = { ...DEFAULT_DISPLAY_SETTINGS };
 
   const includedTags: string[] = [];
   const excludedTags: string[] = [];
