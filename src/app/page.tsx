@@ -10,22 +10,25 @@ import {
 } from "react-grid-layout";
 import { absoluteStrategy } from "react-grid-layout/core";
 import {
-  SearchIcon, XIcon, GridIcon, ListIcon, EyeIcon, SettingsIcon, ArrowLeftIcon, InboxIcon, SaveIcon, ImportIcon, MasonryIcon,
+  SearchIcon, SettingsIcon, ArrowLeftIcon, InboxIcon, SaveIcon, ImportIcon,
 } from "@/components/icons";
 import { CollectionCard } from "@/components/collection-card";
 import { SettingsPanel } from "@/components/settings-panel";
 import { LinkEditPanel } from "@/components/link-edit-panel";
 import { LinkContextMenu } from "@/components/link-context-menu";
-import type { DisplaySettings, FilterRules, LinkSource } from "@/types";
+import type { DisplaySettings, FilterRules } from "@/types";
 import { getSize } from "@/types";
 import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
 import { useStarboard } from "@/lib/starboard-context";
-import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection, getRatingOverride, getLinkFacetVersion, getFacetStructureVersion, subscribeLinkFacetChanges, filtersUseRating } from "@/lib/starboard-db";
+import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection, collectionsCollection, getRatingOverride, getLinkFacetVersion, getFacetStructureVersion, subscribeLinkFacetChanges, filtersUseRating } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
 import { SaveCollectionModal } from "@/components/save-collection-modal";
 import { StarRatingDefs } from "@/components/star-rating";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
+import { useSearchSession } from "@/hooks/use-search-session";
+import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
+import type { OmnibarToken } from "@/types/omnibar";
 
 import "react-grid-layout/css/styles.css";
 
@@ -43,42 +46,6 @@ const GRID_MARGIN = 16;
 const COL_UNIT = 64;
 const REFERENCE_COLS = 24;
 const ROW_HEIGHT = 80;
-
-const defaultDisplay: DisplaySettings = {
-  viewMode: "list",
-  showFavicon: true,
-  showTitle: true,
-  showDescription: true,
-  showRating: true,
-  showDates: true,
-  showVisitCount: true,
-  showSource: false,
-  showTags: true,
-  size: "sm",
-};
-
-const defaultFilters: FilterRules = {
-  textQuery: "",
-  tags: [],
-  sources: [],
-  sort: { field: "date_captured", direction: "desc" },
-};
-
-const sortOptions = [
-  { value: "date_captured", label: "Date Added" },
-  { value: "last_visited", label: "Last Visited" },
-  { value: "visit_count", label: "Visit Count" },
-  { value: "title", label: "Title" },
-];
-
-const sourceOptions: { value: LinkSource; label: string }[] = [
-  { value: "manual", label: "Manual" },
-  { value: "extension", label: "Extension" },
-  { value: "api", label: "API" },
-  { value: "import_twitter", label: "Twitter" },
-  { value: "import_reddit", label: "Reddit" },
-  { value: "import_starmarks", label: "Starmarks" },
-];
 
 const DashboardResultsList = memo(function DashboardResultsList({
   results,
@@ -273,7 +240,7 @@ const CollectionGrid = memo(function CollectionGrid({
   onLinkContextMenu,
 }: {
   collections: any[];
-  onEdit: (id: string, name: string) => void;
+  onEdit: (id: string) => void;
   glass: GlassTheme;
   gridWidth: number;
   gridCols: number;
@@ -361,7 +328,7 @@ const CollectionGrid = memo(function CollectionGrid({
               collection={collection}
               links={previewLinks}
               totalCount={totalCount}
-              onEdit={(id) => onEdit(id, collection.name)}
+               onEdit={(id) => onEdit(id)}
               glass={glass}
               linksReady={linksReady}
               onRatingChange={onRatingChange}
@@ -416,40 +383,42 @@ export default function Home() {
   if (width > 0) gridWidthRef.current = width;
   const gridWidth = width > 0 ? width : gridWidthRef.current;
 
-  const [searchMode, setSearchMode] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; linkId: string; linkUrl: string } | null>(null);
 
-  const [searchFilters, setSearchFilters] = useState<FilterRules>(defaultFilters);
-  const [searchDisplay, setSearchDisplay] = useState<DisplaySettings>(defaultDisplay);
-  const [collectionName, setCollectionName] = useState("");
-  const [saving, setSaving] = useState(false);
-  const editLoading = false;
+  const session = useSearchSession({
+    getCollection: (id) => {
+      const c = collectionsCollection.get(id);
+      return c ? { id: c.id, name: c.name, omnibarTokens: c.omnibarTokens ?? [] } : null;
+    },
+    onCreate: async (payload) => { await createCollection(payload); },
+    onUpdate: async (id, payload) => { await updateCollection(id, payload); },
+  });
+
+  const searchMode = session.searchMode;
+  const editingId = session.editingId;
+  const collectionName = session.collectionName;
   const hasSearched = searchMode;
-  const [hasEditChanges, setHasEditChanges] = useState(false);
-  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
+
+  // Live filters/display for results: compiled committed tokens + live typed text.
+  // The Omnibar reports the live-compiled result via onChange; we hold it here.
+  const [liveFilters, setLiveFilters] = useState<FilterRules>({});
+  const [liveDisplay, setLiveDisplay] = useState<DisplaySettings>(DEFAULT_DISPLAY_SETTINGS);
+
   const headerRef = useRef<HTMLDivElement>(null);
   const searchbarRef = useRef<HTMLDivElement>(null);
-  const saveButtonRef = useRef<HTMLButtonElement>(null);
-  const [hasTokens, setHasTokens] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const [debouncedFilters, setDebouncedFilters] = useState(searchFilters);
+  const [debouncedFilters, setDebouncedFilters] = useState<FilterRules>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      setDebouncedFilters(searchFilters);
-    }, 80);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [searchFilters]);
+    debounceRef.current = setTimeout(() => setDebouncedFilters(liveFilters), 80);
+    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
+  }, [liveFilters]);
 
   const allTags = useMemo(
-    () => [...facetsCollection.values()].filter((f) => f.type === "tag").map((f) => f.name),
-    [facetsCollection]
+    () => facets.filter((f) => f.type === "tag").map((f) => f.name),
+    [facets]
   );
 
   const editingLinkData = useMemo(() => {
@@ -502,13 +471,6 @@ export default function Home() {
   const gridColsRef = useRef(gridCols);
   gridColsRef.current = gridCols;
 
-  const availableTags = useMemo(() => {
-    if (!facets) return [];
-    return facets
-      .filter((f: { type: string }) => f.type === "tag")
-      .map((f: { name: string }) => f.name);
-  }, [facets]);
-
   useEffect(() => {
     if (!settingsData) return;
     const themeStr = settingsData.theme ?? "glass-dark";
@@ -528,189 +490,43 @@ export default function Home() {
     });
   }, [settingsData]);
 
+  // Deep link ?edit=<id>
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const editId = params.get("edit");
-    if (editId) {
-      setEditingId(editId);
-      setSearchMode(true);
-    }
+    if (editId) session.editCollection(editId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!editingId) return;
-    const col = collections.find((c: any) => c.id === editingId);
-    if (!col) return;
-    const fr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-    const ds = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-    setSearchFilters((prev) => ({ ...prev, ...fr }));
-    setSearchDisplay((prev) => ({ ...prev, ...ds }));
-    setCollectionName(col.name ?? "");
-  }, [editingId, collections]);
-
+  // Escape exits search (unless the save modal is open) — no click-outside.
   useEffect(() => {
     if (!searchMode) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isModalOpen) exitSearch();
+      if (e.key === "Escape" && !session.saveModalOpen) session.requestExit();
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchMode, isModalOpen]);
+  }, [searchMode, session]);
 
-  useEffect(() => {
-    if (!editingId) return;
-    const col = collections.find((c: any) => c.id === editingId);
-    if (!col) return;
-    const origFr = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : col.filterRules;
-    const origDs = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
-    const origName = col.name ?? "";
-    setHasEditChanges(
-      JSON.stringify(searchFilters) !== JSON.stringify(origFr) ||
-      JSON.stringify(searchDisplay) !== JSON.stringify(origDs) ||
-      collectionName !== origName
-    );
-  }, [searchFilters, searchDisplay, collectionName, editingId, collections]);
+  const handleOmnibarChange = useCallback(
+    ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
+      setLiveFilters(filters);
+      setLiveDisplay(display);
+    },
+    []
+  );
 
-  async function handleSave() {
-    if (!editingId && !collectionName.trim()) return;
-    setSaving(true);
+  const handleTokensChange = useCallback((tokens: OmnibarToken[]) => {
+    session.setTokens(tokens);
+  }, [session]);
 
-    const payload = {
-      name: collectionName,
-      filterRules: searchFilters,
-      displaySettings: searchDisplay,
-    };
-
-    try {
-      if (editingId) {
-        await updateCollection(editingId, payload);
-      } else {
-        await createCollection(payload);
-      }
-    } catch (e) {
-      console.error("Save failed", e);
-    }
-    setSaving(false);
-    setHasEditChanges(false);
-    setSearchMode(false);
-    setEditingId(null);
-    setSearchFilters(defaultFilters);
-    setSearchDisplay(defaultDisplay);
-    setCollectionName("");
-    if (window.location.search.includes("edit=")) {
-      window.history.replaceState({}, "", "/");
-    }
-  }
-
-  const handleModalSave = async (name: string) => {
-    setSaving(true);
-    const payload = {
-      name,
-      filterRules: searchFilters,
-      displaySettings: searchDisplay,
-    };
-
-    try {
-      if (editingId) {
-        await updateCollection(editingId, payload);
-      } else {
-        await createCollection(payload);
-      }
-    } catch (e) {
-      console.error("Save failed", e);
-    }
-    setSaving(false);
-    setHasEditChanges(false);
-    setSearchMode(false);
-    setEditingId(null);
-    setSearchFilters(defaultFilters);
-    setSearchDisplay(defaultDisplay);
-    setCollectionName("");
-    setIsModalOpen(false);
-    if (window.location.search.includes("edit=")) {
-      window.history.replaceState({}, "", "/");
-    }
-  };
-
-  const handleSaveClick = () => {
-    setIsModalOpen(true);
-  };
-
-  const handleTokensChange = useCallback((tokens: any[]) => {
-    setHasTokens(tokens.length > 0);
-  }, []);
-
-  // Stable callbacks for the always-mounted memoized CollectionGrid —
-  // inline arrows here would invalidate its memo on every Home render.
-  const handleEditCollection = useCallback((id: string, name: string) => {
-    setSearchMode(true);
-    setEditingId(id);
-    setCollectionName(name || "");
-  }, []);
+  const handleEditCollection = useCallback((id: string) => {
+    session.editCollection(id);
+  }, [session]);
 
   const handleLinkContextMenu = useCallback((e: React.MouseEvent, linkId: string, linkUrl: string) => {
     setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
   }, []);
-
-  function exitSearch() {
-    if (editingId && hasEditChanges) {
-      setShowUnsavedModal(true);
-      return;
-    }
-    doExitSearch();
-  }
-
-  function doExitSearch() {
-    setShowUnsavedModal(false);
-    setSearchMode(false);
-    setEditingId(null);
-    setSearchFilters(defaultFilters);
-    setSearchDisplay(defaultDisplay);
-    setCollectionName("");
-    setHasEditChanges(false);
-    if (window.location.search.includes("edit=")) {
-      window.history.replaceState({}, "", "/");
-    }
-  }
-
-  function handleContentClick(e: React.MouseEvent) {
-    if (!searchMode) return;
-    const target = e.target as Node;
-    if (searchbarRef.current?.contains(target)) return;
-    if (saveButtonRef.current?.contains(target)) return;
-    if ((target as Element).closest?.("a")) return;
-    exitSearch();
-  }
-
-  function toggleTag(tag: string) {
-    setSearchFilters((f) => ({
-      ...f,
-      tags: f.tags?.includes(tag)
-        ? f.tags.filter((t) => t !== tag)
-        : [...(f.tags ?? []), tag],
-    }));
-  }
-
-  function toggleSource(src: LinkSource) {
-    setSearchFilters((f) => ({
-      ...f,
-      sources: f.sources?.includes(src)
-        ? f.sources.filter((s) => s !== src)
-        : [...(f.sources ?? []), src],
-    }));
-  }
-
-  function toggleDisplay(key: keyof Omit<DisplaySettings, "viewMode" | "size" | "faviconSize">) {
-    setSearchDisplay((d) => ({ ...d, [key]: !d[key] }));
-  }
-
-  const handleOmnibarChange = useCallback(
-    ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
-      setSearchFilters(filters);
-      setSearchDisplay(display);
-    },
-    []
-  );
 
   // Suggestion sources derived directly from raw collections — no enrichment
   // of the whole dataset. Tags come from facet definitions (already in memory);
@@ -858,17 +674,10 @@ export default function Home() {
       />
 
       {/* Content */}
-      <div className="relative z-10 h-full flex flex-col" onClick={handleContentClick}>
+      <div className="relative z-10 h-full flex flex-col">
         {/* Header — fixed, always visible */}
         <header
           ref={headerRef}
-          onClick={(e) => {
-            if (!searchMode) return;
-            const t = e.target as Node;
-            if (searchbarRef.current?.contains(t)) return;
-            if (saveButtonRef.current?.contains(t)) return;
-            exitSearch();
-          }}
           className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4"
           style={{ 
             textShadow: "0 1px 3px rgba(0,0,0,0.5)",
@@ -878,7 +687,7 @@ export default function Home() {
           {/* Left: back, starboard name, collection name */}
           <div className="flex items-center gap-3 self-start">
             <button
-              onClick={exitSearch}
+              onClick={() => session.requestExit()}
               className={`cursor-pointer p-1 rounded-lg transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
                style={{ color: glass.textSecondary }}
               title="Back to Dashboard"
@@ -887,7 +696,7 @@ export default function Home() {
             </button>
             <button
               onClick={() => {
-                if (searchMode) exitSearch();
+                if (searchMode) session.requestExit();
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
               className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
@@ -908,27 +717,26 @@ export default function Home() {
           {/* Center: omnibar */}
           <div className="flex-1 flex justify-center">
               <Omnibar
-              searchbarRef={searchbarRef}
-              active={searchMode}
-              onChange={handleOmnibarChange}
-              onSearchModeChange={(active) => {
-                if (active && !searchMode) setSearchMode(true);
-              }}
-              onTokensChange={handleTokensChange}
-              totalCount={searchMode ? searchTotal : undefined}
-              activeAreaRef={headerRef}
-              isModalOpen={isModalOpen}
-              className="w-full max-w-2xl"
-              glassStyle={glass}
-              dynamicSuggestions={omnibarSuggestions}
-            />
+                key={session.sessionKey}
+                initialTokens={editingId ? (collectionsCollection.get(editingId)?.omnibarTokens ?? []) : []}
+                searchbarRef={searchbarRef}
+                active={searchMode}
+                onChange={handleOmnibarChange}
+                onSearchModeChange={(active) => { if (active && !searchMode) session.setSearchMode(true); }}
+                onTokensChange={handleTokensChange}
+                totalCount={searchMode ? searchTotal : undefined}
+                activeAreaRef={headerRef}
+                isModalOpen={session.saveModalOpen}
+                className="w-full max-w-2xl"
+                glassStyle={glass}
+                dynamicSuggestions={omnibarSuggestions}
+              />
           </div>
 
           {/* Right: save, import and settings buttons */}
           <div className="flex items-center gap-2 self-start">
             <button
-              ref={saveButtonRef}
-              onClick={handleSaveClick}
+              onClick={() => session.openSaveModal()}
               className={`sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
                 style={{
                    "--hbg": glass.btnBg,
@@ -1013,8 +821,8 @@ export default function Home() {
           <DashboardResultsList
             results={searchResults}
             hasSearched={hasSearched}
-            textQuery={searchFilters.textQuery ?? ""}
-            display={searchDisplay}
+            textQuery={liveFilters.textQuery ?? ""}
+            display={liveDisplay}
             glass={glass}
             onRatingChange={updateRating}
             onEditLink={setEditingLinkId}
@@ -1029,9 +837,7 @@ export default function Home() {
           <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
             <div className="flex flex-col items-center justify-center h-[60vh]">
               <button
-                onClick={() => {
-                  setSearchMode(true);
-                }}
+                onClick={() => session.setSearchMode(true)}
                 className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
                 style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
               >
@@ -1124,7 +930,7 @@ export default function Home() {
       )}
 
       {/* Unsaved changes modal */}
-      {showUnsavedModal && (
+      {session.exitModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }}>
           <div
             className="rounded-2xl p-6 w-full max-w-sm mx-4"
@@ -1136,14 +942,14 @@ export default function Home() {
             </p>
             <div className="flex gap-2">
               <button
-                onClick={() => setShowUnsavedModal(false)}
+                onClick={() => session.cancelExit()}
                 className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: glass.isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glass.text, border: `1px solid ${glass.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
               >
                 Stay
               </button>
               <button
-                onClick={doExitSearch}
+                onClick={() => session.confirmExit()}
                 className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.25)" }}
               >
@@ -1156,11 +962,11 @@ export default function Home() {
 
       {/* Save collection modal */}
       <SaveCollectionModal
-        open={isModalOpen}
+        open={session.saveModalOpen}
         initialName={editingId && collectionName ? collectionName : ""}
         isEditing={!!editingId}
-        onSave={handleModalSave}
-        onClose={() => setIsModalOpen(false)}
+        onSave={async (name) => { await session.save(name); }}
+        onClose={() => session.closeSaveModal()}
         glassStyle={glass}
       />
     </div>
