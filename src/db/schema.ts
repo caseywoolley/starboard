@@ -150,6 +150,9 @@ export const smartCollections = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     filterRules: text("filter_rules", { mode: "json" }).notNull(),
+    omnibarTokens: text("omnibar_tokens", { mode: "json" })
+      .notNull()
+      .default("[]"),
     displaySettings: text("display_settings", { mode: "json" }).notNull().default(
       JSON.stringify({
         viewMode: "icons",

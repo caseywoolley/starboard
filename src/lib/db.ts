@@ -167,6 +167,7 @@ export function initializeDatabase() {
     ["smart_collections", "is_pinned", "INTEGER NOT NULL DEFAULT 0"],
     ["smart_collections", "display_settings", `TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}'`],
     ["smart_collections", "layout_position", "TEXT"],
+    ["smart_collections", "omnibar_tokens", "TEXT NOT NULL DEFAULT '[]'"],
     // --- user_settings ---
     ["user_settings", "background_image", "TEXT"],
     ["user_settings", "background_overlay_opacity", "INTEGER NOT NULL DEFAULT 0"],
