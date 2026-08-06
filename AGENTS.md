@@ -61,4 +61,13 @@ linksCollection = createCollection<LinkRecord, string>({
 ```
 Collections use a no-op sync config. Hydration uses `bulkLoad()` which writes directly to the collection's internal `pendingOptimisticUpserts` + `pendingOptimisticDirectUpserts`, then calls `recomputeOptimisticState(true)` once. This triggers proper event emission and subscribers are notified — O(N) instead of inserting items one-by-one via `insert()` (which is O(N²) due to `recomputeOptimisticState` running per insert). **Do NOT write to `syncedData`** in `bulkLoad` — it confuses `collectOptimisticChanges` (uses `getPreviousValue` which reads from `syncedData`) and produces zero change events.
 
+`bulkLoad` also **reconciles**: fresh preload/cache payloads are treated as authoritative full snapshots, so any record present locally but absent from the incoming set is evicted (marked as a delete). This keeps deleted resources (e.g. a deleted collection) gone across reloads instead of being resurrected by a stale upsert. Because of this, only call `hydrate*()`/`bulkLoad()` with **full** snapshots — never partial subsets meant to be merged in.
+
 All collections are hydrated from `/api/preload` on mount. Keep mutation handlers in `starboard-context.tsx`.
+
+### Search Session & Smart Collections
+- A smart collection stores `omnibarTokens` (exact pills), plus compiled `filterRules` + `displaySettings`.
+- The live search session state lives in `useSearchSession` (`src/hooks/use-search-session.ts`). The Omnibar is seeded via `initialTokens` and remounted with a `key` when the session changes; committed pills flow up via `onTokensChange`.
+- Dashboard card previews read `filterRules` through `searchLinksRaw` — they never need tokens.
+- Reads stay synchronous from TanStack DB; `searchLinksRaw` is fine for unenriched virtualized lists.
+- Exit search only via Back button, Escape, or Save — no click-outside dismiss.

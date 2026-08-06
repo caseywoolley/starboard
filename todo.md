@@ -27,7 +27,7 @@
 - [x] Database connection (WAL, foreign keys)
 - [x] Seed default value interfaces
 - [x] TypeScript type exports for all entities
-- [x] Local-first data layer (src/lib/data.ts) — synchronous, zero loading spinners
+- [x] Local-first data layer (src/lib/starboard-db.ts + starboard-context.tsx) — synchronous, zero loading spinners
 - [x] Starboard Context (src/lib/starboard-context.tsx) — global state, optimistic mutations, rollback
 - [x] Remove TanStack Query entirely (replaced with direct SQLite access)
 - [x] Dead code removal (6 unused components, next-auth, motion, TanStack packages)
