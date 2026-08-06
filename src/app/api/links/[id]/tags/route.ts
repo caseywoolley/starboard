@@ -87,5 +87,11 @@ export async function POST(
     .where(eq(facetDefinitions.id, tagDef.id))
     .run();
 
-  return NextResponse.json(attachment, { status: 201 });
+  return NextResponse.json(
+    {
+      attachment,
+      facetDef: { id: tagDef.id, name: tagDef.name, type: tagDef.type, color: tagDef.color ?? null },
+    },
+    { status: 201 }
+  );
 }

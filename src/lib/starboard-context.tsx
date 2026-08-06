@@ -571,23 +571,56 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addTag = useCallback(async (linkId: string, tagName: string) => {
-    const res = await fetch(`/api/links/${linkId}/tags`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tagName }),
-    });
-    if (!res.ok) throw new Error("Failed to add tag");
-    const linkFacet = await res.json();
+    // Optimistic: ensure a facet def exists locally, then attach.
+    let facetDef = [...facetsCollection.values()].find(
+      (f) => f.name === tagName && f.type === "tag"
+    );
+    const tempFacetId = facetDef?.id ?? crypto.randomUUID();
+    if (!facetDef) {
+      facetsCollection.insert({ id: tempFacetId, name: tagName, type: "tag", color: null });
+      facetDef = facetsCollection.get(tempFacetId);
+    }
+    const tempAttachId = crypto.randomUUID();
     linkFacetsCollection.insert({
-      id: linkFacet.id,
-      linkId: linkFacet.linkId,
-      facetDefinitionId: linkFacet.facetDefinitionId,
+      id: tempAttachId,
+      linkId,
+      facetDefinitionId: tempFacetId,
       numericValue: null,
       textContent: null,
     });
     invalidateLinkFacetIndexes();
     notifyLinkFacetChange(linkId);
-    return linkFacet;
+
+    try {
+      const res = await fetch(`/api/links/${linkId}/tags`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tagName }),
+      });
+      if (!res.ok) throw new Error("Failed to add tag");
+      const { attachment, facetDef: serverDef } = await res.json();
+      // Reconcile ids from the server (facet def may have pre-existed).
+      if (serverDef && serverDef.id !== tempFacetId) {
+        if (!facetsCollection.get(serverDef.id)) {
+          facetsCollection.insert({ id: serverDef.id, name: serverDef.name, type: serverDef.type, color: serverDef.color ?? null });
+        }
+        facetsCollection.delete(tempFacetId);
+      }
+      linkFacetsCollection.delete(tempAttachId);
+      linkFacetsCollection.insert({
+        id: attachment.id,
+        linkId: attachment.linkId,
+        facetDefinitionId: attachment.facetDefinitionId,
+        numericValue: null,
+        textContent: null,
+      });
+      invalidateLinkFacetIndexes();
+      notifyLinkFacetChange(linkId);
+      return attachment;
+    } catch (e) {
+      console.error("[addTag] failed", e);
+      return null;
+    }
   }, []);
 
   const removeTag = useCallback(async (linkId: string, tagName: string) => {

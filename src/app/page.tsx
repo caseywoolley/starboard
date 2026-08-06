@@ -533,19 +533,8 @@ export default function Home() {
   }, []);
 
   // Suggestion sources derived directly from raw collections — no enrichment
-  // of the whole dataset. Tags come from facet definitions (already in memory);
-  // domains from link URLs. Neither depends on rating changes.
-  const suggestFacetVersion = getFacetStructureVersion();
-  const suggestTags = useMemo(
-    () => {
-      void suggestFacetVersion;
-      return [...facetsCollection.values()]
-        .filter((f) => f.type === "tag")
-        .map((f) => f.name);
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [linksReady, suggestFacetVersion, facets]
-  );
+  // of the whole dataset. Tags come from reactive facet definitions; domains
+  // from link URLs. Neither depends on rating changes.
   const suggestDomains = useMemo(
     () => {
       if (!linksReady) return [] as string[];
@@ -563,7 +552,7 @@ export default function Home() {
     (param: OmnibarParam, query: string): OmnibarParamOption[] => {
       const q = query.toLowerCase();
       if (param.suggest === "tags") {
-        return suggestTags
+        return allTags
           .filter((t) => t.toLowerCase().includes(q))
           .slice(0, 8)
           .map((t) => ({ value: t, label: t }));
@@ -576,7 +565,7 @@ export default function Home() {
       }
       return [];
     },
-    [suggestTags, suggestDomains]
+    [allTags, suggestDomains]
   );
 
   const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
