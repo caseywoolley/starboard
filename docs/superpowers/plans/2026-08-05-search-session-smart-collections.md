@@ -831,7 +831,7 @@ git commit -m "feat: search session state core + useSearchSession hook"
 
 This task replaces the ad-hoc search state with the hook and fixes resume. Do it in small edits.
 
-- [ ] **Step 1: Import hook + shared default**
+- [x] **Step 1: Import hook + shared default**
 
 At top of `src/app/page.tsx` add:
 
@@ -843,7 +843,7 @@ import { collectionsCollection } from "@/lib/starboard-db";
 
 (`collectionsCollection` is already imported for reads elsewhere; ensure a single import line.)
 
-- [ ] **Step 2: Instantiate the session, remove old search state**
+- [x] **Step 2: Instantiate the session, remove old search state**
 
 Delete these local states (lines ~419-431): `searchMode`, `editingId`, `searchFilters`, `searchDisplay`, `collectionName`, `hasEditChanges`, `showUnsavedModal`, `hasTokens`, `isModalOpen`, `saving`. Replace with:
 
@@ -869,7 +869,7 @@ Delete these local states (lines ~419-431): `searchMode`, `editingId`, `searchFi
   const searchDisplay = liveDisplay;
 ```
 
-- [ ] **Step 3: Keep debounce on liveFilters**
+- [x] **Step 3: Keep debounce on liveFilters**
 
 The existing debounce (lines 438-448) should now depend on `liveFilters`:
 
@@ -883,7 +883,7 @@ The existing debounce (lines 438-448) should now depend on `liveFilters`:
   }, [liveFilters]);
 ```
 
-- [ ] **Step 4: Replace omnibar change handler**
+- [x] **Step 4: Replace omnibar change handler**
 
 Remove `handleOmnibarChange`, `handleTokensChange`, `toggleTag`, `toggleSource`, `toggleDisplay`, `handleSave`, `handleModalSave`, `handleSaveClick`, `exitSearch`, `doExitSearch`, `handleContentClick`, the two edit-load effects (531-572), and the `?edit=` mount effect if you fold it in. Add:
 
@@ -915,7 +915,7 @@ Remove `handleOmnibarChange`, `handleTokensChange`, `toggleTag`, `toggleSource`,
 
 Add the import: `import type { OmnibarToken } from "@/types/omnibar";`
 
-- [ ] **Step 5: Escape triggers requestExit**
+- [x] **Step 5: Escape triggers requestExit**
 
 Replace the Escape effect (551-558):
 
@@ -930,17 +930,17 @@ Replace the Escape effect (551-558):
   }, [searchMode, session]);
 ```
 
-- [ ] **Step 6: Remove click-outside exit**
+- [x] **Step 6: Remove click-outside exit**
 
 Delete the `onClick={handleContentClick}` on the content wrapper (line 861) and the click handler on line ~866-870. Search is now left only via the back button, the Escape key, or Save. Keep the back-arrow button calling `session.requestExit`:
 
 At the back button (lines ~880-890) set `onClick={() => session.requestExit()}`.
 
-- [ ] **Step 7: Save button opens the modal**
+- [x] **Step 7: Save button opens the modal**
 
 Save button (line 931): `onClick={() => session.openSaveModal()}`. Label uses `editingId ? "Update" : "Save"` (unchanged).
 
-- [ ] **Step 8: Omnibar props — controlled resume via remount key**
+- [x] **Step 8: Omnibar props — controlled resume via remount key**
 
 Replace the `<Omnibar .../>` (lines 910-924):
 
@@ -962,7 +962,7 @@ Replace the `<Omnibar .../>` (lines 910-924):
               />
 ```
 
-- [ ] **Step 9: Save + unsaved modals**
+- [x] **Step 9: Save + unsaved modals**
 
 `SaveCollectionModal` takes `open` (not `isOpen`) and requires `glassStyle`. Replace its usage (lines ~1157-1165):
 
@@ -984,16 +984,16 @@ The unsaved-changes modal is inline markup (lines ~1126-1155). Keep the markup; 
 - "Stay" button `onClick={() => session.cancelExit()}`
 - "Leave" button `onClick={() => session.confirmExit()}`
 
-- [ ] **Step 10: Delete now-dead constants**
+- [x] **Step 10: Delete now-dead constants**
 
 Remove `sortOptions` (67-72), `sourceOptions` (74-81), `availableTags` (505-510), `editLoading`/`searchLoading` constants, and `defaultFilters` if no longer referenced. Keep `defaultDisplay` only if still used by `CollectionGrid`; otherwise replace its uses with `DEFAULT_DISPLAY_SETTINGS`.
 
-- [ ] **Step 11: Type-check + run all tests**
+- [x] **Step 11: Type-check + run all tests**
 
 Run: `npx tsc --noEmit && npm test`
 Expected: No type errors; all unit tests pass.
 
-- [ ] **Step 12: Manual QA (resume)**
+- [x] **Step 12: Manual QA (resume)**
 
 Run: `npm run dev`.
 1. Type `sort:title`, add `tag:foo`, `view:list` → results update.
@@ -1003,7 +1003,7 @@ Run: `npm run dev`.
 5. Change a pill → press Escape → unsaved modal appears → Cancel keeps you in; Discard exits. ✅
 6. Click empty dashboard area while searching → stays in search. ✅
 
-- [ ] **Step 13: Commit**
+- [x] **Step 13: Commit**
 
 ```bash
 git add src/app/page.tsx src/components/collection-card.tsx
@@ -1014,6 +1014,18 @@ git commit -m "feat(search): resume smart collections via session hook; harden e
 
 ## Phase 3 — Omnibar / filter completeness
 
+
+**QA result (automated, browser):** Verified end-to-end with browser automation on :3003 —
+save creates collection with omnibarTokens + filterRules; gear resume restores pills and results;
+Escape clean-exits when unmodified; dirty Escape shows Stay/Leave modal (both paths work);
+deep-link `?edit=<id>` resumes the session; Update persists modified tokens. Found & fixed one bug:
+an infinite render loop caused by unstable callback identities. `session` (a fresh object per render)
+was in the dep array of `handleTokensChange`/`handleEditCollection` (`[session]`), so the Omnibar's
+`onTokensChange` effect re-dispatched on every render. Fix: depend on the hook's stable callbacks
+(`session.setTokens`/`session.editCollection`, which are `useCallback([])`) and pass stable
+`getCollection`/`onCreate`/`onUpdate` (also `useCallback`-wrapped) into `useSearchSession`. Renders
+settle at ~14 after fix (was unbounded, 858→1454 in 3s). Note: harness click_at_xy does not focus
+inputs; the browser window must be focused (`Page.bringToFront`) for focus-driven flows.
 ### Task 7: Field-specific text matching (domain/title/url/notes)
 
 Today `compileTokens` collapses every text token into `filters.textQuery`, and `matchLink` only searches title + description. Saved `domain:` / `url:` / `title:` / `notes:` pills therefore don't mean what they say. Add structured text filters.
