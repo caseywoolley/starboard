@@ -1492,12 +1492,14 @@ Expected: PASS
 
 Run: `npm run dev` → Settings → set background blur to e.g. 12 → reload → blur persists (not reset to 0). ✅
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/lib/starboard-db.ts src/lib/starboard-context.tsx src/app/page.tsx src/lib/settings-data.test.ts
 git commit -m "fix(settings): round-trip backgroundBlur through context types"
 ```
+
+**QA notes (Task 10):**
 
 **QA notes (Task 10):** Verified via browser automation on :3003. Set background blur to 11px in the modal → panel's "Change Background" pill updated live to "No tint · 11px blur" → saved settings (`sb-settings.backgroundBlur: 11`, `updatedAt` bumped, settings row persisted via `/api/settings`). Reload → blur slider re-reads 11px and the background image layer applies `filter: blur(11px)`. Restored blur to 0 afterwards. Notes: the bg-blur slider lives inside the modal opened by "Change Background", not the settings panel; `hasChanges`/`handleReset` in `settings-panel.tsx:44-57` still omit `backgroundBlur` (reset won't revert blur) — tracked as minor debt. Full suite 7 files / 60 tests pass; `tsc --noEmit` clean.
 
