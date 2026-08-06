@@ -387,12 +387,12 @@ export default function Home() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; linkId: string; linkUrl: string } | null>(null);
 
   const session = useSearchSession({
-    getCollection: (id) => {
+    getCollection: useCallback((id: string) => {
       const c = collectionsCollection.get(id);
       return c ? { id: c.id, name: c.name, omnibarTokens: c.omnibarTokens ?? [] } : null;
-    },
-    onCreate: async (payload) => { await createCollection(payload); },
-    onUpdate: async (id, payload) => { await updateCollection(id, payload); },
+    }, []),
+    onCreate: useCallback(async (payload) => { await createCollection(payload); }, [createCollection]),
+    onUpdate: useCallback(async (id, payload) => { await updateCollection(id, payload); }, [updateCollection]),
   });
 
   const searchMode = session.searchMode;
@@ -506,7 +506,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchMode, session]);
+  }, [searchMode, session.saveModalOpen, session.requestExit]);
 
   const handleOmnibarChange = useCallback(
     ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
@@ -518,11 +518,15 @@ export default function Home() {
 
   const handleTokensChange = useCallback((tokens: OmnibarToken[]) => {
     session.setTokens(tokens);
-  }, [session]);
+  }, [session.setTokens]);
 
   const handleEditCollection = useCallback((id: string) => {
     session.editCollection(id);
-  }, [session]);
+  }, [session.editCollection]);
+
+  const handleSearchModeChange = useCallback((active: boolean) => {
+    if (active && !searchMode) session.setSearchMode(true);
+  }, [searchMode, session.setSearchMode]);
 
   const handleLinkContextMenu = useCallback((e: React.MouseEvent, linkId: string, linkUrl: string) => {
     setContextMenu({ x: e.clientX, y: e.clientY, linkId, linkUrl });
@@ -722,7 +726,7 @@ export default function Home() {
                 searchbarRef={searchbarRef}
                 active={searchMode}
                 onChange={handleOmnibarChange}
-                onSearchModeChange={(active) => { if (active && !searchMode) session.setSearchMode(true); }}
+                onSearchModeChange={handleSearchModeChange}
                 onTokensChange={handleTokensChange}
                 totalCount={searchMode ? searchTotal : undefined}
                 activeAreaRef={headerRef}
