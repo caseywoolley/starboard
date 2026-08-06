@@ -1615,40 +1615,42 @@ git commit -m "chore: remove dead server data layer and orphan read APIs"
 - Create: `src/components/collection-grid.tsx`
 - Modify: `src/app/page.tsx`
 
-- [ ] **Step 1: Move DashboardResultsList**
+- [x] **Step 1: Move DashboardResultsList**
 
 Cut the `DashboardResultsList` memo component (page.tsx lines ~83-260) into `src/components/dashboard-results-list.tsx`. Export it. Copy the imports it needs (`memo`, `useVirtualizer`, `LinkItem`, `getLinkItemHeight`, `SIZE_SCALES`, types, `GlassTheme`). Replace `results: any[]` with `results: LinkRecord[]` (import from `@/lib/starboard-db`).
 
-- [ ] **Step 2: Move CollectionGrid**
+- [x] **Step 2: Move CollectionGrid**
 
 Cut `CollectionGrid` memo (page.tsx lines ~262-360) into `src/components/collection-grid.tsx`. Export it. It depends on `CollectionCard`, `searchLinksRaw`, layout constants (`GRID_MARGIN`, `COL_UNIT`, `REFERENCE_COLS`, `ROW_HEIGHT`) — move those constants too, or pass them as props. Prefer moving the layout constants that are only used by the grid.
 
-- [ ] **Step 3: Import both back into page**
+- [x] **Step 3: Import both back into page**
 
 ```ts
 import { DashboardResultsList } from "@/components/dashboard-results-list";
 import { CollectionGrid } from "@/components/collection-grid";
 ```
 
-- [ ] **Step 4: Delete remaining dead code**
+- [x] **Step 4: Delete remaining dead code**
 
 Remove any now-unused imports in `page.tsx` (`useVirtualizer` if only the moved component used it, etc.). Run `npm run lint` to find unused symbols.
 
-- [ ] **Step 5: Type-check, lint, build**
+- [x] **Step 5: Type-check, lint, build**
 
 Run: `npx tsc --noEmit && npm run lint && npm run build`
 Expected: clean. `page.tsx` should now be well under ~800 lines.
 
-- [ ] **Step 6: Manual smoke**
+- [x] **Step 6: Manual smoke**
 
 Run: `npm run dev` → dashboard renders collections; entering search renders results; both look identical to before. ✅
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/components/dashboard-results-list.tsx src/components/collection-grid.tsx src/app/page.tsx
 git commit -m "refactor(page): extract DashboardResultsList and CollectionGrid"
 ```
+
+**QA notes (Task 13):** Moved `DashboardResultsList` (results typed as `LinkRecord[]`) into `components/dashboard-results-list.tsx` and `CollectionGrid` into `components/collection-grid.tsx`, relocating the shared layout constants (`GRID_MARGIN`, `COL_UNIT`, `REFERENCE_COLS`, `ROW_HEIGHT`) into the grid module and exporting them for `page.tsx` (all four are used by both). `page.tsx` dropped from 971 → 659 lines. Cleaned unused imports (removed `useVirtualizer`, `getSize`, `LinkItem`/`SIZE_SCALES`, `CollectionCard`, `InboxIcon`, `getFacetStructureVersion` from page; `ROW_HEIGHT` unused in page). `tsc` + `npm run build` + 63 tests pass; browser smoke confirms dashboard renders all 16 collection cards and search renders results after typing a query. Note: `npm run lint` reports 74 pre-existing errors (React Compiler ref/setState-in-effect + `no-explicit-any` debt) across many files incl. untouched ones — not introduced by this change.
 
 ---
 
