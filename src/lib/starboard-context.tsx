@@ -72,6 +72,7 @@ export type UpdateCollectionPayload = {
 export type SettingsData = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
+  backgroundBlur: number;
   theme: string;
   glassOpacity: number;
   glassBlur: number;
@@ -119,6 +120,7 @@ function settingsToData(s: SettingsRecord | null): SettingsData | null {
   return {
     backgroundImage: s.backgroundImage,
     backgroundOverlayOpacity: s.backgroundOverlayOpacity,
+    backgroundBlur: s.backgroundBlur ?? 0,
     theme: s.theme,
     glassOpacity: s.glassOpacity,
     glassBlur: s.glassBlur,
@@ -679,3 +681,5 @@ export function useStarboard() {
   if (!ctx) throw new Error("useStarboard must be used inside StarboardProvider");
   return ctx;
 }
+
+export const __test_settingsToData = settingsToData;

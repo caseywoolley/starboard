@@ -482,11 +482,11 @@ export default function Home() {
       glassOpacity: settingsData.glassOpacity ?? 75,
       glassBlur: settingsData.glassBlur ?? 20,
     });
-    setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: (settingsData as any).glassShadow ?? 30 });
+    setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: settingsData.glassShadow ?? 30 });
     setPendingBg({ 
       backgroundImage: settingsData.backgroundImage, 
       backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 0,
-      backgroundBlur: (settingsData as any).backgroundBlur ?? 0,
+      backgroundBlur: settingsData.backgroundBlur ?? 0,
     });
   }, [settingsData]);
 
