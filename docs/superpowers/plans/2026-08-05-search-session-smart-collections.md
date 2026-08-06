@@ -1167,7 +1167,7 @@ git commit -m "feat(search): field-specific text filters (domain/title/url/notes
 - Modify: `src/lib/omnibar-parameters.ts:39-82,119-131,160-255,257-286`
 - Test: `src/lib/omnibar-parameters.test.ts`
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
 
 Add to `src/lib/omnibar-parameters.test.ts`:
 
@@ -1196,12 +1196,12 @@ it("sort visited maps to last_visited", () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify fail**
+- [x] **Step 2: Run to verify fail**
 
 Run: `npm test -- omnibar-parameters`
 Expected: FAIL (no `rating` param; `visited` sort unmapped).
 
-- [ ] **Step 3: Add rating param + sort option**
+- [x] **Step 3: Add rating param + sort option**
 
 In `OMNIBAR_PARAMS` (after the `visits` numeric entry, line 81) add:
 
@@ -1219,11 +1219,11 @@ In the `sort` param options (lines 42-47) add:
       { value: "visited", label: "Last visited" },
 ```
 
-- [ ] **Step 4: Map sort value ↔ field**
+- [x] **Step 4: Map sort value ↔ field**
 
 In `SORT_FIELD_MAP` (119-124) add `visited: "last_visited"`. In `SORT_VALUE_MAP` (125-131) change `last_visited: "visits"` to `last_visited: "visited"`.
 
-- [ ] **Step 5: paramToToken rating case**
+- [x] **Step 5: paramToToken rating case**
 
 In `paramToToken`, add a case before `default` (near line 251):
 
@@ -1253,7 +1253,7 @@ In `paramToToken`, add a case before `default` (near line 251):
 
 Add `RatingFilterToken` to the type import block (lines 104-115).
 
-- [ ] **Step 6: tokenToParam rating case**
+- [x] **Step 6: tokenToParam rating case**
 
 In `tokenToParam`, add before `default`:
 
@@ -1266,12 +1266,12 @@ In `tokenToParam`, add before `default`:
     }
 ```
 
-- [ ] **Step 7: Run tests**
+- [x] **Step 7: Run tests**
 
 Run: `npm test -- omnibar-parameters`
 Expected: PASS
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/lib/omnibar-parameters.ts src/lib/omnibar-parameters.test.ts
