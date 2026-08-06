@@ -98,3 +98,28 @@ describe("tokenToParam round-trip", () => {
     expect(back).toEqual({ key: "show", value: "favicon, title" });
   });
 });
+
+describe("rating param", () => {
+  it("rating param builds a rating-filter token with a min", () => {
+    const p = findParamByKey("rating");
+    expect(p).toBeTruthy();
+    const tok = paramToToken(p!, "4+") as any;
+    expect(tok.type).toBe("rating-filter");
+    expect(tok.min).toBe(4);
+    expect(tok.facetName).toBe("rating");
+  });
+
+  it("rating token round-trips back to key/value", () => {
+    const p = findParamByKey("rating")!;
+    const tok = paramToToken(p, "3+")!;
+    expect(tokenToParam(tok)).toEqual({ key: "rating", value: "3+" });
+  });
+});
+
+describe("last_visited sort", () => {
+  it("sort visited maps to last_visited", () => {
+    const p = findParamByKey("sort")!;
+    const tok = paramToToken(p, "visited") as any;
+    expect(tok.field).toBe("last_visited");
+  });
+});

@@ -41,6 +41,7 @@ export const OMNIBAR_PARAMS: OmnibarParam[] = [
   { key: "hide", label: "Hide", aliases: [], valueType: "enum", options: ELEMENT_OPTIONS, restrict: true, allowMultiple: true, category: "display", placeholder: "element..." },
   { key: "sort", label: "Sort", aliases: ["order"], valueType: "enum", options: [
       { value: "date", label: "Date added" },
+      { value: "visited", label: "Last visited" },
       { value: "title", label: "Title" },
       { value: "visits", label: "Visit count" },
       { value: "rating", label: "Rating" },
@@ -79,6 +80,11 @@ export const OMNIBAR_PARAMS: OmnibarParam[] = [
       { value: "10+", label: "10 or more" },
       { value: "0", label: "Never visited" },
     ], restrict: false, allowMultiple: false, category: "filter", placeholder: "e.g. 5+" },
+  { key: "rating", label: "Rating", aliases: ["stars"], valueType: "numeric", options: [
+      { value: "5", label: "5 stars" },
+      { value: "4+", label: "4 or more" },
+      { value: "3+", label: "3 or more" },
+    ], restrict: false, allowMultiple: false, category: "filter", placeholder: "e.g. 4+" },
 ];
 
 export function findParamByKey(input: string): OmnibarParam | undefined {
@@ -112,12 +118,14 @@ import type {
   TextSearchToken,
   DateFilterToken,
   NumericRangeToken,
+  RatingFilterToken,
 } from "@/types/omnibar";
 import type { LinkSource } from "@/types/index";
 import { parseDateExpression } from "./omnibar-nlp";
 
 const SORT_FIELD_MAP: Record<string, SortField> = {
   date: "date_captured",
+  visited: "last_visited",
   title: "title",
   visits: "visit_count",
   rating: "rating",
@@ -127,7 +135,7 @@ const SORT_VALUE_MAP: Record<SortField, string> = {
   title: "title",
   visit_count: "visits",
   rating: "rating",
-  last_visited: "visits",
+  last_visited: "visited",
 };
 
 const VIEW_VALUE_MAP: Record<string, string> = {
@@ -249,6 +257,27 @@ export function paramToToken(param: OmnibarParam, rawValue: string): OmnibarToke
       };
       return token;
     }
+    case "rating": {
+      const raw = value;
+      let min: number | undefined;
+      let max: number | undefined;
+      const range = raw.match(/^(\d+)\s*-\s*(\d+)$/);
+      if (range) { min = parseInt(range[1], 10); max = parseInt(range[2], 10); }
+      else if (raw.endsWith("+")) { min = parseInt(raw.slice(0, -1), 10); }
+      else {
+        const n = parseInt(raw, 10);
+        if (Number.isNaN(n)) return null;
+        min = n; max = n;
+      }
+      if (min === undefined && max === undefined) return null;
+      const token: RatingFilterToken = {
+        type: "rating-filter", id, facetName: "rating",
+        ...(min !== undefined && { min }),
+        ...(max !== undefined && { max }),
+        negated: false, displayMode: "5-star",
+      };
+      return token;
+    }
     default:
       return null;
   }
@@ -279,6 +308,12 @@ export function tokenToParam(token: OmnibarToken): { key: string; value: string 
       if (token.min !== undefined && token.max !== undefined && token.min === token.max) return { key: "visits", value: `${token.min}` };
       if (token.max !== undefined) return { key: "visits", value: `<${token.max + 1}` };
       return { key: "visits", value: "" };
+    }
+    case "rating-filter": {
+      if (token.min !== undefined && token.max === undefined) return { key: "rating", value: `${token.min}+` };
+      if (token.min !== undefined && token.max !== undefined && token.min === token.max) return { key: "rating", value: `${token.min}` };
+      if (token.min !== undefined && token.max !== undefined) return { key: "rating", value: `${token.min}-${token.max}` };
+      return { key: "rating", value: "" };
     }
     default:
       return null;
