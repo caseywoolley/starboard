@@ -2,8 +2,10 @@ import { describe, it, expect, beforeEach } from "vitest";
 import {
   initCollections,
   hydrateLinks,
+  hydrateCollections,
   hydrateFacets,
   hydrateLinkFacets,
+  collectionsCollection,
   searchLinks,
   searchLinksRaw,
   enrichLink,
@@ -193,5 +195,59 @@ describe("field-specific text filters", () => {
     ]);
     const { links } = searchLinksRaw({ textFilters: [{ field: "notes", value: "karpathy" }] } as any, -1, 0);
     expect(links.map((l) => l.id)).toEqual(["1"]);
+  });
+});
+
+describe("bulkLoad reconciliation", () => {
+  function makeCollection(id: string, name: string) {
+    return {
+      id,
+      name,
+      description: null,
+      filterRules: {} as any,
+      displaySettings: { viewMode: "icons" } as any,
+      omnibarTokens: [],
+      layoutPosition: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+  }
+
+  beforeEach(() => {
+    initCollections();
+  });
+
+  it("evicts records absent from a fresh payload so deletions stay gone", () => {
+    hydrateCollections([
+      makeCollection("a", "A"),
+      makeCollection("b", "B"),
+      makeCollection("c", "C"),
+    ]);
+    expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["a", "b", "c"]);
+
+    // "c" was deleted server-side; a fresh full snapshot omits it.
+    hydrateCollections([
+      makeCollection("a", "A"),
+      makeCollection("b", "B"),
+    ]);
+    expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["a", "b"]);
+  });
+
+  it("evicts everything when the fresh payload is empty", () => {
+    hydrateCollections([
+      makeCollection("a", "A"),
+      makeCollection("b", "B"),
+    ]);
+    hydrateCollections([]);
+    expect([...collectionsCollection.values()]).toHaveLength(0);
+  });
+
+  it("adds new records in the same pass", () => {
+    hydrateCollections([makeCollection("a", "A")]);
+    hydrateCollections([
+      makeCollection("a", "A"),
+      makeCollection("d", "D"),
+    ]);
+    expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["a", "d"]);
   });
 });

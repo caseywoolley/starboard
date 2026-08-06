@@ -150,7 +150,9 @@ function getState<T extends object>(collection: Collection<T, string>) {
     optimisticUpserts: Map<string, T>;
     optimisticDeletes: Set<string>;
     pendingOptimisticUpserts: Map<string, T>;
+    pendingOptimisticDeletes: Set<string>;
     pendingOptimisticDirectUpserts: Set<string>;
+    pendingOptimisticDirectDeletes: Set<string>;
     size: number;
     recomputeOptimisticState: (v: boolean) => void;
   };
@@ -182,13 +184,31 @@ export function hydrateDomainFavicons(items: DomainFaviconRecord[]) {
 }
 
 export function bulkLoad<T extends object>(collection: Collection<T, string>, items: T[]) {
-  if (items.length === 0) return;
   const state = getState<T>(collection);
   const getKey = (collection as any).config.getKey as (item: T) => string;
+
+  // Reconciliation: fresh preload/cache payloads are authoritative full
+  // snapshots. Evict any record that exists locally but is absent from the
+  // incoming set, so deleted resources (e.g. a deleted collection) stay gone
+  // across reloads instead of being resurrected by a stale upsert.
+  const incoming = new Set<string>(items.map(getKey));
+  const stale: string[] = [];
+  for (const key of collection.keys() as IterableIterator<string>) {
+    if (!incoming.has(key)) stale.push(key);
+  }
+
   for (const item of items) {
     const key = getKey(item);
     state.pendingOptimisticUpserts.set(key, item);
     state.pendingOptimisticDirectUpserts.add(key);
+  }
+  for (const key of stale) {
+    // Mirror the canonical delete-mutation bookkeeping (mutations.ts `case 'delete'`):
+    // remove from upserts and mark as a direct optimistic delete.
+    state.pendingOptimisticUpserts.delete(key);
+    state.pendingOptimisticDirectUpserts.delete(key);
+    state.pendingOptimisticDeletes.add(key);
+    state.pendingOptimisticDirectDeletes.add(key);
   }
   state.recomputeOptimisticState(true);
 }
