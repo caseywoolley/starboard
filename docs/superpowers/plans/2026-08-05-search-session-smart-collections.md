@@ -142,7 +142,7 @@ const display: DisplaySettings = { ...DEFAULT_DISPLAY_SETTINGS };
 Run: `npm test -- omnibar-compiler`
 Expected: PASS (defaults unchanged: list/showFavicon/showTitle true, description/rating false, tags true)
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/lib/display-defaults.ts src/lib/display-defaults.test.ts src/lib/omnibar-compiler.ts
@@ -1416,7 +1416,7 @@ git commit -m "fix(tags): optimistic add + hydrate new facet def; reactive tag l
 - Modify: `src/lib/starboard-context.tsx:54-61,99-109`
 - Modify: `src/app/page.tsx:523-528` (remove `as any`)
 
-- [ ] **Step 1: Add backgroundBlur to SettingsRecord**
+- [x] **Step 1: Add backgroundBlur to SettingsRecord**
 
 In `src/lib/starboard-db.ts`:
 
@@ -1433,7 +1433,7 @@ export type SettingsRecord = {
 };
 ```
 
-- [ ] **Step 2: Add to SettingsData + mapper**
+- [x] **Step 2: Add to SettingsData + mapper**
 
 In `src/lib/starboard-context.tsx`, add `backgroundBlur: number;` to `SettingsData` (54-61) and to `settingsToData` (99-109):
 
@@ -1452,11 +1452,11 @@ function settingsToData(s: SettingsRecord | null): SettingsData | null {
 }
 ```
 
-- [ ] **Step 3: Remove the `as any` casts in page**
+- [x] **Step 3: Remove the `as any` casts in page**
 
 In `src/app/page.tsx` line 527, change `(settingsData as any).backgroundBlur ?? 0` to `settingsData.backgroundBlur ?? 0`. Also fix line 523 `(settingsData as any).glassShadow` → add `glassShadow` to `SettingsData` if not present, or keep glassShadow which already exists on the record; prefer typed access `settingsData.glassShadow`.
 
-- [ ] **Step 4: Write a context mapper test**
+- [x] **Step 4: Write a context mapper test**
 
 Create `src/lib/settings-data.test.ts`:
 
@@ -1483,12 +1483,12 @@ Add the export alias at the bottom of `starboard-context.tsx`:
 export const __test_settingsToData = settingsToData;
 ```
 
-- [ ] **Step 5: Run tests**
+- [x] **Step 5: Run tests**
 
 Run: `npm test -- settings-data`
 Expected: PASS
 
-- [ ] **Step 6: Manual QA**
+- [x] **Step 6: Manual QA**
 
 Run: `npm run dev` → Settings → set background blur to e.g. 12 → reload → blur persists (not reset to 0). ✅
 
@@ -1498,6 +1498,8 @@ Run: `npm run dev` → Settings → set background blur to e.g. 12 → reload �
 git add src/lib/starboard-db.ts src/lib/starboard-context.tsx src/app/page.tsx src/lib/settings-data.test.ts
 git commit -m "fix(settings): round-trip backgroundBlur through context types"
 ```
+
+**QA notes (Task 10):** Verified via browser automation on :3003. Set background blur to 11px in the modal → panel's "Change Background" pill updated live to "No tint · 11px blur" → saved settings (`sb-settings.backgroundBlur: 11`, `updatedAt` bumped, settings row persisted via `/api/settings`). Reload → blur slider re-reads 11px and the background image layer applies `filter: blur(11px)`. Restored blur to 0 afterwards. Notes: the bg-blur slider lives inside the modal opened by "Change Background", not the settings panel; `hasChanges`/`handleReset` in `settings-panel.tsx:44-57` still omit `backgroundBlur` (reset won't revert blur) — tracked as minor debt. Full suite 7 files / 60 tests pass; `tsc --noEmit` clean.
 
 ---
 
