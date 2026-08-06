@@ -1289,7 +1289,7 @@ git commit -m "feat(omnibar): rating filter param + last_visited sort"
 - Modify: `src/lib/starboard-context.tsx:538-556`
 - Modify: `src/app/page.tsx:450-453,718-728`
 
-- [ ] **Step 1: API returns attachment + facetDef**
+- [x] **Step 1: API returns attachment + facetDef**
 
 In `src/app/api/links/[id]/tags/route.ts`, replace the final return (lines 75-90) so the client can hydrate a brand-new facet definition:
 
@@ -1318,7 +1318,7 @@ In `src/app/api/links/[id]/tags/route.ts`, replace the final return (lines 75-90
   );
 ```
 
-- [ ] **Step 2: addTag optimistic + insert facet def**
+- [x] **Step 2: addTag optimistic + insert facet def**
 
 In `src/lib/starboard-context.tsx`, rewrite `addTag` (lines 538-556):
 
@@ -1377,7 +1377,7 @@ In `src/lib/starboard-context.tsx`, rewrite `addTag` (lines 538-556):
   }, []);
 ```
 
-- [ ] **Step 3: Fix non-reactive allTags in page**
+- [x] **Step 3: Fix non-reactive allTags in page**
 
 In `src/app/page.tsx`, replace `allTags` (lines 450-453) to depend on reactive `facets` from context:
 
@@ -1390,7 +1390,7 @@ In `src/app/page.tsx`, replace `allTags` (lines 450-453) to depend on reactive `
 
 Delete the now-redundant `suggestTags` `facetsCollection.values()` memo (718-728) if it duplicated this, and point `omnibarSuggestions` tag source at `allTags`. Keep `suggestDomains` as-is.
 
-- [ ] **Step 4: Manual QA**
+- [x] **Step 4: Manual QA**
 
 Run: `npm run dev`.
 1. Open a link's edit panel, add a brand-new tag "zzz-new".
@@ -1398,7 +1398,7 @@ Run: `npm run dev`.
 3. Open the omnibar, type `tag:` → autocomplete lists "zzz-new". ✅
 4. Reload → tag persists. ✅
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add "src/app/api/links/[id]/tags/route.ts" src/lib/starboard-context.tsx src/app/page.tsx
@@ -1406,6 +1406,8 @@ git commit -m "fix(tags): optimistic add + hydrate new facet def; reactive tag l
 ```
 
 ---
+
+**QA notes (Task 9):** Verified via browser automation on :3003. Added a brand-new tag in the edit panel → chip appears immediately (optimistic). Omnibar `tag:` autocomplete lists the new tag in-session (no reload) and after reload (persists via `/api/preload`). `allTags` snapshot is reactive (`facets` context) — verified facet count 368→369 on add. Cleaned up QA tags (`zzz-new`, `qa-session-2`) from `data/starboard.db` afterwards. The plan's `allTags` (lines 450-453) already matched the target shape; removed the redundant `suggestTags` memo and pointed `omnibarSuggestions` at `allTags`.
 
 ### Task 10: backgroundBlur round-trips through settings
 
