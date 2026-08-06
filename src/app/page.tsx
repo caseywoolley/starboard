@@ -229,6 +229,7 @@ const DashboardResultsList = memo(function DashboardResultsList({
 const CollectionGrid = memo(function CollectionGrid({
   collections,
   onEdit,
+  onDelete,
   glass,
   gridWidth,
   gridCols,
@@ -241,6 +242,7 @@ const CollectionGrid = memo(function CollectionGrid({
 }: {
   collections: any[];
   onEdit: (id: string) => void;
+  onDelete: (id: string) => void;
   glass: GlassTheme;
   gridWidth: number;
   gridCols: number;
@@ -329,6 +331,7 @@ const CollectionGrid = memo(function CollectionGrid({
               links={previewLinks}
               totalCount={totalCount}
                onEdit={(id) => onEdit(id)}
+              onDelete={onDelete}
               glass={glass}
               linksReady={linksReady}
               onRatingChange={onRatingChange}
@@ -849,6 +852,7 @@ export default function Home() {
             <CollectionGrid
               collections={collections}
               onEdit={handleEditCollection}
+              onDelete={deleteCollection}
               glass={glass}
               gridWidth={gridWidth}
               gridCols={gridCols}

@@ -17,6 +17,7 @@ type CollectionData = {
 export function CollectionCard({
   collection,
   onEdit,
+  onDelete,
   glass,
   glassTheme = "dark",
   glassOpacity = 75,
@@ -31,6 +32,7 @@ export function CollectionCard({
 }: {
   collection: CollectionData;
   onEdit: (id: string) => void;
+  onDelete?: (id: string) => void;
   glass?: GlassTheme;
   glassTheme?: "dark" | "light";
   glassOpacity?: number;
@@ -163,6 +165,31 @@ export function CollectionCard({
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
+        {onDelete && (
+          <button
+            type="button"
+            title="Delete collection"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (window.confirm(`Delete "${collection.name}"? This cannot be undone.`)) {
+                onDelete(collection.id);
+              }
+            }}
+            className="sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+            style={{
+              "--hbg": "transparent",
+              "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
+              "--hbg-hover": isLight ? "rgba(255,80,80,0.12)" : "rgba(255,80,80,0.12)",
+              "--htext-hover": isLight ? "rgba(255,80,80,0.8)" : "rgba(255,120,120,0.9)",
+            } as React.CSSProperties}
+          >
+            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 6h18" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+            </svg>
+          </button>
+        )}
       </div>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar" style={{ background: cardContentBg }}>
