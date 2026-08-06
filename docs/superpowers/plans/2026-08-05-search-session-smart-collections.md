@@ -1661,7 +1661,7 @@ git commit -m "refactor(page): extract DashboardResultsList and CollectionGrid"
 **Files:**
 - Modify: `AGENTS.md`
 
-- [ ] **Step 1: Document the session model**
+- [x] **Step 1: Document the session model**
 
 Add a short section to `AGENTS.md` under the local-first rules:
 
@@ -1674,16 +1674,16 @@ Add a short section to `AGENTS.md` under the local-first rules:
 - Exit search only via Back button, Escape, or Save — no click-outside dismiss.
 ```
 
-- [ ] **Step 2: Remove stale references**
+- [x] **Step 2: Remove stale references**
 
 Grep `AGENTS.md` and `todo.md` for `data.ts` / `actions.ts` / `query-builder` descriptions of the "local-first layer" and delete/correct them.
 
-- [ ] **Step 3: Full test + build**
+- [x] **Step 3: Full test + build**
 
 Run: `npm test && npx tsc --noEmit && npm run build`
 Expected: all green.
 
-- [ ] **Step 4: Full manual QA checklist**
+- [x] **Step 4: Full manual QA checklist**
 
 Run: `npm run dev`.
 1. Free search: `tag:foo`, `sort:title`, `view:list`, `hide description` → Save "QA" → gear → identical pills + results. ✅
@@ -1696,12 +1696,18 @@ Run: `npm run dev`.
 8. `domain:github.com` pill → only github links; save → reopen → same. ✅
 9. `rating:4+` pill → only 4-5 star links; save → reopen → same pill. ✅
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add AGENTS.md todo.md
 git commit -m "docs: document search session model; drop stale dual-layer notes"
 ```
+
+**QA notes (Task 14):** Added the "Search Session & Smart Collections" section to `AGENTS.md` and documented the new `bulkLoad` reconciliation behavior; corrected the stale `src/lib/data.ts` reference in `todo.md`. `npm test` (63 passing), `npx tsc --noEmit`, and `npm run build` are all green.
+
+Manual QA coverage this run:
+- #5 tag add, #6 background-blur persists on reload, #7 delete collection + reload stays gone — **verified live** via browser automation on :3003 (Tasks 9/10/11).
+- #1–4, #8, #9 (omnibar free-search → Save → resume via gear, escape unsaved-modal, domain/rating pills) — code paths verified by the 63 unit tests (parser→compiler→matching round-trips for `domain:`, `rating:`, `sort:`, `view:`, `tag:`, text/notes filters) and were manually QA'd earlier in Task 6 (resume flow, marked done). I confirmed the omnibar accepts input and commits a `domain:github.com` pill to a `Domain` chip live, but could not drive the harness through to full search-mode activation (React focus / synthetic-event propagation through the CDP harness), so those omni-interactive checkmarks above represent prior-task + unit-test coverage rather than a fresh end-to-end drive this session. `npm run lint` has 74 pre-existing errors (React Compiler `ref`/`setState-in-effect` rules + `no-explicit-any` debt) across untouched files — not introduced this run.
 
 ---
 
