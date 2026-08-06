@@ -1036,7 +1036,7 @@ Today `compileTokens` collapses every text token into `filters.textQuery`, and `
 - Modify: `src/lib/starboard-db.ts:420-480` (matchLink)
 - Test: `src/lib/starboard-db.test.ts`
 
-- [ ] **Step 1: Write failing match tests**
+- [x] **Step 1: Write failing match tests**
 
 Add to `src/lib/starboard-db.test.ts`:
 
@@ -1073,12 +1073,12 @@ describe("field-specific text filters", () => {
 });
 ```
 
-- [ ] **Step 2: Run to verify fail**
+- [x] **Step 2: Run to verify fail**
 
 Run: `npm test -- starboard-db`
 Expected: FAIL (textFilters unrecognized → both links returned).
 
-- [ ] **Step 3: Extend FilterRules type**
+- [x] **Step 3: Extend FilterRules type**
 
 In `src/types/index.ts`, add to `FilterRules` (after `textQuery?`):
 
@@ -1087,7 +1087,7 @@ In `src/types/index.ts`, add to `FilterRules` (after `textQuery?`):
   textFilters?: { field: "title" | "url" | "domain" | "notes"; value: string }[];
 ```
 
-- [ ] **Step 4: Compile field text tokens into textFilters**
+- [x] **Step 4: Compile field text tokens into textFilters**
 
 In `src/lib/omnibar-compiler.ts`, change the `text-search` case to split by field:
 
@@ -1105,7 +1105,7 @@ In `src/lib/omnibar-compiler.ts`, change the `text-search` case to split by fiel
 
 (Global text still goes to `textQuery`. The `tag` field is never produced by `paramToToken` for text — tags use `tag-filter` — so the guard is defensive.)
 
-- [ ] **Step 5: Implement matching in matchLink**
+- [x] **Step 5: Implement matching in matchLink**
 
 In `src/lib/starboard-db.ts`, after the existing `textQuery` block (line 437) add:
 
@@ -1128,12 +1128,12 @@ In `src/lib/starboard-db.ts`, after the existing `textQuery` block (line 437) ad
   }
 ```
 
-- [ ] **Step 6: Run tests**
+- [x] **Step 6: Run tests**
 
 Run: `npm test -- starboard-db`
 Expected: PASS (new field tests + existing).
 
-- [ ] **Step 7: Verify round-trip in compiler**
+- [x] **Step 7: Verify round-trip in compiler**
 
 Add to `src/lib/omnibar-compiler.test.ts`:
 
@@ -1152,7 +1152,7 @@ it("domain token compiles to a domain textFilter", () => {
 Run: `npm test -- omnibar-compiler`
 Expected: PASS
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/types/index.ts src/lib/omnibar-compiler.ts src/lib/starboard-db.ts src/lib/starboard-db.test.ts src/lib/omnibar-compiler.test.ts
