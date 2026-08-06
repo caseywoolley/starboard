@@ -79,3 +79,35 @@ describe("compileTokens display elements", () => {
     expect(compileTokens([token("show", "favicon")]).display.showTags).toBe(false);
   });
 });
+
+describe("compileTokens field-specific text", () => {
+  it("domain token compiles to a domain textFilter", () => {
+    const p = findParamByKey("domain")!;
+    const tok = paramToToken(p, "github.com")!;
+    const { filters } = compileTokens([tok]);
+    expect(filters.textFilters).toEqual([{ field: "domain", value: "github.com" }]);
+    expect(filters.textQuery).toBeUndefined();
+  });
+
+  it("title/url/notes tokens compile to their own textFilters", () => {
+    const toks = ["title", "url", "notes"].map((k) => {
+      const p = findParamByKey(k)!;
+      return paramToToken(p, "some value")!;
+    });
+    const { filters } = compileTokens(toks);
+    expect(filters.textFilters).toEqual([
+      { field: "title", value: "some value" },
+      { field: "url", value: "some value" },
+      { field: "notes", value: "some value" },
+    ]);
+    expect(filters.textQuery).toBeUndefined();
+  });
+
+  it("global text token still compiles to textQuery", () => {
+    const { filters } = compileTokens([
+      { type: "text-search", id: "t", field: "global", value: "foo bar", exact: false, negated: false },
+    ]);
+    expect(filters.textQuery).toBe("foo bar");
+    expect(filters.textFilters).toBeUndefined();
+  });
+});

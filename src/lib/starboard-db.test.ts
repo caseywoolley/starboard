@@ -155,3 +155,43 @@ describe("filtersUseRating", () => {
     expect(filtersUseRating({} as any)).toBe(false);
   });
 });
+
+describe("field-specific text filters", () => {
+  beforeEach(() => { initCollections(); invalidateLinkFacetIndexes(); });
+
+  it("domain filter matches hostname only", () => {
+    hydrateLinks([
+      makeLink("1", { url: "https://news.ycombinator.com/item?id=1", title: "HN" }),
+      makeLink("2", { url: "https://example.com/ycombinator", title: "Other" }),
+    ]);
+    const { links } = searchLinksRaw({ textFilters: [{ field: "domain", value: "ycombinator" }] } as any, -1, 0);
+    expect(links.map((l) => l.id)).toEqual(["1"]);
+  });
+
+  it("title filter matches title only, not url", () => {
+    hydrateLinks([
+      makeLink("1", { url: "https://a.com", title: "React Router" }),
+      makeLink("2", { url: "https://react.dev", title: "Docs" }),
+    ]);
+    const { links } = searchLinksRaw({ textFilters: [{ field: "title", value: "react" }] } as any, -1, 0);
+    expect(links.map((l) => l.id)).toEqual(["1"]);
+  });
+
+  it("url filter matches full url", () => {
+    hydrateLinks([
+      makeLink("1", { url: "https://a.com/path/deep", title: "A" }),
+      makeLink("2", { url: "https://b.com", title: "B" }),
+    ]);
+    const { links } = searchLinksRaw({ textFilters: [{ field: "url", value: "deep" }] } as any, -1, 0);
+    expect(links.map((l) => l.id)).toEqual(["1"]);
+  });
+
+  it("notes filter matches description", () => {
+    hydrateLinks([
+      makeLink("1", { description: "a note about karpathy", title: "A" }),
+      makeLink("2", { title: "karpathy" }),
+    ]);
+    const { links } = searchLinksRaw({ textFilters: [{ field: "notes", value: "karpathy" }] } as any, -1, 0);
+    expect(links.map((l) => l.id)).toEqual(["1"]);
+  });
+});

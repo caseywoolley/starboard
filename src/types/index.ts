@@ -69,6 +69,8 @@ export function getSize(ds: DisplaySettings): "sm" | "md" | "lg" {
 
 export type FilterRules = {
   textQuery?: string;
+  /** Field-scoped text filters (AND-combined). `notes` matches description. */
+  textFilters?: { field: "title" | "url" | "domain" | "notes"; value: string }[];
   tags?: string[];
   ratingFilters?: { facetName: string; min?: number; max?: number }[];
   sources?: LinkSource[];

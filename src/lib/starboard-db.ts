@@ -438,6 +438,23 @@ function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBound
     }
   }
 
+  if (filters.textFilters && filters.textFilters.length > 0) {
+    for (const tf of filters.textFilters) {
+      const needle = tf.value.trim().toLowerCase();
+      if (!needle) continue;
+      let hay = "";
+      switch (tf.field) {
+        case "title": hay = link.title ?? ""; break;
+        case "url": hay = link.url ?? ""; break;
+        case "domain":
+          try { hay = new URL(link.url).hostname; } catch { hay = link.url ?? ""; }
+          break;
+        case "notes": hay = link.description ?? ""; break;
+      }
+      if (!hay.toLowerCase().includes(needle)) return false;
+    }
+  }
+
   if (dateBounds) {
     const ts = getTimestamps(link);
     if (ts.cap < dateBounds.capturedAfter) return false;

@@ -71,7 +71,13 @@ export function compileTokens(
   for (const token of tokens) {
     switch (token.type) {
       case "text-search":
-        textQueries.push(token.value);
+        if (token.field === "global") {
+          textQueries.push(token.value);
+        } else {
+          if (!filters.textFilters) filters.textFilters = [];
+          const field = token.field === "tag" ? null : token.field; // tags handled elsewhere
+          if (field) filters.textFilters.push({ field, value: token.value });
+        }
         break;
       case "tag-filter":
         if (token.negated) {
