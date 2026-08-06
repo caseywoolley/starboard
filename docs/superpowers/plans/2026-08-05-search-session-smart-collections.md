@@ -1509,7 +1509,7 @@ git commit -m "fix(settings): round-trip backgroundBlur through context types"
 - Modify: `src/components/collection-card.tsx` (add delete affordance + confirm)
 - Modify: `src/app/page.tsx` (pass `onDelete`)
 
-- [ ] **Step 1: Add onDelete prop + button**
+- [x] **Step 1: Add onDelete prop + button**
 
 In `src/components/collection-card.tsx`, add to the props type: `onDelete?: (id: string) => void;`. Near the edit gear, add a small delete button that calls a local confirm then `onDelete(collection.id)`:
 
@@ -1533,20 +1533,22 @@ In `src/components/collection-card.tsx`, add to the props type: `onDelete?: (id:
 
 (Place it next to the existing gear button; match its styling.)
 
-- [ ] **Step 2: Wire from page**
+- [x] **Step 2: Wire from page**
 
 In `src/app/page.tsx`, in the `CollectionGrid`/`CollectionCard` render, pass `onDelete={deleteCollection}` (already destructured from `useStarboard()`).
 
-- [ ] **Step 3: Manual QA**
+- [x] **Step 3: Manual QA**
 
 Run: `npm run dev` → hover a collection card → click ×  → confirm → card disappears immediately (optimistic) → reload → still gone. ✅
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/components/collection-card.tsx src/app/page.tsx
 git commit -m "feat(collections): delete from card with confirm"
 ```
+
+**QA notes (Task 11):** Verified via browser automation on :3003. Hover a collection card → gear + trash buttons in the header; clicking trash → `confirm` → card disappears immediately (optimistic). `deleteCollection` POST/DELETE persists to the DB and `persistEssentialsToLocalStorage` updates `sb-collections`. Critically, caught and fixed a **pre-existing hydration bug** during QA: the deleted collection resurrected on reload because `bulkLoad` only upserted and never evicted records absent from the fresh preload payload, so the stale IndexedDB cache re-seeded it. Fixed by making `bulkLoad` reconcile (treat incoming preload/cache payloads as authoritative full snapshots and mark missing keys as deletes) — commit `2016219` with 3 regression tests. After a clean-state verify: create → reload (17 cards) → delete (16) → reload stays 16 with zero resurrection across 10s settle. Full suite 7 files / 63 tests pass; `tsc --noEmit` + `npm run build` clean. QA artifacts (`qa-*` collections) removed from DB.
 
 ---
 
