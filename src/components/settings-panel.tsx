@@ -47,13 +47,14 @@ export function SettingsPanel({
       glass.blur !== original.glass.blur ||
       glass.shadow !== original.glass.shadow ||
       bg.backgroundImage !== original.bg.backgroundImage ||
-      bg.backgroundOverlayOpacity !== original.bg.backgroundOverlayOpacity
+      bg.backgroundOverlayOpacity !== original.bg.backgroundOverlayOpacity ||
+      (bg.backgroundBlur ?? 0) !== (original.bg.backgroundBlur ?? 0)
     : false;
 
   function handleReset() {
     if (original) {
       onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur, shadow: original.glass.shadow });
-      onChangeBg({ backgroundImage: original.bg.backgroundImage, backgroundOverlayOpacity: original.bg.backgroundOverlayOpacity });
+      onChangeBg({ backgroundImage: original.bg.backgroundImage, backgroundOverlayOpacity: original.bg.backgroundOverlayOpacity, backgroundBlur: original.bg.backgroundBlur ?? 0 });
     }
   }
 

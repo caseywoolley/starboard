@@ -128,6 +128,41 @@ function settingsToData(s: SettingsRecord | null): SettingsData | null {
   };
 }
 
+// A settings row counts as "default" when every customizable field equals a
+// fresh DB row's defaults. A default row is created lazily in Neon (or comes
+// back null from an ephemeral DB) and must never clobber a customized local row.
+function isDefaultSettings(s: any): boolean {
+  if (!s || typeof s !== "object") return true;
+  const bgImage = s.backgroundImage ?? null;
+  return (
+    (s.theme ?? "glass-dark") === "glass-dark" &&
+    (s.glassOpacity ?? 75) === 75 &&
+    (s.glassBlur ?? 20) === 20 &&
+    (s.glassShadow ?? 30) === 30 &&
+    (s.backgroundOverlayOpacity ?? 0) === 0 &&
+    (s.backgroundBlur ?? 0) === 0 &&
+    bgImage === null
+  );
+}
+
+// Local-first settings merge. The locally persisted row wins unless the incoming
+// server row is *customized* AND strictly newer (by updatedAt) — a fresh
+// default/empty server settings row must never wipe the user's chosen theme.
+function mergeSettings(
+  local: SettingsRecord | null | undefined,
+  server: any | null | undefined
+): SettingsRecord | null | undefined {
+  const l = local ?? null;
+  const s = server ?? null;
+  if (!l) return s;
+  if (!s) return l;
+  if (isDefaultSettings(s) && !isDefaultSettings(l)) return l;
+  if (isDefaultSettings(l) && !isDefaultSettings(s)) return s;
+  const lu = l.updatedAt ? new Date(l.updatedAt).getTime() : 0;
+  const su = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
+  return su > lu && lu > 0 ? s : l;
+}
+
 function collectionToData(c: any): SmartCollection {
   return {
     id: c.id,
@@ -230,9 +265,13 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         hydrateCollections(cached.collections ?? []);
         hydrateFacets(cached.facets ?? []);
         hydrateLinkFacets(cached.linkFacets ?? []);
-        hydrateSettings(cached.settings ?? null);
+        const cachedSettings = mergeSettings(
+          [...settingsCollection.values()][0] as SettingsRecord,
+          cached.settings ?? null
+        );
+        hydrateSettings(cachedSettings ?? null);
         hydrateDomainFavicons(cached.domainFavicons ?? []);
-        persistSettings(cached.settings);
+        persistSettings(cachedSettings);
         if (!cancelled) setLinksReady(true);
       }
 
@@ -248,7 +287,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         // we already hydrated from IndexedDB, skip the second bulkLoad pass
         // entirely (no re-render, no IndexedDB rewrite).
         const freshHash = hashString(text);
-        const data = JSON.parse(text);
+        let data = JSON.parse(text);
         const hadCache = hasCachedPreloadData();
         const shouldRefresh = !hadCache || freshHash !== getCachedPreloadHash();
 
@@ -259,15 +298,25 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         // the fresh payload has actual data, or when there is nothing cached.
         const emptyPreload = isDefaultEmptyPreload(data);
         if (shouldRefresh && !(emptyPreload && hadCache)) {
+          // Settings are the one client-side choice that survives preload below.
+          // A default/empty server settings row (lazily-created in Neon, or an
+          // ephemeral DB) must never clobber customized local settings.
+          const mergedSettings = mergeSettings(
+            [...settingsCollection.values()][0] as SettingsRecord,
+            data.settings ?? null
+          );
           hydrateLinks(data.links ?? []);
           hydrateCollections(data.collections ?? []);
           hydrateFacets(data.facets ?? []);
           hydrateLinkFacets(data.linkFacets ?? []);
-          hydrateSettings(data.settings ?? null);
+          hydrateSettings(mergedSettings ?? null);
           hydrateDomainFavicons(data.domainFavicons ?? []);
-          persistSettings(data.settings);
+          persistSettings(mergedSettings);
           persistEssentialsToLocalStorage();   // ensures latest settings (incl. backgroundBlur) are in localStorage for next boot
 
+          if ((data.settings ?? null) !== mergedSettings) {
+            data = { ...data, settings: mergedSettings };
+          }
           updatePreloadCache(data, freshHash).catch(() => {});
         }
       } catch (e) {
@@ -309,8 +358,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   }
 
   function persistSettings(s: any) {
+    if (s == null) return;
     try {
-      localStorage.setItem("sb-settings", JSON.stringify(s ?? {}));
+      localStorage.setItem("sb-settings", JSON.stringify(s));
     } catch {}
   }
 
@@ -489,40 +539,65 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const saveSettings = useCallback(async (payload: any) => {
-    const res = await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      console.error("[saveSettings] server error", res.status, text);
-      throw new Error(`Failed to save settings (${res.status})`);
-    }
-
-    let updated: any;
-    try {
-      updated = await res.json();
-    } catch {
-      // Fallback: the response had no body (or invalid JSON).
-      // Merge payload into the local copy so the UI doesn't break.
-      const existingRow = [...settingsCollection.values()][0];
-      updated = { ...(existingRow || {}), ...payload };
-    }
-
+    // 1. Optimistic: apply locally FIRST. localStorage + IndexedDB + the
+    //    TanStack settings collection are updated before/regardless of the
+    //    server round-trip so a refresh can never lose the chosen settings.
+    let merged;
     const existing = [...settingsCollection.values()];
     if (existing.length > 0) {
       settingsCollection.update(existing[0].id, (draft) => {
         Object.assign(draft, payload);
       });
+      merged = { ...existing[0], ...payload };
+    } else {
+      merged = { id: crypto.randomUUID(), ...payload };
+      settingsCollection.insert(merged);
     }
-    persistSettings(updated);
+    persistSettings(merged);
     // Keep the IndexedDB preload cache in sync so a refresh that hits an
     // empty/default /api/preload (ephemeral sqlite on Vercel) can't clobber
     // the user's chosen settings.
-    updateCachedSettings(updated).catch(() => {});
-    return updated;
+    updateCachedSettings(merged).catch(() => {});
+
+    // 2. Persist to the server in the background; a failure must not undo the
+    //    optimistic local row (the next boot merge prefers customized local).
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        console.error("[saveSettings] server error", res.status, text);
+        return merged;
+      }
+
+      const parsed = await res.json().catch(() => null);
+      const updated = parsed && typeof parsed === "object" && parsed.id ? parsed : merged;
+
+      if (updated && typeof updated === "object" && updated.id) {
+        // Reconcile the server row (authoritative id + updatedAt).
+        const current = [...settingsCollection.values()][0];
+        if (current) {
+          if (current.id !== updated.id) {
+            settingsCollection.delete(current.id);
+            settingsCollection.insert({ ...current, ...updated, id: updated.id });
+          } else {
+            settingsCollection.update(current.id, (draft) => {
+              Object.assign(draft, updated);
+            });
+          }
+        }
+        persistSettings(updated);
+        updateCachedSettings(updated).catch(() => {});
+        return updated;
+      }
+    } catch (e) {
+      console.error("[saveSettings] PATCH failed (kept optimistic local row):", e);
+    }
+    return merged;
   }, []);
 
   const refetchFavicon = useCallback(async (domain: string) => {

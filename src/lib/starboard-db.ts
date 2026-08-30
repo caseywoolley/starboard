@@ -60,6 +60,8 @@ export type SettingsRecord = {
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  /** Present on server rows; local synthetic rows may omit it. */
+  updatedAt?: string;
 };
 
 export type DomainFaviconRecord = {

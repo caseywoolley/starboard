@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, initializeDatabase } from "@/lib/db";
 import { userSettings } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 import { getAuthUserId } from "@/lib/current-user";
@@ -8,21 +8,34 @@ export async function GET() {
   const userId = await getAuthUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let settings = await db
-    .select()
-    .from(userSettings)
-    .where(eq(userSettings.userId, userId))
-    .execute().then((rows) => rows[0]);
+  try {
+    // Idempotent schema bootstrap (CREATE ... IF NOT EXISTS). On Vercel the
+    // instrumentation register() may not have run in this process yet, and
+    // without it the first SELECT throws "relation does not exist" (42P01).
+    await initializeDatabase();
 
-  if (!settings) {
-    settings = await db
-      .insert(userSettings)
-      .values({ userId })
-      .returning()
+    let settings = await db
+      .select()
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId))
       .execute().then((rows) => rows[0]);
-  }
 
-  return NextResponse.json(settings);
+    if (!settings) {
+      settings = await db
+        .insert(userSettings)
+        .values({ userId })
+        .returning()
+        .execute().then((rows) => rows[0]);
+    }
+
+    return NextResponse.json(settings);
+  } catch (err) {
+    console.error("[/api/settings GET] error:", err);
+    return NextResponse.json(
+      { error: "Failed to load settings" },
+      { status: 500 }
+    );
+  }
 }
 
 export async function PATCH(request: NextRequest) {
@@ -30,6 +43,7 @@ export async function PATCH(request: NextRequest) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
+    await initializeDatabase();
     const body = await request.json();
 
     let existing = await db
