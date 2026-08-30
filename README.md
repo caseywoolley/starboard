@@ -41,6 +41,12 @@ writes and cross-device sync.
    npm run dev
    ```
 
+In the Clerk dashboard, set the **Sign-in** and **Sign-up** URLs to:
+
+- Production: `https://starboard-smoky.vercel.app/sign-in` and
+  `https://starboard-smoky.vercel.app/sign-up`
+- Local: `http://localhost:3000/sign-in` and `http://localhost:3000/sign-up`
+
 On first boot, `instrumentation.ts` runs the idempotent bootstrap so no manual
 migration step is required. To regenerate the committed migration files from the
 schema:
