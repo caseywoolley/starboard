@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 
 function getDefaultPath(domain: string): string {
@@ -16,14 +16,17 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
   // Check if we already have cached data for this domain
-  let record = db
+  const record = await db
     .select()
     .from(domainFavicons)
     .where(eq(domainFavicons.domain, domain))
-    .get();
+    .execute().then((rows) => rows[0]);
 
   // If we have cached data, return it — never re-fetch unless user triggers refetch
   if (record?.faviconData) {
@@ -35,10 +38,10 @@ export async function GET(
   if (fs.existsSync(defaultPath)) {
     const base64 = fs.readFileSync(defaultPath).toString("base64");
     const now = new Date();
-    db.insert(domainFavicons)
+    await db.insert(domainFavicons)
       .values({
         domain,
-        userId: TEMP_USER_ID,
+        userId,
         faviconSource: "default",
         faviconData: base64,
         lastFetchedAt: now,
@@ -48,7 +51,7 @@ export async function GET(
         target: domainFavicons.domain,
         set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
       })
-      .run();
+      .execute();
     return Response.json({ faviconData: base64, faviconSource: "default" });
   }
 
@@ -66,10 +69,10 @@ export async function GET(
     fs.writeFileSync(defaultPath, png);
 
     const now = new Date();
-    db.insert(domainFavicons)
+    await db.insert(domainFavicons)
       .values({
         domain,
-        userId: TEMP_USER_ID,
+        userId,
         faviconSource: "default",
         faviconData: base64,
         lastFetchedAt: now,
@@ -79,16 +82,16 @@ export async function GET(
         target: domainFavicons.domain,
         set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
       })
-      .run();
+      .execute();
 
     return Response.json({ faviconData: base64, faviconSource: "default" });
   } catch {
     // Persist failure so we never try again unless user manually refetches
     const now = new Date();
-    db.insert(domainFavicons)
+    await db.insert(domainFavicons)
       .values({
         domain,
-        userId: TEMP_USER_ID,
+        userId,
         faviconSource: "default",
         faviconData: null,
         lastFetchedAt: now,
@@ -98,7 +101,7 @@ export async function GET(
         target: domainFavicons.domain,
         set: { faviconData: null, lastFetchedAt: now, updatedAt: now },
       })
-      .run();
+      .execute();
     return Response.json({ faviconData: null, faviconSource: "default" });
   }
 }

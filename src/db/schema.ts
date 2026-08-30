@@ -1,9 +1,9 @@
-import { sqliteTable, text, integer, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+import { pgTable, text, integer, boolean, timestamp, jsonb, uniqueIndex, index } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // ─── Links ───────────────────────────────────────────────────────────────────
 
-export const links = sqliteTable(
+export const links = pgTable(
   "links",
   {
     id: text("id")
@@ -15,17 +15,17 @@ export const links = sqliteTable(
     originalTitle: text("original_title"),
     description: text("description"),
     faviconUrl: text("favicon_url"),
-    capturedAt: integer("captured_at", { mode: "timestamp" })
+    capturedAt: timestamp("captured_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
-    lastVisitedAt: integer("last_visited_at", { mode: "timestamp" }),
-    lastModifiedAt: integer("last_modified_at", { mode: "timestamp" }),
+      .default(sql`now()`),
+    lastVisitedAt: timestamp("last_visited_at", { withTimezone: true, mode: "date" }),
+    lastModifiedAt: timestamp("last_modified_at", { withTimezone: true, mode: "date" }),
     visitCount: integer("visit_count").notNull().default(0),
     source: text("source", {
       enum: ["extension", "import_twitter", "import_reddit", "import_starmarks", "manual", "api"],
     }).notNull(),
     extractedContent: text("extracted_content"),
-    isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
+    isPublic: boolean("is_public").notNull().default(false),
   },
   (table) => [
     uniqueIndex("links_user_url_idx").on(table.userId, table.url),
@@ -36,7 +36,7 @@ export const links = sqliteTable(
 
 // ─── Facet Definitions ───────────────────────────────────────────────────────
 
-export const facetDefinitions = sqliteTable(
+export const facetDefinitions = pgTable(
   "facet_definitions",
   {
     id: text("id")
@@ -53,11 +53,11 @@ export const facetDefinitions = sqliteTable(
     color: text("color"),
     icon: text("icon"),
     description: text("description"),
-    isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
+    isPublic: boolean("is_public").notNull().default(false),
     useCount: integer("use_count").notNull().default(0),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [
     uniqueIndex("facet_defs_user_name_idx").on(table.userId, table.name),
@@ -67,7 +67,7 @@ export const facetDefinitions = sqliteTable(
 
 // ─── Value Interfaces ────────────────────────────────────────────────────────
 
-export const valueInterfaces = sqliteTable(
+export const valueInterfaces = pgTable(
   "value_interfaces",
   {
     id: text("id")
@@ -75,15 +75,15 @@ export const valueInterfaces = sqliteTable(
       .$defaultFn(() => crypto.randomUUID()),
     userId: text("user_id").notNull(),
     name: text("name").notNull(),
-    isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    isPublic: boolean("is_public").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [index("value_interfaces_user_id_idx").on(table.userId)]
 );
 
-export const valueInterfaceOptions = sqliteTable(
+export const valueInterfaceOptions = pgTable(
   "value_interface_options",
   {
     id: text("id")
@@ -104,7 +104,7 @@ export const valueInterfaceOptions = sqliteTable(
 
 // ─── Link Facets (attachments) ───────────────────────────────────────────────
 
-export const linkFacets = sqliteTable(
+export const linkFacets = pgTable(
   "link_facets",
   {
     id: text("id")
@@ -123,12 +123,12 @@ export const linkFacets = sqliteTable(
     numericValue: integer("numeric_value"),
     textContent: text("text_content"),
     targetLinkId: text("target_link_id").references(() => links.id),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [
     index("link_facets_link_idx").on(table.linkId),
@@ -140,7 +140,7 @@ export const linkFacets = sqliteTable(
 
 // ─── Smart Collections ───────────────────────────────────────────────────────
 
-export const smartCollections = sqliteTable(
+export const smartCollections = pgTable(
   "smart_collections",
   {
     id: text("id")
@@ -149,40 +149,27 @@ export const smartCollections = sqliteTable(
     userId: text("user_id").notNull(),
     name: text("name").notNull(),
     description: text("description"),
-    filterRules: text("filter_rules", { mode: "json" }).notNull(),
-    omnibarTokens: text("omnibar_tokens", { mode: "json" })
-      .notNull()
-      .default("[]"),
-    displaySettings: text("display_settings", { mode: "json" }).notNull().default(
-      JSON.stringify({
-        viewMode: "icons",
-        showFavicon: true,
-        showTitle: true,
-        showDescription: true,
-        showRating: true,
-        showDates: true,
-        showVisitCount: true,
-        showSource: false,
-      })
+    filterRules: jsonb("filter_rules").notNull(),
+    omnibarTokens: jsonb("omnibar_tokens").notNull().default(sql`'[]'::jsonb`),
+    displaySettings: jsonb("display_settings").notNull().default(
+      sql`'{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}'::jsonb`
     ),
-    layoutPosition: text("layout_position", { mode: "json" }),
-    includeFollowing: integer("include_following", { mode: "boolean" })
+    layoutPosition: jsonb("layout_position"),
+    includeFollowing: boolean("include_following").notNull().default(false),
+    isPinned: boolean("is_pinned").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(false),
-    isPinned: integer("is_pinned", { mode: "boolean" }).notNull().default(false),
-    createdAt: integer("created_at", { mode: "timestamp" })
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
-      .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [index("smart_collections_user_id_idx").on(table.userId)]
 );
 
 // ─── User Settings ───────────────────────────────────────────────────────────
 
-export const userSettings = sqliteTable(
+export const userSettings = pgTable(
   "user_settings",
   {
     id: text("id")
@@ -199,19 +186,19 @@ export const userSettings = sqliteTable(
     glassOpacity: integer("glass_opacity").notNull().default(75),
     glassBlur: integer("glass_blur").notNull().default(20),
     glassShadow: integer("glass_shadow").notNull().default(30),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [uniqueIndex("user_settings_user_id_idx").on(table.userId)]
 );
 
 // ─── Curated Collections ─────────────────────────────────────────────────────
 
-export const curatedCollections = sqliteTable(
+export const curatedCollections = pgTable(
   "curated_collections",
   {
     id: text("id")
@@ -221,18 +208,18 @@ export const curatedCollections = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     coverImage: text("cover_image"),
-    isPublic: integer("is_public", { mode: "boolean" }).notNull().default(false),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    isPublic: boolean("is_public").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [index("curated_collections_user_id_idx").on(table.userId)]
 );
 
-export const curatedCollectionItems = sqliteTable(
+export const curatedCollectionItems = pgTable(
   "curated_collection_items",
   {
     id: text("id")
@@ -246,9 +233,9 @@ export const curatedCollectionItems = sqliteTable(
       .references(() => links.id, { onDelete: "cascade" }),
     sortOrder: integer("sort_order").notNull(),
     note: text("note"),
-    addedAt: integer("added_at", { mode: "timestamp" })
+    addedAt: timestamp("added_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [
     index("curated_items_collection_idx").on(table.collectionId),
@@ -258,7 +245,7 @@ export const curatedCollectionItems = sqliteTable(
 
 // ─── Domain Favicons ──────────────────────────────────────────────────────────
 
-export const domainFavicons = sqliteTable(
+export const domainFavicons = pgTable(
   "domain_favicons",
   {
     domain: text("domain").primaryKey(),
@@ -269,17 +256,17 @@ export const domainFavicons = sqliteTable(
       .notNull()
       .default("default"),
     faviconData: text("favicon_data"),
-    lastFetchedAt: integer("last_fetched_at", { mode: "timestamp" }),
-    updatedAt: integer("updated_at", { mode: "timestamp" })
+    lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true, mode: "date" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [index("domain_favicons_user_id_idx").on(table.userId)]
 );
 
 // ─── User Following ──────────────────────────────────────────────────────────
 
-export const userFollowing = sqliteTable(
+export const userFollowing = pgTable(
   "user_following",
   {
     id: text("id")
@@ -287,10 +274,10 @@ export const userFollowing = sqliteTable(
       .$defaultFn(() => crypto.randomUUID()),
     followerId: text("follower_id").notNull(),
     followingId: text("following_id").notNull(),
-    filterByFacets: text("filter_by_facets", { mode: "json" }),
-    createdAt: integer("created_at", { mode: "timestamp" })
+    filterByFacets: jsonb("filter_by_facets"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
-      .default(sql`(unixepoch())`),
+      .default(sql`now()`),
   },
   (table) => [
     uniqueIndex("user_following_pair_idx").on(

@@ -1,5 +1,6 @@
-import { gzipSync } from "node:zlib";
 import { buildPreloadSnapshot } from "@/lib/preload-snapshot";
+import { getAuthUserId } from "@/lib/current-user";
+import { gzipSync } from "node:zlib";
 
 /** Gzip the JSON payload explicitly — Next.js does not compress route handler
  *  responses, and this highly repetitive JSON (UUIDs, ISO dates) shrinks ~8x. */
@@ -16,8 +17,13 @@ function gzipJson(payload: unknown, status = 200): Response {
 }
 
 export async function GET() {
+  const userId = await getAuthUserId();
+  if (!userId) {
+    return gzipJson({ error: "Unauthorized" }, 401);
+  }
+
   try {
-    const payload = await buildPreloadSnapshot();
+    const payload = await buildPreloadSnapshot(userId);
     return gzipJson(payload);
   } catch (err) {
     // Never let the preload route kill the app with a non-JSON response.

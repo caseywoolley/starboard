@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 
 function getDefaultPath(domain: string): string {
@@ -16,7 +16,7 @@ function getCustomPath(domain: string): string {
   return path.join(FAVICONS_DIR, domain, "custom.png");
 }
 
-async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer | null; isFallback: boolean }> {
+async function fetchAndCacheDefault(userId: string, domain: string): Promise<{ buffer: Buffer | null; isFallback: boolean }> {
   const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
 
   let source: Buffer | null = null;
@@ -45,10 +45,10 @@ async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer | 
   fs.writeFileSync(getDefaultPath(domain), png);
 
   const now = new Date();
-  db.insert(domainFavicons)
+  await db.insert(domainFavicons)
     .values({
       domain,
-      userId: TEMP_USER_ID,
+      userId,
       faviconSource: "default",
       faviconData: base64,
       lastFetchedAt: now,
@@ -58,7 +58,7 @@ async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer | 
       target: domainFavicons.domain,
       set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
     })
-    .run();
+    .execute();
 
   return { buffer: png, isFallback: false };
 }
@@ -90,13 +90,16 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
-  const record = db
+  const record = await db
     .select()
     .from(domainFavicons)
     .where(eq(domainFavicons.domain, domain))
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (record?.faviconSource === "custom") {
     const customPath = getCustomPath(domain);
@@ -110,7 +113,7 @@ export async function GET(
     return serveImage(fs.readFileSync(defaultPath));
   }
 
-  const { buffer, isFallback } = await fetchAndCacheDefault(domain);
+  const { buffer, isFallback } = await fetchAndCacheDefault(userId, domain);
   if (isFallback || !buffer) return serveImage(Buffer.alloc(0), true);
   return serveImage(buffer, false);
 }

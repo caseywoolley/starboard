@@ -2,20 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { smartCollections } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const collection = db
+  const collection = await db
     .select()
     .from(smartCollections)
-    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!collection) {
     return NextResponse.json({ error: "Collection not found" }, { status: 404 });
@@ -28,14 +30,17 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const body = await request.json();
 
-  const existing = db
+  const existing = await db
     .select()
     .from(smartCollections)
-    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json({ error: "Collection not found" }, { status: 404 });
@@ -62,15 +67,15 @@ export async function PATCH(
     return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
   }
 
-  const updated = db
+  const updated = await db
     .update(smartCollections)
     .set({
       ...updates,
-      updatedAt: sql`(unixepoch())`,
+      updatedAt: sql`now()`,
     })
-    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, TEMP_USER_ID)))
+    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, userId)))
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return NextResponse.json(updated);
 }
@@ -79,21 +84,24 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const existing = db
+  const existing = await db
     .select()
     .from(smartCollections)
-    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json({ error: "Collection not found" }, { status: 404 });
   }
 
-  db.delete(smartCollections)
-    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, TEMP_USER_ID)))
-    .run();
+  await db.delete(smartCollections)
+    .where(and(eq(smartCollections.id, id), eq(smartCollections.userId, userId)))
+    .execute();
 
   return NextResponse.json({ deleted: true });
 }

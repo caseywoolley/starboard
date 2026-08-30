@@ -3,10 +3,12 @@ import { db } from "@/lib/db";
 import { smartCollections } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function POST(request: NextRequest) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const body = await request.json();
   const { name, description, filterRules, displaySettings, layoutPosition, omnibarTokens } = body;
 
@@ -17,10 +19,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const collection = db
+  const collection = await db
     .insert(smartCollections)
     .values({
-      userId: TEMP_USER_ID,
+      userId,
       name,
       description: description ?? null,
       filterRules,
@@ -29,17 +31,20 @@ export async function POST(request: NextRequest) {
       omnibarTokens: Array.isArray(omnibarTokens) ? omnibarTokens : [],
     })
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return NextResponse.json(collection, { status: 201 });
 }
 
 export async function GET() {
-  const collections = db
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const collections = await db
     .select()
     .from(smartCollections)
-    .where(eq(smartCollections.userId, TEMP_USER_ID))
-    .all();
+    .where(eq(smartCollections.userId, userId))
+    .execute();
 
   return NextResponse.json({ collections });
 }

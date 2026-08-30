@@ -1,29 +1,31 @@
 import { db } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
 import { eq } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
-  const record = db
+  const record = await db
     .select()
     .from(domainFavicons)
     .where(eq(domainFavicons.domain, domain))
-    .get();
+    .execute().then((rows) => rows[0]);
 
   const currentSource = record?.faviconSource ?? "default";
   const newSource = currentSource === "default" ? "custom" : "default";
 
   const now = new Date();
-  db.insert(domainFavicons)
+  await db.insert(domainFavicons)
     .values({
       domain,
-      userId: TEMP_USER_ID,
+      userId,
       faviconSource: newSource,
       updatedAt: now,
     })
@@ -31,14 +33,14 @@ export async function POST(
       target: domainFavicons.domain,
       set: { faviconSource: newSource, updatedAt: now },
     })
-    .run();
+    .execute();
 
   // Re-read to get the current faviconData for the active source
-  const updated = db
+  const updated = await db
     .select()
     .from(domainFavicons)
     .where(eq(domainFavicons.domain, domain))
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return Response.json({
     success: true,

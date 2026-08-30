@@ -354,7 +354,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
             const now = new Date().toISOString();
             const records = warmed.map((r: any) => ({
               domain: r.domain,
-              userId: "dev-user",
+              // Local cache records are keyed by domain; the real owner lives
+              // in Postgres (the warm upsert uses the authenticated user id).
+              userId: "local",
               faviconSource: "default" as const,
               faviconData: null,
               lastFetchedAt: now,

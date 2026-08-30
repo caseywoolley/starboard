@@ -1,232 +1,335 @@
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import Database from "better-sqlite3";
+import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import postgres, { type Sql } from "postgres";
+import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import { initializeFTS } from "@/db/fts";
-import path from "path";
-import fs from "fs";
-
-function getDatabasePath(): string {
-  // Vercel serverless functions have a read-only filesystem except /tmp.
-  // The persistent data/ dir is not writable there, so use an ephemeral
-  // /tmp DB for the preview surface. Locally, keep data/starboard.db.
-  if (process.env.VERCEL === "1") {
-    return path.join("/tmp", "starboard.db");
-  }
-  const dir = path.join(process.cwd(), "data");
-  fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, "starboard.db");
-}
-
-// Cache the SQLite connection on globalThis so Next.js HMR / Turbopack
-// module re-evaluations reuse the same connection instead of opening
-// competing WAL-mode connections that can't see each other's writes.
-const g = globalThis as any;
-if (!g.__starboard_sqlite) {
-  g.__starboard_sqlite = new Database(getDatabasePath());
-  g.__starboard_sqlite.pragma("journal_mode = WAL");
-  g.__starboard_sqlite.pragma("foreign_keys = ON");
-}
-const sqlite: InstanceType<typeof Database> = g.__starboard_sqlite;
+import { valueInterfaces, valueInterfaceOptions } from "@/db/schema";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PROPER, RESILIENT DATABASE INITIALIZATION
+// DURABLE POSTGRES SOURCE OF TRUTH
 //
-// Design goals:
-// - "nuke the DB and restart" is a first-class supported dev workflow
-// - Schema changes are managed through Drizzle migrations (not ad-hoc ALTERs)
-// - The app never hard-crashes on a fresh or partially-migrated database
-// - FTS and other dependent features only initialize after the schema is ready
-// - First paint remains fast via localStorage / IndexedDB cache (local-first)
+// Starboard is an instant, local-first UI (IndexedDB + localStorage + TanStack
+// collections) but the durable source of truth for signed-in users is a cloud
+// Postgres database (Neon or Vercel Postgres), reached over `DATABASE_URL`
+// using the pure-JS `postgres` driver.
 //
-// This replaces the previous collection of scattered ALTER TABLE hacks.
+// Deployment model:
+// - Vercel: NODE routes run in the Node runtime. `DATABASE_URL` is required.
+// - Local `next dev`: point `DATABASE_URL` at Neon or a local Postgres.
+//   There is deliberately NO sqlite file fallback anymore — it was the wrong
+//   tool for Vercel + instant UI, and keeping it meant maintaining a second
+//   schema, driver, and migration path.
+//
+// The connection is cached on globalThis so Next HMR / Turbopack module
+// re-evaluations reuse the same pool. `postgres()` only opens a socket on the
+// first query, so importing this module is side-effect free.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function initializeDatabase() {
-  // 1. Run Drizzle migrations (this is the correct, maintainable way)
-  //    On a fresh DB this will create all tables from the current schema.
-  //    On an existing DB it will apply only pending migrations.
-  //    We temporarily disable FK checks because migration 0000 creates tables
-  //    in alphabetical order, which means FK targets may not exist yet.
-  try {
-    sqlite.pragma("foreign_keys = OFF");
-    migrate(drizzle(sqlite, { schema }), {
-      migrationsFolder: path.join(process.cwd(), "src/db/migrations"),
-    });
-    console.log("[db] Drizzle migrations applied successfully");
-  } catch (err) {
-    // If migrations folder is empty or this is the very first run, that's okay.
-    // The fallback below will ensure basic tables exist.
-    console.warn("[db] Drizzle migrate warning (this is often fine on first run):", (err as Error).message);
-  } finally {
-    sqlite.pragma("foreign_keys = ON");
+// Module-cached connection handles. Next.js HMR / Turbopack re-evaluates
+// modules, so we stash the connection on globalThis to reuse a single pool.
+interface StarboardGlobals {
+  __starboard_db?: StarboardDb;
+  __starboard_pg?: Sql;
+  __starboard_db_ready?: Promise<void>;
+}
+
+const g = globalThis as typeof globalThis & StarboardGlobals;
+
+export type StarboardDb = PostgresJsDatabase<typeof schema>;
+
+function databaseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error(
+      "[db] DATABASE_URL is not set. Point it at a Neon (or Vercel) Postgres connection string — see README Setup."
+    );
   }
+  return url;
+}
 
-  // 2. Safety net: ensure critical tables exist even if migrations haven't been generated yet.
-  //    This makes a completely empty DB bootable without manual intervention.
-  sqlite.exec(`
-    CREATE TABLE IF NOT EXISTS links (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      url TEXT NOT NULL,
-      title TEXT NOT NULL,
-      description TEXT,
-      favicon_url TEXT,
-      captured_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      last_visited_at INTEGER,
-      last_modified_at INTEGER,
-      visit_count INTEGER NOT NULL DEFAULT 0,
-      source TEXT NOT NULL,
-      extracted_content TEXT,
-      is_public INTEGER NOT NULL DEFAULT 0
-    );
+function getDb(): StarboardDb {
+  if (!g.__starboard_db) {
+    const client = postgres(databaseUrl(), { max: 1 });
+    g.__starboard_db = drizzle(client, { schema });
+    g.__starboard_pg = client;
+  }
+  return g.__starboard_db;
+}
 
-    CREATE TABLE IF NOT EXISTS user_settings (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      background_image TEXT,
-      background_overlay_opacity INTEGER NOT NULL DEFAULT 0,
-      background_blur INTEGER NOT NULL DEFAULT 0,
-      grid_columns INTEGER NOT NULL DEFAULT 6,
-      theme TEXT NOT NULL DEFAULT 'glass-dark',
-      glass_opacity INTEGER NOT NULL DEFAULT 75,
-      glass_blur INTEGER NOT NULL DEFAULT 20,
-      glass_shadow INTEGER NOT NULL DEFAULT 30,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
+function getPg(): Sql {
+  getDb();
+  return g.__starboard_pg!;
+}
 
-    CREATE TABLE IF NOT EXISTS smart_collections (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      description TEXT,
-      filter_rules TEXT NOT NULL,
-      display_settings TEXT NOT NULL,
-      layout_position TEXT,
-      include_following INTEGER NOT NULL DEFAULT 0,
-      is_pinned INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
+// Lazy proxy: the first real query opens the connection. Importing this module
+// must never connect (build / typecheck / tests run without DATABASE_URL).
+export const db: StarboardDb = new Proxy({} as StarboardDb, {
+  get(_target, prop) {
+    return Reflect.get(getDb(), prop);
+  },
+});
 
-    CREATE TABLE IF NOT EXISTS facet_definitions (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      type TEXT NOT NULL,
-      default_value_interface_id TEXT,
-      color TEXT,
-      icon TEXT,
-      description TEXT,
-      is_public INTEGER NOT NULL DEFAULT 0,
-      use_count INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
+// ─────────────────────────────────────────────────────────────────────────────
+// RESILIENT DATABASE INITIALIZATION
+//
+// Runs once per process, idempotently (CREATE ... IF NOT EXISTS / ADD COLUMN IF
+// NOT EXISTS), so a freshly-created Neon database boots the app without a
+// separate migration step. Committed Drizzle migrations under src/db/migrations
+// remain the canonical schema record and can be applied with `npm run db:migrate`.
+// ─────────────────────────────────────────────────────────────────────────────
 
-    CREATE TABLE IF NOT EXISTS link_facets (
-      id TEXT PRIMARY KEY,
-      link_id TEXT NOT NULL,
-      facet_definition_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      value_interface_id TEXT,
-      numeric_value INTEGER,
-      text_content TEXT,
-      target_link_id TEXT,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
+const bootstrapStatements: string[] = [
+  `CREATE TABLE IF NOT EXISTS links (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    description TEXT,
+    favicon_url TEXT,
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_visited_at TIMESTAMPTZ,
+    last_modified_at TIMESTAMPTZ,
+    visit_count INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL,
+    extracted_content TEXT,
+    is_public BOOLEAN NOT NULL DEFAULT false
+  )`,
+  `CREATE TABLE IF NOT EXISTS facet_definitions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    default_value_interface_id TEXT,
+    color TEXT,
+    icon TEXT,
+    description TEXT,
+    is_public BOOLEAN NOT NULL DEFAULT false,
+    use_count INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS value_interfaces (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    is_public BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS value_interface_options (
+    id TEXT PRIMARY KEY,
+    value_interface_id TEXT NOT NULL REFERENCES value_interfaces(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    icon TEXT NOT NULL,
+    value INTEGER NOT NULL,
+    sort_order INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS link_facets (
+    id TEXT PRIMARY KEY,
+    link_id TEXT NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+    facet_definition_id TEXT NOT NULL REFERENCES facet_definitions(id),
+    user_id TEXT NOT NULL,
+    value_interface_id TEXT REFERENCES value_interfaces(id),
+    numeric_value INTEGER,
+    text_content TEXT,
+    target_link_id TEXT REFERENCES links(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS smart_collections (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    filter_rules JSONB NOT NULL,
+    display_settings JSONB NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}'::jsonb,
+    layout_position JSONB,
+    include_following BOOLEAN NOT NULL DEFAULT false,
+    is_pinned BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS user_settings (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    background_image TEXT,
+    background_overlay_opacity INTEGER NOT NULL DEFAULT 0,
+    background_blur INTEGER NOT NULL DEFAULT 0,
+    grid_columns INTEGER NOT NULL DEFAULT 6,
+    theme TEXT NOT NULL DEFAULT 'glass-dark',
+    glass_opacity INTEGER NOT NULL DEFAULT 75,
+    glass_blur INTEGER NOT NULL DEFAULT 20,
+    glass_shadow INTEGER NOT NULL DEFAULT 30,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS curated_collections (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    cover_image TEXT,
+    is_public BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS curated_collection_items (
+    id TEXT PRIMARY KEY,
+    collection_id TEXT NOT NULL REFERENCES curated_collections(id) ON DELETE CASCADE,
+    link_id TEXT NOT NULL REFERENCES links(id) ON DELETE CASCADE,
+    sort_order INTEGER NOT NULL,
+    note TEXT,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS domain_favicons (
+    domain TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    favicon_source TEXT NOT NULL DEFAULT 'default',
+    favicon_data TEXT,
+    last_fetched_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS user_following (
+    id TEXT PRIMARY KEY,
+    follower_id TEXT NOT NULL,
+    following_id TEXT NOT NULL,
+    filter_by_facets JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  // Safe column additions for schema drift (idempotent).
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS original_title TEXT',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS description TEXT',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS favicon_url TEXT',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS last_visited_at TIMESTAMPTZ',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS last_modified_at TIMESTAMPTZ',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS visit_count INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS extracted_content TEXT',
+  'ALTER TABLE links ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT false',
+  'ALTER TABLE facet_definitions ADD COLUMN IF NOT EXISTS default_value_interface_id TEXT',
+  'ALTER TABLE facet_definitions ADD COLUMN IF NOT EXISTS color TEXT',
+  'ALTER TABLE facet_definitions ADD COLUMN IF NOT EXISTS icon TEXT',
+  'ALTER TABLE facet_definitions ADD COLUMN IF NOT EXISTS description TEXT',
+  'ALTER TABLE facet_definitions ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT false',
+  'ALTER TABLE facet_definitions ADD COLUMN IF NOT EXISTS use_count INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE link_facets ADD COLUMN IF NOT EXISTS value_interface_id TEXT',
+  'ALTER TABLE link_facets ADD COLUMN IF NOT EXISTS numeric_value INTEGER',
+  'ALTER TABLE link_facets ADD COLUMN IF NOT EXISTS text_content TEXT',
+  'ALTER TABLE link_facets ADD COLUMN IF NOT EXISTS target_link_id TEXT',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS description TEXT',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS include_following BOOLEAN NOT NULL DEFAULT false',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN NOT NULL DEFAULT false',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS display_settings JSONB NOT NULL DEFAULT \'{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}\'::jsonb',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS layout_position JSONB',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS omnibar_tokens JSONB NOT NULL DEFAULT \'[]\'::jsonb',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS background_image TEXT',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS background_overlay_opacity INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS background_blur INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS grid_columns INTEGER NOT NULL DEFAULT 6',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS theme TEXT NOT NULL DEFAULT \'glass-dark\'',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS glass_opacity INTEGER NOT NULL DEFAULT 75',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS glass_blur INTEGER NOT NULL DEFAULT 20',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS glass_shadow INTEGER NOT NULL DEFAULT 30',
+  'ALTER TABLE domain_favicons ADD COLUMN IF NOT EXISTS favicon_source TEXT NOT NULL DEFAULT \'default\'',
+  'ALTER TABLE domain_favicons ADD COLUMN IF NOT EXISTS favicon_data TEXT',
+  'ALTER TABLE domain_favicons ADD COLUMN IF NOT EXISTS last_fetched_at TIMESTAMPTZ',
+  // Safe indexes
+  'CREATE UNIQUE INDEX IF NOT EXISTS links_user_url_idx ON links (user_id, url)',
+  'CREATE INDEX IF NOT EXISTS links_user_id_idx ON links (user_id)',
+  'CREATE INDEX IF NOT EXISTS links_captured_at_idx ON links (captured_at)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS facet_defs_user_name_idx ON facet_definitions (user_id, name)',
+  'CREATE INDEX IF NOT EXISTS facet_defs_user_id_idx ON facet_definitions (user_id)',
+  'CREATE INDEX IF NOT EXISTS value_interfaces_user_id_idx ON value_interfaces (user_id)',
+  'CREATE INDEX IF NOT EXISTS vi_options_interface_idx ON value_interface_options (value_interface_id)',
+  'CREATE INDEX IF NOT EXISTS link_facets_link_idx ON link_facets (link_id)',
+  'CREATE INDEX IF NOT EXISTS link_facets_user_idx ON link_facets (user_id)',
+  'CREATE INDEX IF NOT EXISTS link_facets_facet_def_idx ON link_facets (facet_definition_id)',
+  'CREATE INDEX IF NOT EXISTS link_facets_target_link_idx ON link_facets (target_link_id)',
+  'CREATE INDEX IF NOT EXISTS smart_collections_user_id_idx ON smart_collections (user_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS user_settings_user_id_idx ON user_settings (user_id)',
+  'CREATE INDEX IF NOT EXISTS curated_collections_user_id_idx ON curated_collections (user_id)',
+  'CREATE INDEX IF NOT EXISTS curated_items_collection_idx ON curated_collection_items (collection_id)',
+  'CREATE INDEX IF NOT EXISTS curated_items_link_idx ON curated_collection_items (link_id)',
+  'CREATE INDEX IF NOT EXISTS domain_favicons_user_id_idx ON domain_favicons (user_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS user_following_pair_idx ON user_following (follower_id, following_id)',
+  'CREATE INDEX IF NOT EXISTS user_following_follower_idx ON user_following (follower_id)',
+  'CREATE INDEX IF NOT EXISTS user_following_following_idx ON user_following (following_id)',
+];
 
-    CREATE TABLE IF NOT EXISTS domain_favicons (
-      domain TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      favicon_source TEXT NOT NULL DEFAULT 'default',
-      favicon_data TEXT,
-      last_fetched_at INTEGER,
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-    );
-  `);
+export const SYSTEM_USER_ID = "system";
 
-  // 2b. Safe column additions for schema drift.
-  //     If a table was created by an older safety net or a partial migration,
-  //     it may be missing columns that the Drizzle schema now expects.
-  //     ALTER TABLE ADD COLUMN throws if the column already exists — we catch and ignore.
-  //     This list must cover EVERY column in schema.ts for EVERY table.
-  const safeColumns: [table: string, column: string, definition: string][] = [
-    // --- links ---
-    ["links", "description", "TEXT"],
-    ["links", "favicon_url", "TEXT"],
-    ["links", "last_visited_at", "INTEGER"],
-    ["links", "last_modified_at", "INTEGER"],
-    ["links", "visit_count", "INTEGER NOT NULL DEFAULT 0"],
-    ["links", "extracted_content", "TEXT"],
-    ["links", "original_title", "TEXT"],
-    ["links", "is_public", "INTEGER NOT NULL DEFAULT 0"],
-    // --- facet_definitions ---
-    ["facet_definitions", "default_value_interface_id", "TEXT"],
-    ["facet_definitions", "color", "TEXT"],
-    ["facet_definitions", "icon", "TEXT"],
-    ["facet_definitions", "description", "TEXT"],
-    ["facet_definitions", "is_public", "INTEGER NOT NULL DEFAULT 0"],
-    ["facet_definitions", "use_count", "INTEGER NOT NULL DEFAULT 0"],
-    // --- link_facets ---
-    ["link_facets", "value_interface_id", "TEXT"],
-    ["link_facets", "numeric_value", "INTEGER"],
-    ["link_facets", "text_content", "TEXT"],
-    ["link_facets", "target_link_id", "TEXT"],
-    // --- smart_collections ---
-    ["smart_collections", "description", "TEXT"],
-    ["smart_collections", "include_following", "INTEGER NOT NULL DEFAULT 0"],
-    ["smart_collections", "is_pinned", "INTEGER NOT NULL DEFAULT 0"],
-    ["smart_collections", "display_settings", `TEXT NOT NULL DEFAULT '{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}'`],
-    ["smart_collections", "layout_position", "TEXT"],
-    ["smart_collections", "omnibar_tokens", "TEXT NOT NULL DEFAULT '[]'"],
-    // --- user_settings ---
-    ["user_settings", "background_image", "TEXT"],
-    ["user_settings", "background_overlay_opacity", "INTEGER NOT NULL DEFAULT 0"],
-    ["user_settings", "background_blur", "INTEGER NOT NULL DEFAULT 0"],
-    ["user_settings", "grid_columns", "INTEGER NOT NULL DEFAULT 6"],
-    ["user_settings", "theme", "TEXT NOT NULL DEFAULT 'glass-dark'"],
-    ["user_settings", "glass_opacity", "INTEGER NOT NULL DEFAULT 75"],
-    ["user_settings", "glass_blur", "INTEGER NOT NULL DEFAULT 20"],
-    ["user_settings", "glass_shadow", "INTEGER NOT NULL DEFAULT 30"],
-    // --- domain_favicons ---
-    ["domain_favicons", "favicon_source", "TEXT NOT NULL DEFAULT 'default'"],
-    ["domain_favicons", "favicon_data", "TEXT"],
-    ["domain_favicons", "last_fetched_at", "INTEGER"],
-  ];
-  for (const [table, column, def] of safeColumns) {
-    try {
-      sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
-      console.log(`[db] Added missing column: ${table}.${column}`);
-    } catch {
-      // Column already exists — expected, ignore
+const DEFAULT_INTERFACES: {
+  name: string;
+  options: { label: string; icon: string; value: number; sortOrder: number }[];
+}[] = [
+  {
+    name: "5-Star Rating",
+    options: [
+      { label: "1 star", icon: "★", value: 20, sortOrder: 1 },
+      { label: "2 stars", icon: "★★", value: 40, sortOrder: 2 },
+      { label: "3 stars", icon: "★★★", value: 60, sortOrder: 3 },
+      { label: "4 stars", icon: "★★★★", value: 80, sortOrder: 4 },
+      { label: "5 stars", icon: "★★★★★", value: 100, sortOrder: 5 },
+    ],
+  },
+  {
+    name: "Thumbs Up/Down",
+    options: [
+      { label: "Thumbs down", icon: "👎", value: -100, sortOrder: 1 },
+      { label: "Thumbs up", icon: "👍", value: 100, sortOrder: 2 },
+    ],
+  },
+  {
+    name: "Heart Toggle",
+    options: [
+      { label: "Not hearted", icon: "🫰", value: 0, sortOrder: 1 },
+      { label: "Hearted", icon: "❤️", value: 100, sortOrder: 2 },
+    ],
+  },
+];
+
+// Seed shared (public) value interfaces for the system user. Idempotent —
+// inserts only the interfaces that don't exist yet for the system user.
+async function seedSystemInterfaces(driver: StarboardDb) {
+  for (const iface of DEFAULT_INTERFACES) {
+    const existing = await driver
+      .select({ id: valueInterfaces.id })
+      .from(valueInterfaces)
+      .where(and(eq(valueInterfaces.userId, SYSTEM_USER_ID), eq(valueInterfaces.name, iface.name)))
+      .execute().then((rows) => rows[0]);
+
+    if (existing) continue;
+
+    const created = await driver
+      .insert(valueInterfaces)
+      .values({ userId: SYSTEM_USER_ID, name: iface.name, isPublic: true })
+      .returning({ id: valueInterfaces.id })
+      .execute().then((rows) => rows[0]);
+
+    for (const opt of iface.options) {
+      await driver.insert(valueInterfaceOptions).values({
+        valueInterfaceId: created.id,
+        ...opt,
+      }).execute();
     }
   }
-
-  // 3. Safe indexes
-  const safeIndexes = [
-    "CREATE INDEX IF NOT EXISTS links_user_id_idx ON links (user_id)",
-    "CREATE INDEX IF NOT EXISTS links_captured_at_idx ON links (captured_at)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS links_user_url_idx ON links (user_id, url)",
-    "CREATE INDEX IF NOT EXISTS smart_collections_user_id_idx ON smart_collections (user_id)",
-    "CREATE UNIQUE INDEX IF NOT EXISTS user_settings_user_id_idx ON user_settings (user_id)",
-    "CREATE INDEX IF NOT EXISTS domain_favicons_user_id_idx ON domain_favicons (user_id)",
-  ];
-  for (const stmt of safeIndexes) {
-    try { sqlite.exec(stmt); } catch {}
-  }
-
-  // 4. FTS (only after we know the links table exists)
-  try {
-    initializeFTS(sqlite);
-  } catch (e) {
-    console.warn("[db] FTS initialization warning:", (e as Error).message);
-  }
 }
 
-if (!g.__starboard_drizzle) {
-  g.__starboard_drizzle = drizzle(sqlite, { schema });
-}
+export async function initializeDatabase(): Promise<void> {
+  if (g.__starboard_db_ready) return g.__starboard_db_ready;
 
-export const db: ReturnType<typeof drizzle> = g.__starboard_drizzle;
+  g.__starboard_db_ready = (async () => {
+    const driver = getDb();
+    const pg = getPg();
+    for (const stmt of bootstrapStatements) {
+      // multi-statement is not allowed over postgres-js prepared execution,
+      // so run each statement individually.
+      await pg.unsafe(stmt);
+    }
+    await seedSystemInterfaces(driver);
+    console.log("[db] Postgres schema + system interfaces ready");
+  })().catch((err) => {
+    g.__starboard_db_ready = undefined;
+    console.error("[db] initializeDatabase failed (is DATABASE_URL set and reachable?):", err);
+    throw err;
+  });
+
+  return g.__starboard_db_ready;
+}

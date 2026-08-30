@@ -2,8 +2,6 @@ import { db, initializeDatabase } from "@/lib/db";
 import { links, facetDefinitions, linkFacets, smartCollections } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 
-const TEMP_USER_ID = "dev-user";
-
 interface StarmarkRow {
   id: number;
   url: string;
@@ -80,28 +78,28 @@ function parseStarmarksExport(raw: string): {
   };
 }
 
-function getOrCreateTagFacet(tagName: string): string | null {
+async function getOrCreateTagFacet(userId: string, tagName: string): Promise<string | null> {
   const trimmed = tagName.trim();
   if (!trimmed) return null;
 
-  const existing = db
+  const existing = await db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, trimmed)))
-    .get();
+    .where(and(eq(facetDefinitions.userId, userId), eq(facetDefinitions.name, trimmed)))
+    .execute().then((rows) => rows[0]);
 
   if (existing) return existing.id;
 
-  const created = db
+  const created = await db
     .insert(facetDefinitions)
     .values({
-      userId: TEMP_USER_ID,
+      userId,
       name: trimmed,
       type: "tag",
       isPublic: false,
     })
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return created.id;
 }
@@ -117,27 +115,28 @@ function allTagNamesFromStarmark(sm: StarmarkRow, starmarkTagMap: Map<number, Se
   return names;
 }
 
-function attachFacetsToLink(
+async function attachFacetsToLink(
+  userId: string,
   linkId: string,
   sm: StarmarkRow,
   allTagNames: Set<string>,
   tagFacetCache: Map<string, string | null>,
   ratingFacetId: string | null,
   ratingMap: Record<number, number>
-): void {
+): Promise<void> {
   // Rating facet
   if (sm.rating > 0 && ratingFacetId) {
     // Check if already attached
-    const existing = db
+    const existing = await db
       .select()
       .from(linkFacets)
       .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, ratingFacetId)))
-      .get();
+      .execute().then((rows) => rows[0]);
     if (!existing) {
       const numericValue = ratingMap[sm.rating] ?? 0;
-      db.insert(linkFacets).values({
-        linkId, facetDefinitionId: ratingFacetId, userId: TEMP_USER_ID, numericValue,
-      }).run();
+      await db.insert(linkFacets).values({
+        linkId, facetDefinitionId: ratingFacetId, userId, numericValue,
+      }).execute();
     }
   }
 
@@ -145,30 +144,30 @@ function attachFacetsToLink(
   for (const tagName of allTagNames) {
     let facetId = tagFacetCache.get(tagName);
     if (facetId === undefined) {
-      facetId = getOrCreateTagFacet(tagName);
+      facetId = await getOrCreateTagFacet(userId, tagName);
       tagFacetCache.set(tagName, facetId);
     }
     if (facetId) {
       // Check if already attached
-      const existing = db
+      const existing = await db
         .select()
         .from(linkFacets)
         .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, facetId)))
-        .get();
+        .execute().then((rows) => rows[0]);
       if (!existing) {
-        db.insert(linkFacets).values({
-          linkId, facetDefinitionId: facetId, userId: TEMP_USER_ID,
-        }).run();
+        await db.insert(linkFacets).values({
+          linkId, facetDefinitionId: facetId, userId,
+        }).execute();
       }
     }
   }
 }
 
-export async function importStarmarks(fileContent: string): Promise<ImportResult> {
+export async function importStarmarks(fileContent: string, userId: string): Promise<ImportResult> {
   // Ensure the schema exists before querying/inserting. This is idempotent
   // (CREATE TABLE IF NOT EXISTS) so it's safe whether or not instrumentation
-  // already initialized it, and it handles a fresh ephemeral /tmp DB.
-  initializeDatabase();
+  // already initialized it.
+  await initializeDatabase();
 
   const result: ImportResult = {
     linksImported: 0,
@@ -219,19 +218,19 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
   // ── Ensure rating facet definition exists ──
 
   let ratingFacetId: string | null = null;
-  const existingRatingFacet = db
+  const existingRatingFacet = await db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, "Starmarks Rating")))
-    .get();
+    .where(and(eq(facetDefinitions.userId, userId), eq(facetDefinitions.name, "Starmarks Rating")))
+    .execute().then((rows) => rows[0]);
 
   if (existingRatingFacet) {
     ratingFacetId = existingRatingFacet.id;
   } else {
-    const created = db
+    const created = await db
       .insert(facetDefinitions)
       .values({
-        userId: TEMP_USER_ID,
+        userId,
         name: "Starmarks Rating",
         type: "rating",
         color: "#FBBF24",
@@ -240,7 +239,7 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
         isPublic: false,
       })
       .returning()
-      .get();
+      .execute().then((rows) => rows[0]);
     ratingFacetId = created.id;
     result.ratingFacetCreated = true;
   }
@@ -256,16 +255,16 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
       continue;
     }
 
-    const existing = db
+    const existing = await db
       .select()
       .from(links)
-      .where(and(eq(links.userId, TEMP_USER_ID), eq(links.url, sm.url)))
-      .get();
+      .where(and(eq(links.userId, userId), eq(links.url, sm.url)))
+      .execute().then((rows) => rows[0]);
 
     if (existing) {
       result.linksSkipped++;
       // Still ensure tags and ratings exist for this link
-      attachFacetsToLink(existing.id, sm, allTagNamesFromStarmark(sm, starmarkTagMap), tagFacetCache, ratingFacetId, ratingMap);
+      await attachFacetsToLink(userId, existing.id, sm, allTagNamesFromStarmark(sm, starmarkTagMap), tagFacetCache, ratingFacetId, ratingMap);
       continue;
     }
 
@@ -280,10 +279,10 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
     const allTagNames = allTagNamesFromStarmark(sm, starmarkTagMap);
 
     try {
-      const link = db
+      const link = await db
         .insert(links)
         .values({
-          userId: TEMP_USER_ID,
+          userId,
           url: sm.url,
           title,
           description,
@@ -295,10 +294,10 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
           isPublic: false,
         })
         .returning()
-        .get();
+        .execute().then((rows) => rows[0]);
 
       result.linksImported++;
-      attachFacetsToLink(link.id, sm, allTagNames, tagFacetCache, ratingFacetId, ratingMap);
+      await attachFacetsToLink(userId, link.id, sm, allTagNames, tagFacetCache, ratingFacetId, ratingMap);
     } catch (e) {
       result.errors.push(`Failed to import starmark ${sm.id}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -306,11 +305,11 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
 
   // ── Import collections as smart collections ──
 
-  const existingCollections = db
+  const existingCollections = await db
     .select({ name: smartCollections.name })
     .from(smartCollections)
-    .where(eq(smartCollections.userId, TEMP_USER_ID))
-    .all();
+    .where(eq(smartCollections.userId, userId))
+    .execute();
   const existingCollectionNames = new Set(existingCollections.map((c) => c.name));
 
   for (const col of collections) {
@@ -370,8 +369,8 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
         filterRules.textQuery = "";
       }
 
-      db.insert(smartCollections).values({
-        userId: TEMP_USER_ID,
+      await db.insert(smartCollections).values({
+        userId,
         name: col.name || "Imported Collection",
         description: `Imported from Starmarks (id: ${col.id})`,
         filterRules,
@@ -385,7 +384,7 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
           showVisitCount: false,
           showSource: false,
         },
-      }).run();
+      }).execute();
 
       existingCollectionNames.add(col.name || "Imported Collection");
       result.collectionsImported++;

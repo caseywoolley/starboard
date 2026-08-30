@@ -1,11 +1,10 @@
 import { db } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
-import { eq, inArray } from "drizzle-orm";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 const CONCURRENCY = 10;
 
@@ -13,7 +12,7 @@ function getDefaultPath(domain: string): string {
   return path.join(FAVICONS_DIR, domain, "default.png");
 }
 
-async function fetchOne(domain: string): Promise<{ domain: string; ok: boolean }> {
+async function fetchOne(userId: string, domain: string): Promise<{ domain: string; ok: boolean }> {
   try {
     const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
@@ -27,10 +26,10 @@ async function fetchOne(domain: string): Promise<{ domain: string; ok: boolean }
     fs.writeFileSync(getDefaultPath(domain), png);
 
     const now = new Date();
-    db.insert(domainFavicons)
+    await db.insert(domainFavicons)
       .values({
         domain,
-        userId: TEMP_USER_ID,
+        userId,
         faviconSource: "default",
         faviconData: base64,
         lastFetchedAt: now,
@@ -40,7 +39,7 @@ async function fetchOne(domain: string): Promise<{ domain: string; ok: boolean }
         target: domainFavicons.domain,
         set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
       })
-      .run();
+      .execute();
 
     return { domain, ok: true };
   } catch {
@@ -48,11 +47,11 @@ async function fetchOne(domain: string): Promise<{ domain: string; ok: boolean }
   }
 }
 
-async function batchFetch(domains: string[]): Promise<{ domain: string; ok: boolean }[]> {
+async function batchFetch(userId: string, domains: string[]): Promise<{ domain: string; ok: boolean }[]> {
   const results: { domain: string; ok: boolean }[] = [];
   for (let i = 0; i < domains.length; i += CONCURRENCY) {
     const batch = domains.slice(i, i + CONCURRENCY);
-    const batchResults = await Promise.allSettled(batch.map(fetchOne));
+    const batchResults = await Promise.allSettled(batch.map((d) => fetchOne(userId, d)));
     for (const r of batchResults) {
       if (r.status === "fulfilled") results.push(r.value);
     }
@@ -61,11 +60,14 @@ async function batchFetch(domains: string[]): Promise<{ domain: string; ok: bool
 }
 
 export async function POST(request: Request) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domains }: { domains: string[] } = await request.json();
   if (!Array.isArray(domains) || domains.length === 0) {
     return Response.json({ results: [] });
   }
 
-  const results = await batchFetch(domains);
+  const results = await batchFetch(userId, domains);
   return Response.json({ results });
 }

@@ -1,11 +1,10 @@
 import { db } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 const MAX_DIM = 512;
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -18,6 +17,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
   const formData = await request.formData();
@@ -57,10 +59,10 @@ export async function POST(
   fs.writeFileSync(getCustomPath(domain), png);
 
   const now = new Date();
-  db.insert(domainFavicons)
+  await db.insert(domainFavicons)
     .values({
       domain,
-      userId: TEMP_USER_ID,
+      userId,
       faviconSource: "custom",
       faviconData: base64,
       updatedAt: now,
@@ -69,7 +71,7 @@ export async function POST(
       target: domainFavicons.domain,
       set: { faviconSource: "custom", faviconData: base64, updatedAt: now },
     })
-    .run();
+    .execute();
 
   return Response.json({ success: true, faviconSource: "custom", faviconData: base64 });
 }

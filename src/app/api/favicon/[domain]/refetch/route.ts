@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import fs from "fs";
 import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 
 function getDefaultPath(domain: string): string {
@@ -16,6 +16,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
   const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
@@ -36,10 +39,10 @@ export async function POST(
   // stops serving a stale image and the client shows the letter placeholder.
   if (!png) {
     try { fs.rmSync(getDefaultPath(domain), { force: true }); } catch {}
-    db.update(domainFavicons)
+    await db.update(domainFavicons)
       .set({ faviconData: null, lastFetchedAt: now, updatedAt: now })
       .where(eq(domainFavicons.domain, domain))
-      .run();
+      .execute();
     return Response.json({ success: true, faviconData: null });
   }
 
@@ -48,10 +51,10 @@ export async function POST(
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(getDefaultPath(domain), png);
 
-  db.insert(domainFavicons)
+  await db.insert(domainFavicons)
     .values({
       domain,
-      userId: TEMP_USER_ID,
+      userId,
       faviconSource: "default",
       faviconData: base64,
       lastFetchedAt: now,
@@ -61,7 +64,7 @@ export async function POST(
       target: domainFavicons.domain,
       set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
     })
-    .run();
+    .execute();
 
   return Response.json({ success: true, faviconData: base64 });
 }

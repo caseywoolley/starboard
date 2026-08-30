@@ -2,14 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { links, linkFacets, facetDefinitions } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const RATING_SCALE = 20;
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id: linkId } = await params;
   const body = await request.json();
   const rating = body.rating;
@@ -21,64 +24,64 @@ export async function PATCH(
     );
   }
 
-  const link = db
+  const link = await db
     .select()
     .from(links)
-    .where(and(eq(links.id, linkId), eq(links.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(links.id, linkId), eq(links.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!link) {
     return NextResponse.json({ error: "Link not found" }, { status: 404 });
   }
 
-  let ratingFacetDef = db
+  let ratingFacetDef = await db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.type, "rating")))
-    .get();
+    .where(and(eq(facetDefinitions.userId, userId), eq(facetDefinitions.type, "rating")))
+    .execute().then((rows) => rows[0]);
 
   if (!ratingFacetDef) {
-    ratingFacetDef = db
+    ratingFacetDef = await db
       .insert(facetDefinitions)
       .values({
-        userId: TEMP_USER_ID,
+        userId,
         name: "Starmarks Rating",
         type: "rating",
       })
       .returning()
-      .get();
+      .execute().then((rows) => rows[0]);
   }
 
   if (rating === 0) {
-    const existing = db
+    const existing = await db
       .select()
       .from(linkFacets)
       .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, ratingFacetDef.id)))
-      .get();
+      .execute().then((rows) => rows[0]);
     if (existing) {
-      db.delete(linkFacets).where(eq(linkFacets.id, existing.id)).run();
+      await db.delete(linkFacets).where(eq(linkFacets.id, existing.id)).execute();
     }
   } else {
-    const existing = db
+    const existing = await db
       .select()
       .from(linkFacets)
       .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, ratingFacetDef.id)))
-      .get();
+      .execute().then((rows) => rows[0]);
 
     if (existing) {
-      db.update(linkFacets)
-        .set({ numericValue: rating * RATING_SCALE, updatedAt: sql`(unixepoch())` })
+      await db.update(linkFacets)
+        .set({ numericValue: rating * RATING_SCALE, updatedAt: sql`now()` })
         .where(eq(linkFacets.id, existing.id))
-        .run();
+        .execute();
     } else {
-      db.insert(linkFacets)
+      await db.insert(linkFacets)
         .values({
           linkId,
           facetDefinitionId: ratingFacetDef.id,
-          userId: TEMP_USER_ID,
+          userId,
           numericValue: rating * RATING_SCALE,
         })
-        .run();
+        .execute();
     }
   }
 

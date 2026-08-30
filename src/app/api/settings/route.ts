@@ -2,43 +2,48 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { userSettings } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function GET() {
-  let settings = db
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  let settings = await db
     .select()
     .from(userSettings)
-    .where(eq(userSettings.userId, TEMP_USER_ID))
-    .get();
+    .where(eq(userSettings.userId, userId))
+    .execute().then((rows) => rows[0]);
 
   if (!settings) {
-    settings = db
+    settings = await db
       .insert(userSettings)
-      .values({ userId: TEMP_USER_ID })
+      .values({ userId })
       .returning()
-      .get();
+      .execute().then((rows) => rows[0]);
   }
 
   return NextResponse.json(settings);
 }
 
 export async function PATCH(request: NextRequest) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   try {
     const body = await request.json();
 
-    let existing = db
+    let existing = await db
       .select()
       .from(userSettings)
-      .where(eq(userSettings.userId, TEMP_USER_ID))
-      .get();
+      .where(eq(userSettings.userId, userId))
+      .execute().then((rows) => rows[0]);
 
     if (!existing) {
-      existing = db
+      existing = await db
         .insert(userSettings)
-        .values({ userId: TEMP_USER_ID })
+        .values({ userId })
         .returning()
-        .get();
+        .execute().then((rows) => rows[0]);
     }
 
     const updates: Record<string, unknown> = {};
@@ -63,15 +68,15 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json(existing);
     }
 
-    const updated = db
+    const updated = await db
       .update(userSettings)
       .set({
         ...updates,
-        updatedAt: sql`(unixepoch())`,
+        updatedAt: sql`now()`,
       })
-      .where(eq(userSettings.userId, TEMP_USER_ID))
+      .where(eq(userSettings.userId, userId))
       .returning()
-      .get();
+      .execute().then((rows) => rows[0]);
 
     return NextResponse.json(updated);
   } catch (err) {

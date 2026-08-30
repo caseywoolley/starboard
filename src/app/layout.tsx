@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DM_Sans, JetBrains_Mono, Shrikhand } from "next/font/google";
+import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { StarboardProvider } from "@/lib/starboard-context";
 
@@ -36,7 +37,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <div aria-hidden="true" style={{ display: "none" }}
           dangerouslySetInnerHTML={{ __html: "<script>" + SB_SCRIPT + "<\/script>" }}
         />
-        <StarboardProvider>{children}</StarboardProvider>
+        <ClerkProvider>
+          <StarboardProvider>{children}</StarboardProvider>
+        </ClerkProvider>
       </body>
     </html>
   );

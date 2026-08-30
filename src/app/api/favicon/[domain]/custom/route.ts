@@ -3,14 +3,17 @@ import { domainFavicons } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import fs from "fs";
 import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
 const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
   const customPath = path.join(FAVICONS_DIR, domain, "custom.png");
@@ -19,19 +22,19 @@ export async function DELETE(
   }
 
   // After removing custom, fall back to default's faviconData if it exists
-  const record = db
+  const record = await db
     .select()
     .from(domainFavicons)
     .where(eq(domainFavicons.domain, domain))
-    .get();
+    .execute().then((rows) => rows[0]);
 
   const defaultData = record?.faviconData ?? null;
 
   const now = new Date();
-  db.insert(domainFavicons)
+  await db.insert(domainFavicons)
     .values({
       domain,
-      userId: TEMP_USER_ID,
+      userId,
       faviconSource: "default",
       updatedAt: now,
     })
@@ -39,7 +42,7 @@ export async function DELETE(
       target: domainFavicons.domain,
       set: { faviconSource: "default", updatedAt: now },
     })
-    .run();
+    .execute();
 
   return Response.json({ success: true, faviconSource: "default", faviconData: defaultData });
 }
