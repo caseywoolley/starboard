@@ -3,8 +3,28 @@
 import { useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftIcon } from "@/components/icons";
+import {
+  hydrateLinks,
+  hydrateCollections,
+  hydrateFacets,
+  hydrateLinkFacets,
+  hydrateSettings,
+  hydrateDomainFavicons,
+  persistEssentialsToLocalStorage,
+  settingsCollection,
+} from "@/lib/starboard-db";
+import {
+  initPreloadCache,
+  updatePreloadCache,
+} from "@/lib/preload-cache";
 
 type ImportStatus = "idle" | "uploading" | "success" | "error";
+
+function hashString(s: string): number {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return h;
+}
 
 type ImportResult = {
   linksImported: number;
@@ -58,8 +78,36 @@ export default function ImportPage() {
       }
 
       const data = await res.json();
-      setResult(data);
+      setResult(data.result ?? data);
       setStatus("success");
+
+      // Persist the freshly-imported data into the client cache (IndexedDB
+      // preload cache + localStorage essentials) so a full page refresh keeps
+      // the import. This is essential on Vercel, where the sqlite DB in /tmp
+      // is ephemeral and /api/preload returns empty after a cold start.
+      if (data.preload) {
+        try {
+          await initPreloadCache();
+          const preload = data.preload;
+          // The import snapshot's settings reflect the server DB (real on a
+          // persistent dev DB, null on Vercel's ephemeral DB). Preserve the
+          // client's current settings so they survive a refresh — this cache
+          // overwrite must not drop the user's saved theme/background.
+          preload.settings =
+            [...settingsCollection.values()][0] ?? preload.settings ?? null;
+          const hash = hashString(JSON.stringify(preload));
+          hydrateLinks(preload.links ?? []);
+          hydrateCollections(preload.collections ?? []);
+          hydrateFacets(preload.facets ?? []);
+          hydrateLinkFacets(preload.linkFacets ?? []);
+          hydrateSettings(preload.settings ?? null);
+          hydrateDomainFavicons(preload.domainFavicons ?? []);
+          persistEssentialsToLocalStorage();
+          updatePreloadCache(preload, hash).catch(() => {});
+        } catch (e) {
+          console.warn("[import] failed to persist client cache", e);
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unknown error");
       setStatus("error");

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { importStarmarks } from "@/lib/import-starmarks";
+import { buildPreloadSnapshot } from "@/lib/preload-snapshot";
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,7 +15,13 @@ export async function POST(request: NextRequest) {
 
     const result = await importStarmarks(content);
 
-    return NextResponse.json(result);
+    // Return a full preload snapshot of what was just imported (from the same
+    // sqlite connection this request wrote to). On Vercel the sqlite DB in /tmp
+    // is ephemeral and may be gone or reset by the next cold start, so the
+    // client stores this snapshot locally to survive refresh.
+    const preload = await buildPreloadSnapshot();
+
+    return NextResponse.json({ result, preload });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Unknown error" },

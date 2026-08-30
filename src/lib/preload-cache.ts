@@ -100,3 +100,17 @@ export async function updatePreloadCache(data: any, hash: number | null = null):
   cachedHash = hash;
   await saveToDB(data, hash);
 }
+
+/** Patch just the settings inside the cached preload snapshot and re-persist.
+ *  Used after a settings save so a refresh (which may hit an empty/default
+ *  /api/preload on Vercel) still sees the user's chosen settings. */
+export async function updateCachedSettings(
+  settings: any,
+  hash: number | null = null
+): Promise<void> {
+  const base = cachedData && typeof cachedData === "object" ? { ...cachedData } : { links: [], collections: [], facets: [], linkFacets: [], settings: null, domainFavicons: [] };
+  base.settings = settings ?? null;
+  cachedData = base;
+  cachedHash = hash;
+  await saveToDB(base, hash);
+}

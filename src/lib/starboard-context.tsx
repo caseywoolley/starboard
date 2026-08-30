@@ -37,7 +37,7 @@ import {
   getRatingOverride,
   getLinkFacetsForLink,
 } from "@/lib/starboard-db";
-import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache } from "@/lib/preload-cache";
+import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings } from "@/lib/preload-cache";
 import { bustFaviconCache } from "@/components/favicon";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
@@ -248,8 +248,17 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         // we already hydrated from IndexedDB, skip the second bulkLoad pass
         // entirely (no re-render, no IndexedDB rewrite).
         const freshHash = hashString(text);
-        if (!hasCachedPreloadData() || freshHash !== getCachedPreloadHash()) {
-          const data = JSON.parse(text);
+        const data = JSON.parse(text);
+        const hadCache = hasCachedPreloadData();
+        const shouldRefresh = !hadCache || freshHash !== getCachedPreloadHash();
+
+        // Local-first guard: on Vercel the sqlite DB is ephemeral, so a cold
+        // start returns a default/empty /api/preload. Never let that wipe a
+        // richer client cache (IndexedDB  + localStorage) — the client cache is
+        // the source of truth for the test surface. Only replace-hydrate when
+        // the fresh payload has actual data, or when there is nothing cached.
+        const emptyPreload = isDefaultEmptyPreload(data);
+        if (shouldRefresh && !(emptyPreload && hadCache)) {
           hydrateLinks(data.links ?? []);
           hydrateCollections(data.collections ?? []);
           hydrateFacets(data.facets ?? []);
@@ -281,6 +290,22 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     let h = 5381;
     for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
     return h;
+  }
+
+  // True when a /api/preload payload contains no real library data (no links,
+  // collections, facets, or link-facets). Such a payload on Vercel is just the
+  // default/empty state of an ephemeral sqlite DB and must not override a
+  // populated client cache. Settings alone (even a default row) don't count as
+  // "real data" here — a custom setting only matters if it already lives
+  // client-side, and the provider preserves that via localStorage + IndexedDB.
+  function isDefaultEmptyPreload(data: any): boolean {
+    if (data == null) return true;
+    const counts =
+      (data.links?.length ?? 0) +
+      (data.collections?.length ?? 0) +
+      (data.facets?.length ?? 0) +
+      (data.linkFacets?.length ?? 0);
+    return counts === 0;
   }
 
   function persistSettings(s: any) {
@@ -491,6 +516,10 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       });
     }
     persistSettings(updated);
+    // Keep the IndexedDB preload cache in sync so a refresh that hits an
+    // empty/default /api/preload (ephemeral sqlite on Vercel) can't clobber
+    // the user's chosen settings.
+    updateCachedSettings(updated).catch(() => {});
     return updated;
   }, []);
 
