@@ -4,13 +4,26 @@ import * as schema from "@/db/schema";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { initializeFTS } from "@/db/fts";
 import path from "path";
+import fs from "fs";
+
+function getDatabasePath(): string {
+  // Vercel serverless functions have a read-only filesystem except /tmp.
+  // The persistent data/ dir is not writable there, so use an ephemeral
+  // /tmp DB for the preview surface. Locally, keep data/starboard.db.
+  if (process.env.VERCEL === "1") {
+    return path.join("/tmp", "starboard.db");
+  }
+  const dir = path.join(process.cwd(), "data");
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, "starboard.db");
+}
 
 // Cache the SQLite connection on globalThis so Next.js HMR / Turbopack
 // module re-evaluations reuse the same connection instead of opening
 // competing WAL-mode connections that can't see each other's writes.
 const g = globalThis as any;
 if (!g.__starboard_sqlite) {
-  g.__starboard_sqlite = new Database("data/starboard.db");
+  g.__starboard_sqlite = new Database(getDatabasePath());
   g.__starboard_sqlite.pragma("journal_mode = WAL");
   g.__starboard_sqlite.pragma("foreign_keys = ON");
 }

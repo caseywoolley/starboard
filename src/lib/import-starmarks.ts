@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { db, initializeDatabase } from "@/lib/db";
 import { links, facetDefinitions, linkFacets, smartCollections } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 
@@ -165,6 +165,11 @@ function attachFacetsToLink(
 }
 
 export async function importStarmarks(fileContent: string): Promise<ImportResult> {
+  // Ensure the schema exists before querying/inserting. This is idempotent
+  // (CREATE TABLE IF NOT EXISTS) so it's safe whether or not instrumentation
+  // already initialized it, and it handles a fresh ephemeral /tmp DB.
+  initializeDatabase();
+
   const result: ImportResult = {
     linksImported: 0,
     linksSkipped: 0,

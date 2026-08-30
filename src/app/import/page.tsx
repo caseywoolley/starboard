@@ -44,8 +44,17 @@ export default function ImportPage() {
       });
 
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Import failed");
+        const contentType = res.headers.get("content-type") ?? "";
+        if (contentType.includes("application/json")) {
+          const err = await res.json();
+          throw new Error(err.error || "Import failed");
+        }
+        // Non-JSON error (e.g. an HTML 500 from the platform, not our handler).
+        // Surface the status so the user sees a real message instead of a
+        // "Unexpected token <" JSON.parse crash.
+        throw new Error(
+          `Import failed with HTTP ${res.status}. The server did not return a JSON error — please try again and check the server logs.`
+        );
       }
 
       const data = await res.json();
