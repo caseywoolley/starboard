@@ -99,6 +99,19 @@ export default function Home() {
   const headerRef = useRef<HTMLDivElement>(null);
   const searchbarRef = useRef<HTMLDivElement>(null);
 
+  // Header wraps to two rows on small screens; track its real height so the
+  // spacer/shadow positions move with it instead of hardcoding a single size.
+  const [headerHeight, setHeaderHeight] = useState(72);
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const update = () => setHeaderHeight(el.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const [debouncedFilters, setDebouncedFilters] = useState<FilterRules>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -362,14 +375,14 @@ export default function Home() {
         {/* Header — fixed, always visible */}
         <header
           ref={headerRef}
-          className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4"
+          className="fixed top-0 left-0 right-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 mx-4 mt-4 sm:px-8 sm:mx-6"
           style={{ 
             textShadow: "0 1px 3px rgba(0,0,0,0.5)",
             isolation: "isolate",
             transform: "translateZ(0)"   // helps contain backdrop-filter repaints from children
           }}>
           {/* Left: back, starboard name, collection name */}
-          <div className="flex items-center gap-3 self-start">
+          <div className="flex items-center gap-3 self-start shrink-0">
             <button
               onClick={() => session.requestExit()}
               className={`cursor-pointer p-1 rounded-lg transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
@@ -398,8 +411,8 @@ export default function Home() {
             )}
           </div>
 
-          {/* Center: omnibar */}
-          <div className="flex-1 flex justify-center">
+          {/* Center: omnibar — wraps to its own full-width row on small screens */}
+          <div className="flex-1 flex justify-center min-w-0 order-3 w-full basis-full lg:order-1 lg:basis-auto lg:w-auto">
               <Omnibar
                 key={session.sessionKey}
                 initialTokens={editingId ? (collectionsCollection.get(editingId)?.omnibarTokens ?? []) : []}
@@ -418,7 +431,7 @@ export default function Home() {
           </div>
 
           {/* Right: save, import and settings buttons */}
-          <div className="flex items-center gap-2 self-start">
+          <div className="flex items-center gap-2 self-start shrink-0 lg:order-2">
             <button
               onClick={() => session.openSaveModal()}
               className={`sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
@@ -482,15 +495,15 @@ export default function Home() {
           </div>
         </header>
 
-        {/* Spacer for fixed header */}
-        <div className="shrink-0" style={{ height: "150px" }} />
+        {/* Spacer for fixed header — tracks wrapped/mobile height */}
+        <div className="shrink-0" style={{ height: headerHeight + 78 }} />
 
         {/* Shadow bar — only visible in search mode */}
         {searchMode && (
           <div
             className="fixed left-0 right-0 pointer-events-none"
             style={{
-              top: "100px",
+              top: headerHeight + 28,
               height: "50px",
               zIndex: 14,
               boxShadow: glass.glassShadowStyle,
