@@ -291,33 +291,66 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         const hadCache = hasCachedPreloadData();
         const shouldRefresh = !hadCache || freshHash !== getCachedPreloadHash();
 
-        // Local-first guard: on Vercel the sqlite DB is ephemeral, so a cold
-        // start returns a default/empty /api/preload. Never let that wipe a
-        // richer client cache (IndexedDB  + localStorage) — the client cache is
-        // the source of truth for the test surface. Only replace-hydrate when
-        // the fresh payload has actual data, or when there is nothing cached.
+        // An empty/default /api/preload (a fresh Neon DB with no links,
+        // collections, or facets) is just the initial state. It must never wipe
+        // a richer client library, but it still carries authoritative settings
+        // and, for a brand-new device, is the correct empty library.
         const emptyPreload = isDefaultEmptyPreload(data);
-        if (shouldRefresh && !(emptyPreload && hadCache)) {
-          // Settings are the one client-side choice that survives preload below.
-          // A default/empty server settings row (lazily-created in Neon, or an
-          // ephemeral DB) must never clobber customized local settings.
-          const mergedSettings = mergeSettings(
-            [...settingsCollection.values()][0] as SettingsRecord,
-            data.settings ?? null
-          );
+        const canReplaceLibrary = shouldRefresh && !(emptyPreload && hadCache);
+
+        // ── Settings: ALWAYS merge against the fresh server snapshot. ──
+        // Settings are the one client-side choice that survives preload, but a
+        // customized, newer server row (e.g. the theme changed on another
+        // device) must win. mergeSettings keeps LWW + "customized beats
+        // default" semantics, and we persist the merged winner locally.
+        const deviceSettings = [...settingsCollection.values()][0] as SettingsRecord;
+        const serverSettings = data.settings ?? null;
+        const mergedSettings = mergeSettings(deviceSettings, serverSettings);
+        const settingsSelected = serverSettings !== mergedSettings;
+        if (settingsSelected) data = { ...data, settings: mergedSettings };
+
+        // ── Library: only replace-hydrate when the server payload is real data
+        //    or this device has nothing cached. bulkLoad is a full-snapshot
+        //    reconciler, so we must never feed it an empty subset that would
+        //    evict local-only links. ──
+        if (canReplaceLibrary) {
           hydrateLinks(data.links ?? []);
           hydrateCollections(data.collections ?? []);
           hydrateFacets(data.facets ?? []);
           hydrateLinkFacets(data.linkFacets ?? []);
           hydrateSettings(mergedSettings ?? null);
           hydrateDomainFavicons(data.domainFavicons ?? []);
-          persistSettings(mergedSettings);
-          persistEssentialsToLocalStorage();   // ensures latest settings (incl. backgroundBlur) are in localStorage for next boot
+        } else {
+          // Server library is empty and we already have a cached library: keep
+          // it, but still apply the merged settings so a theme change on
+          // another device shows up here without wiping local bookmarks.
+          hydrateSettings(mergedSettings ?? null);
+        }
+        persistSettings(mergedSettings);
+        persistEssentialsToLocalStorage();
 
-          if ((data.settings ?? null) !== mergedSettings) {
-            data = { ...data, settings: mergedSettings };
-          }
+        // If the merge winner came from this device (local is customized or
+        // newer than the server row), push it up so a stale server row doesn't
+        // clobber it on another device. Only PATCH when local actually won.
+        // Fire-and-forget; never blocks boot.
+        if (settingsSelected && mergedSettings != null) {
+          syncSettingsToServer(mergedSettings).catch((e) =>
+            console.warn("[sb] settings PATCH on preload failed:", e)
+          );
+        }
+
+        if (canReplaceLibrary) {
           updatePreloadCache(data, freshHash).catch(() => {});
+        } else {
+          // Just refresh the cached settings (and hash) without touching the
+          // authoritative local library rows.
+          updateCachedSettings(mergedSettings, freshHash).catch(() => {});
+          // Push local-only library rows up to Neon so a second device can
+          // fetch them via /api/preload. Fire-and-forget — never blocks first
+          // paint.
+          uploadLocalOnlyToServer(data).catch((e) =>
+            console.warn("[sb] local-only library upload failed:", e)
+          );
         }
       } catch (e) {
         // Do not crash the app. We already hydrated whatever we had from cache.
@@ -355,6 +388,91 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       (data.facets?.length ?? 0) +
       (data.linkFacets?.length ?? 0);
     return counts === 0;
+  }
+
+  // Push a settings row up to Neon (PATCH). Called on preload when the merge
+  // winner came from this device so a stale server row can't clobber it later.
+  async function syncSettingsToServer(s: any) {
+    const payload = {
+      backgroundImage: s.backgroundImage ?? null,
+      backgroundOverlayOpacity: s.backgroundOverlayOpacity ?? 0,
+      backgroundBlur: s.backgroundBlur ?? 0,
+      theme: s.theme ?? "glass-dark",
+      glassOpacity: s.glassOpacity ?? 75,
+      glassBlur: s.glassBlur ?? 20,
+      glassShadow: s.glassShadow ?? 30,
+    };
+    const res = await fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`settings PATCH HTTP ${res.status}`);
+  }
+
+  // Local-first library sync: after a signed-in /api/preload returns an
+  // empty/default library (or one missing rows we have locally), push the
+  // local-only links/collections/facets/link-facets up to Neon so a second
+  // device (e.g. iPhone) can load them on its next preload. One (or a few
+  // chunked) bulk upsert request — never thousands of sequential POST
+  // /api/links. The local-only computation uses the fresh server snapshot
+  // (`serverData`), so rows already on Neon are never re-sent.
+  async function uploadLocalOnlyToServer(serverData: any) {
+    const serverLinks = new Set<string>((serverData?.links ?? []).map((l: any) => l.url));
+    const serverCollections = new Set<string>((serverData?.collections ?? []).map((c: any) => c.id));
+    const serverFacets = new Set<string>((serverData?.facets ?? []).map((f: any) => f.id));
+    const serverLinkFacets = new Set<string>((serverData?.linkFacets ?? []).map((l: any) => l.id));
+
+    const localLinks = [...linksCollection.values()].filter((l) => !serverLinks.has(l.url));
+    const localCollections = [...collectionsCollection.values()].filter((c) => !serverCollections.has(c.id));
+    const localFacets = [...facetsCollection.values()].filter((f) => !serverFacets.has(f.id));
+    const localLinkFacets = [...linkFacetsCollection.values()].filter((l) => !serverLinkFacets.has(l.id));
+
+    if (localLinks.length === 0 && localCollections.length === 0 && localFacets.length === 0 && localLinkFacets.length === 0) {
+      return;
+    }
+
+    // 1. Upload links first (the must-have for a second device), chunked so a
+    //    large Starmarks library fits in a few bounded requests.
+    const CHUNK = 300;
+    for (let i = 0; i < localLinks.length; i += CHUNK) {
+      const res = await fetch("/api/links/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ links: localLinks.slice(i, i + CHUNK) }),
+      });
+      if (!res.ok) throw new Error(`bulk link upload HTTP ${res.status}`);
+    }
+
+    // 2. Supporting rows only after links exist, so link_facets.link_id foreign
+    //    keys always resolve on Neon.
+    if (localCollections.length > 0 || localFacets.length > 0 || localLinkFacets.length > 0) {
+      const res = await fetch("/api/links/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          collections: localCollections,
+          facets: localFacets,
+          linkFacets: localLinkFacets,
+        }),
+      });
+      if (!res.ok) throw new Error(`bulk supporting-row upload HTTP ${res.status}`);
+    }
+
+    // 3. Re-fetch the authoritative snapshot (now including the just-uploaded
+    //    rows) and write it to the IDB cache so a second device's next preload
+    //    sees them. We do NOT replace-hydrate the in-memory library — the local
+    //    rows are already the source of truth on this device.
+    const snap = await fetch("/api/preload")
+      .then((r) => r.json())
+      .catch(() => null);
+    if (snap && typeof snap === "object") {
+      const m = mergeSettings(
+        [...settingsCollection.values()][0] as SettingsRecord,
+        snap.settings ?? null
+      );
+      updatePreloadCache({ ...snap, settings: m }, hashString(JSON.stringify(snap))).catch(() => {});
+    }
   }
 
   function persistSettings(s: any) {
@@ -543,20 +661,23 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     //    TanStack settings collection are updated before/regardless of the
     //    server round-trip so a refresh can never lose the chosen settings.
     let merged;
+    const now = new Date().toISOString();
     const existing = [...settingsCollection.values()];
     if (existing.length > 0) {
       settingsCollection.update(existing[0].id, (draft) => {
         Object.assign(draft, payload);
+        // Bump updatedAt so the LWW settings merge always favors the freshest
+        // local edit over a stale customized server row.
+        draft.updatedAt = now;
       });
-      merged = { ...existing[0], ...payload };
+      merged = { ...existing[0], ...payload, updatedAt: now };
     } else {
-      merged = { id: crypto.randomUUID(), ...payload };
+      merged = { id: crypto.randomUUID(), ...payload, updatedAt: now };
       settingsCollection.insert(merged);
     }
     persistSettings(merged);
     // Keep the IndexedDB preload cache in sync so a refresh that hits an
-    // empty/default /api/preload (ephemeral sqlite on Vercel) can't clobber
-    // the user's chosen settings.
+    // empty/default /api/preload can't clobber the user's chosen settings.
     updateCachedSettings(merged).catch(() => {});
 
     // 2. Persist to the server in the background; a failure must not undo the
@@ -789,3 +910,5 @@ export function useStarboard() {
 }
 
 export const __test_settingsToData = settingsToData;
+export const __test_mergeSettings = mergeSettings;
+export const __test_isDefaultSettings = isDefaultSettings;

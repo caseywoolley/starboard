@@ -35,7 +35,7 @@ export async function buildPreloadSnapshot(userId: string) {
       facetDefinitionId: linkFacets.facetDefinitionId,
       numericValue: linkFacets.numericValue,
       textContent: linkFacets.textContent,
-    }).from(linkFacets).execute(),
+    }).from(linkFacets).where(eq(linkFacets.userId, userId)).execute(),
     db.select().from(userSettings).where(eq(userSettings.userId, userId)).execute().then((rows) => rows[0]),
     db.select({
       domain: domainFavicons.domain,

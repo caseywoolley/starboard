@@ -103,14 +103,24 @@ export async function updatePreloadCache(data: any, hash: number | null = null):
 
 /** Patch just the settings inside the cached preload snapshot and re-persist.
  *  Used after a settings save so a refresh (which may hit an empty/default
- *  /api/preload on Vercel) still sees the user's chosen settings. */
+ *  /api/preload on Vercel) still sees the user's chosen settings.
+ *
+ *  Guards (both required for local-first correctness):
+ *  - If there is no cached snapshot (IDB not initialized yet), this is a no-op —
+ *    we never invent a skeleton cache with the settings slapped on. A settings
+ *    save is piped through updatePreloadCache() later in the boot flow anyway.
+ *  - We never null out the hash, because the fresh hash is what lets preload
+ *    skip a redundant bulkLoad pass. Setting it to null would force a full
+ *    re-hydrate + IDB rewrite on every boot after the first save. */
 export async function updateCachedSettings(
   settings: any,
   hash: number | null = null
 ): Promise<void> {
-  const base = cachedData && typeof cachedData === "object" ? { ...cachedData } : { links: [], collections: [], facets: [], linkFacets: [], settings: null, domainFavicons: [] };
+  if (cachedData == null) return;
+  const base = { ...cachedData };
   base.settings = settings ?? null;
+  // Preserve the existing hash unless a non-null one is supplied.
   cachedData = base;
-  cachedHash = hash;
-  await saveToDB(base, hash);
+  if (hash !== null) cachedHash = hash;
+  await saveToDB(base, cachedHash);
 }
