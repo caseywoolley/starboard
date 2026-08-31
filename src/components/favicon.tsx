@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback, useSyncExternalStore, memo } from "react";
 import { FaviconManagerContent } from "@/components/favicon-manager";
 import { createPortal } from "react-dom";
+import { getDomainFavicon, domainFaviconsCollection } from "@/lib/starboard-db";
 
 export function extractDomain(url: string): string | null {
   try {
@@ -65,8 +66,24 @@ export const FaviconImage = memo(function FaviconImage({
     () => 0,
   );
 
+  // Read faviconData from TanStack DB for instant local paint
+  const localFaviconData = useSyncExternalStore(
+    (cb) => {
+      // Re-render when domainFavicons collection changes
+      const unsub = domainFaviconsCollection.subscribeChanges(cb);
+      return () => { unsub.unsubscribe(); };
+    },
+    () => {
+      if (!domain) return null;
+      const rec = getDomainFavicon(domain);
+      return rec?.faviconData ?? null;
+    },
+    () => null,
+  );
+
   const [showManager_, setShowManager] = useState(false);
   const [errored, setErrored] = useState(() => (domain ? failedDomains.has(domain) : false));
+  const [triedGoogle, setTriedGoogle] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // A version bump (manual favicon change) should retry even previously failed domains.
@@ -75,16 +92,25 @@ export const FaviconImage = memo(function FaviconImage({
     lastVersionRef.current = version;
     if (domain) failedDomains.delete(domain);
     if (errored) setErrored(false);
+    setTriedGoogle(false);
   }
 
   const handleError = useCallback(() => {
+    if (!triedGoogle) {
+      setTriedGoogle(true);
+      return;
+    }
     if (domain) failedDomains.add(domain);
     setErrored(true);
-  }, [domain]);
+  }, [domain, triedGoogle]);
 
   if (!domain) return null;
 
   const sizeStyle = { width: size, height: size, minWidth: size };
+  const src = localFaviconData
+    ? `data:image/png;base64,${localFaviconData}`
+    : `/api/favicon/${domain}${version > 0 ? `?v=${version}` : ""}`;
+  const googleSrc = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
 
   return (
     <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
@@ -103,7 +129,7 @@ export const FaviconImage = memo(function FaviconImage({
         </div>
       ) : (
         <img
-          src={`/api/favicon/${domain}${version > 0 ? `?v=${version}` : ""}`}
+          src={triedGoogle ? googleSrc : src}
           alt=""
           width={size}
           height={size}

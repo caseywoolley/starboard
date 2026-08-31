@@ -8,6 +8,12 @@ export default clerkMiddleware(async (auth, req) => {
   if (isPublicRoute(req)) return;
 
   if (req.nextUrl.pathname.startsWith("/api")) {
+    // GET /api/favicon/:domain is public — <img> tags can't send Clerk cookies
+    // in all contexts (e.g. development instance, cross-origin).
+    if (req.method === "GET" && /^\/api\/favicon\/[^/]+\/?$/.test(req.nextUrl.pathname)) {
+      return;
+    }
+
     const { userId } = await auth();
     if (!userId) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

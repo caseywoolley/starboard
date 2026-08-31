@@ -1,45 +1,42 @@
-import { db } from "@/lib/db";
+import { db, initializeDatabase } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import sharp from "sharp";
+import { getAuthUserId } from "@/lib/current-user";
+import os from "os";
 import fs from "fs";
 import path from "path";
-import { getAuthUserId } from "@/lib/current-user";
 
-const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
-
-function getDefaultPath(domain: string): string {
-  return path.join(FAVICONS_DIR, domain, "default.png");
-}
+const GOOGLE_ICON = (domain: string) =>
+  `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  await initializeDatabase();
+
   const userId = await getAuthUserId();
-  if (!userId) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!userId)
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   const { domain } = await params;
 
-  const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
-
   let png: Buffer | null = null;
   try {
-    const res = await fetch(url);
+    const res = await fetch(GOOGLE_ICON(domain), {
+      signal: AbortSignal.timeout(5000),
+    });
     if (!res.ok) throw new Error("fetch failed");
-    const arrayBuf = await res.arrayBuffer();
-    png = await sharp(Buffer.from(arrayBuf)).resize(64, 64).png().toBuffer();
+    png = Buffer.from(await res.arrayBuffer());
   } catch {
     png = null;
   }
 
   const now = new Date();
 
-  // No favicon available: clear any previously cached default so the GET route
-  // stops serving a stale image and the client shows the letter placeholder.
   if (!png) {
-    try { fs.rmSync(getDefaultPath(domain), { force: true }); } catch {}
-    await db.update(domainFavicons)
+    await db
+      .update(domainFavicons)
       .set({ faviconData: null, lastFetchedAt: now, updatedAt: now })
       .where(eq(domainFavicons.domain, domain))
       .execute();
@@ -47,11 +44,18 @@ export async function POST(
   }
 
   const base64 = png.toString("base64");
-  const dir = path.dirname(getDefaultPath(domain));
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(getDefaultPath(domain), png);
 
-  await db.insert(domainFavicons)
+  // Best-effort tmpdir cache
+  try {
+    const tmpDir = path.join(os.tmpdir(), "starboard-favicons", domain);
+    fs.mkdirSync(tmpDir, { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, "default.png"), png);
+  } catch {
+    // Ignore — Neon is the source of truth
+  }
+
+  await db
+    .insert(domainFavicons)
     .values({
       domain,
       userId,
