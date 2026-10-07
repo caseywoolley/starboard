@@ -82,7 +82,9 @@ export function OmnibarPill({
     );
   }
 
-  const labelText = kv ? `${param?.label ?? kv.key}: ${kv.value}` : "";
+  const labelText = kv
+    ? `${param?.label ?? kv.key}: ${kv.value}`
+    : token.type === "text-search" ? `“${token.value}”` : "";
   return (
     <span
       className={`text-[12px] font-semibold px-2.5 py-1 rounded-full border inline-flex items-center gap-1 select-none ${border}`}
