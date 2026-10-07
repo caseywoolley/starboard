@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { importStarmarks } from "@/lib/import-starmarks";
-import { buildPreloadSnapshot } from "@/lib/preload-snapshot";
 import { getAuthUserId } from "@/lib/current-user";
+
+// Bulk import finishes in seconds; the explicit ceiling covers a cold Neon
+// compute on very large exports instead of relying on the platform default.
+export const maxDuration = 120;
 
 export async function POST(request: NextRequest) {
   const userId = await getAuthUserId();
@@ -18,15 +21,12 @@ export async function POST(request: NextRequest) {
     }
 
     const content = await file.text();
-
+    const startedAt = Date.now();
     const result = await importStarmarks(content, userId);
 
-    // Return a full preload snapshot of what was just imported (from the same
-    // Postgres connection this request wrote to) so the client can store it
-    // locally and survive refresh/tab reloads.
-    const preload = await buildPreloadSnapshot(userId);
-
-    return NextResponse.json({ result, preload });
+    // Summary only: a full library snapshot of a large import approaches the
+    // response size limit. The client refetches /api/preload afterwards.
+    return NextResponse.json({ result, durationMs: Date.now() - startedAt });
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "Unknown error" },

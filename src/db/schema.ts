@@ -135,6 +135,9 @@ export const linkFacets = pgTable(
     index("link_facets_user_idx").on(table.userId),
     index("link_facets_facet_def_idx").on(table.facetDefinitionId),
     index("link_facets_target_link_idx").on(table.targetLinkId),
+    uniqueIndex("link_facets_link_facet_uniq")
+      .on(table.linkId, table.facetDefinitionId)
+      .where(sql`${table.targetLinkId} IS NULL`),
   ]
 );
 

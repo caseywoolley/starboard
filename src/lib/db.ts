@@ -77,7 +77,7 @@ export const db: StarboardDb = new Proxy({} as StarboardDb, {
 // remain the canonical schema record and can be applied with `npm run db:migrate`.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const bootstrapStatements: string[] = [
+export const bootstrapStatements: string[] = [
   `CREATE TABLE IF NOT EXISTS links (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -255,6 +255,12 @@ const bootstrapStatements: string[] = [
   'CREATE INDEX IF NOT EXISTS user_following_following_idx ON user_following (following_id)',
 ];
 
+// One tag / rating row per (link, facet). Link-to-link facets (target_link_id)
+// may repeat. Best-effort: if old data already holds a duplicate the index is
+// skipped with a warning instead of failing boot (imports dedupe in code too).
+export const uniqueFacetIndexStatement =
+  'CREATE UNIQUE INDEX IF NOT EXISTS link_facets_link_facet_uniq ON link_facets (link_id, facet_definition_id) WHERE target_link_id IS NULL';
+
 export const SYSTEM_USER_ID = "system";
 
 const DEFAULT_INTERFACES: {
@@ -324,6 +330,11 @@ export async function initializeDatabase(): Promise<void> {
       // multi-statement is not allowed over postgres-js prepared execution,
       // so run each statement individually.
       await pg.unsafe(stmt);
+    }
+    try {
+      await pg.unsafe(uniqueFacetIndexStatement);
+    } catch (err) {
+      console.warn("[db] link_facets unique index not created (existing duplicates?):", err);
     }
     await seedSystemInterfaces(driver);
     console.log("[db] Postgres schema + system interfaces ready");

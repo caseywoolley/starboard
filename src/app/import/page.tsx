@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftIcon } from "@/components/icons";
 import {
@@ -20,6 +20,21 @@ import {
 
 type ImportStatus = "idle" | "uploading" | "success" | "error";
 
+/** Counts read from the export in the browser, so the status can say what's being imported. */
+type ExportSummary = { starmarks: number; tags: number; collections: number; bytes: number };
+
+function summarizeExport(text: string, bytes: number): ExportSummary | null {
+  try {
+    const tables: Array<{ tableName: string; rows?: unknown[] }> = JSON.parse(text)?.data?.data ?? [];
+    const rows = (name: string) => tables.find((t) => t.tableName === name)?.rows?.length ?? 0;
+    return { starmarks: rows("starmarks"), tags: rows("tags"), collections: rows("collections"), bytes };
+  } catch {
+    return null;
+  }
+}
+
+const formatBytes = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
 function hashString(s: string): number {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
@@ -32,6 +47,7 @@ type ImportResult = {
   ratingFacetCreated: boolean;
   tagFacetsCreated: number;
   ratingFacetsCreated: number;
+  tagsAttached?: number;
   collectionsImported: number;
   collectionsSkipped: number;
   errors: string[];
@@ -43,6 +59,18 @@ export default function ImportPage() {
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [step, setStep] = useState("");
+  const [summary, setSummary] = useState<ExportSummary | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [durationMs, setDurationMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (status !== "uploading") return;
+    const started = Date.now();
+    setElapsed(0);
+    const t = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [status]);
 
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.endsWith(".json")) {
@@ -53,8 +81,13 @@ export default function ImportPage() {
     setStatus("uploading");
     setError(null);
     setResult(null);
+    setDurationMs(null);
+    setStep("Reading file…");
 
     try {
+      const info = summarizeExport(await file.text(), file.size);
+      setSummary(info);
+      setStep(`Importing ${info ? `${info.starmarks.toLocaleString()} starmarks, ${info.tags} tags and ${info.collections} collections` : formatBytes(file.size)}…`);
       const formData = new FormData();
       formData.append("file", file);
 
@@ -78,8 +111,16 @@ export default function ImportPage() {
       }
 
       const data = await res.json();
-      setResult(data.result ?? data);
-      setStatus("success");
+      setDurationMs(typeof data.durationMs === "number" ? data.durationMs : null);
+
+      // The import response is a summary; load the updated library separately.
+      setStep("Loading your updated library…");
+      try {
+        const preloadRes = await fetch("/api/preload");
+        if (preloadRes.ok) data.preload = await preloadRes.json();
+      } catch (e) {
+        console.warn("[import] preload refetch failed", e);
+      }
 
       // Persist the freshly-imported data into the client cache (IndexedDB
       // preload cache + localStorage essentials) so a full page refresh keeps
@@ -108,6 +149,8 @@ export default function ImportPage() {
           console.warn("[import] failed to persist client cache", e);
         }
       }
+      setResult(data.result ?? data);
+      setStatus("success");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unknown error");
       setStatus("error");
@@ -194,11 +237,11 @@ export default function ImportPage() {
         {status === "uploading" && (
           <div className="rounded-2xl p-12 text-center" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)" }}>
             <div className="w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-            <p className="text-sm font-medium" style={{ color: "var(--sb-text-primary)" }}>
-              Importing...
+            <p className="text-sm font-medium" role="status" aria-live="polite" style={{ color: "var(--sb-text-primary)" }}>
+              {step || "Importing…"}
             </p>
             <p className="text-xs mt-1" style={{ color: "var(--sb-text-muted)" }}>
-              This may take a moment for large exports
+              {summary ? `${formatBytes(summary.bytes)} export · ` : ""}{elapsed}s elapsed · large exports usually finish in under 30 seconds
             </p>
           </div>
         )}
@@ -209,6 +252,9 @@ export default function ImportPage() {
             <h2 className="text-lg font-medium mb-4" style={{ color: "var(--sb-text-primary)" }}>
               Import Complete
             </h2>
+            {durationMs !== null && (
+              <p className="text-xs -mt-3 mb-4" style={{ color: "var(--sb-text-muted)" }}>Finished in {(durationMs / 1000).toFixed(1)}s</p>
+            )}
 
             <div className="space-y-3">
               <div className="flex justify-between items-center py-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
@@ -222,11 +268,17 @@ export default function ImportPage() {
                 </div>
               )}
               <div className="flex justify-between items-center py-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                <span className="text-sm" style={{ color: "var(--sb-text-secondary)" }}>Rating facets created</span>
+                <span className="text-sm" style={{ color: "var(--sb-text-secondary)" }}>Ratings attached</span>
                 <span className="text-sm font-mono" style={{ color: "var(--sb-text-primary)" }}>{result.ratingFacetsCreated}</span>
               </div>
+              {result.tagsAttached !== undefined && (
+                <div className="flex justify-between items-center py-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
+                  <span className="text-sm" style={{ color: "var(--sb-text-secondary)" }}>Tags attached</span>
+                  <span className="text-sm font-mono" style={{ color: "var(--sb-text-primary)" }}>{result.tagsAttached}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center py-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                <span className="text-sm" style={{ color: "var(--sb-text-secondary)" }}>Tag facet definitions</span>
+                <span className="text-sm" style={{ color: "var(--sb-text-secondary)" }}>New tags</span>
                 <span className="text-sm font-mono" style={{ color: "var(--sb-text-primary)" }}>{result.tagFacetsCreated}</span>
               </div>
               {result.collectionsImported > 0 && (
