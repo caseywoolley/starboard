@@ -52,6 +52,13 @@ export function useSearchSession(opts: Options) {
     dispatch({ kind: "reset" });
   }, [state, onCreate, onUpdate]);
 
+  // While editing an existing card, keep it untouched and save the current
+  // filters as a brand-new card instead.
+  const saveAsNew = useCallback(async (name: string) => {
+    await onCreate(buildSavePayload(state, name));
+    dispatch({ kind: "reset" });
+  }, [state, onCreate]);
+
   // For the omnibar-focus path that force-opens search without resetting tokens.
   const setSearchMode = useCallback((on: boolean) => {
     if (on && !state.searchMode) dispatch({ kind: "enterSearch" });
@@ -68,7 +75,7 @@ export function useSearchSession(opts: Options) {
     saveModalOpen: state.saveModalOpen,
     filters, display, isDirty,
     enterSearch, editCollection, setTokens, setCollectionName,
-    requestExit, confirmExit, cancelExit, save, reset,
+    requestExit, confirmExit, cancelExit, save, saveAsNew, reset,
     openSaveModal, closeSaveModal, setSearchMode,
   };
 }

@@ -5,9 +5,7 @@ import { useContainerWidth, type Layout, type LayoutItem } from "react-grid-layo
 import {
   SearchIcon, SettingsIcon, ArrowLeftIcon, SaveIcon, ImportIcon,
 } from "@/components/icons";
-import { SettingsPanel } from "@/components/settings-panel";
-import { LinkEditPanel } from "@/components/link-edit-panel";
-import { LinkContextMenu } from "@/components/link-context-menu";
+import dynamic from "next/dynamic";
 import type { DisplaySettings, FilterRules } from "@/types";
 import { useStarboard } from "@/lib/starboard-context";
 import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection, collectionsCollection, getRatingOverride, getLinkFacetVersion, subscribeLinkFacetChanges, filtersUseRating } from "@/lib/starboard-db";
@@ -21,6 +19,16 @@ import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
 import { CollectionGrid, GRID_MARGIN, COL_UNIT, REFERENCE_COLS } from "@/components/collection-grid";
+import { resolveBoardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
+
+// Overlays are not needed for first paint; they load at idle (or on first use)
+// so their code — including the Unsplash picker — stays out of the boot bundle.
+const SettingsPanel = dynamic(() => import("@/components/settings-panel").then((m) => m.SettingsPanel), { ssr: false });
+const LinkEditPanel = dynamic(() => import("@/components/link-edit-panel").then((m) => m.LinkEditPanel), { ssr: false });
+const LinkContextMenu = dynamic(() => import("@/components/link-context-menu").then((m) => m.LinkContextMenu), { ssr: false });
+
+const subscribeNoop = () => () => {};
+const getIsMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
 type Settings = {
   backgroundImage: string | null;
@@ -75,6 +83,18 @@ export default function Home() {
   const gridWidth = width > 0 ? width : gridWidthRef.current;
 
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [overlaysReady, setOverlaysReady] = useState(false);
+  useEffect(() => {
+    const ric = typeof requestIdleCallback === "function"
+      ? requestIdleCallback(() => setOverlaysReady(true), { timeout: 2500 })
+      : (setTimeout(() => setOverlaysReady(true), 1200) as unknown as number);
+    return () => {
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(ric);
+      else clearTimeout(ric);
+    };
+  }, []);
+  const isMac = useSyncExternalStore(subscribeNoop, getIsMac, () => true);
+  const modLabel = isMac ? "⌘" : "Ctrl+";
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; linkId: string; linkUrl: string } | null>(null);
 
   const session = useSearchSession({
@@ -202,15 +222,43 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Escape exits search (unless the save modal is open) — no click-outside.
+  const focusOmnibar = useCallback(() => {
+    searchbarRef.current?.querySelector<HTMLInputElement>("[data-omnibar-input]")?.focus();
+  }, []);
+
+  // Board keyboard shortcuts: "/" or Mod+K search, N new card, Mod+S save,
+  // Esc exits search (never click-outside).
+  const shortcutCtx = { searchMode, saveModalOpen: session.saveModalOpen, exitModalOpen: session.exitModalOpen };
+  const shortcutCtxRef = useRef(shortcutCtx);
+  useLayoutEffect(() => { shortcutCtxRef.current = shortcutCtx; });
   useEffect(() => {
-    if (!searchMode) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !session.saveModalOpen) session.requestExit();
+      if (e.defaultPrevented || e.isComposing) return;
+      const action = resolveBoardShortcut(
+        { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, typing: isTypingTarget(e.target) },
+        shortcutCtxRef.current,
+      );
+      if (!action) return;
+      e.preventDefault();
+      switch (action) {
+        case "focusSearch":
+        case "newCard":
+          focusOmnibar();
+          break;
+        case "save":
+          session.openSaveModal();
+          break;
+        case "exit":
+          session.requestExit();
+          break;
+        case "cancelExit":
+          session.cancelExit();
+          break;
+      }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchMode, session.saveModalOpen, session.requestExit]);
+  }, [focusOmnibar, session.openSaveModal, session.requestExit, session.cancelExit]);
 
   const handleOmnibarChange = useCallback(
     ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
@@ -401,12 +449,13 @@ export default function Home() {
             >
               starboard
             </button>
-            {editingId && collectionName && (
+            {searchMode && (
               <span
-                className="text-[15px] font-normal opacity-60 text-white hidden sm:inline"
-                style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
+                data-testid="session-label"
+                className="text-[13px] font-medium px-2 py-0.5 rounded-md text-white/80 hidden sm:inline truncate max-w-[220px]"
+                style={{ background: "rgba(255,255,255,0.08)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
               >
-                {collectionName}
+                {editingId ? `Editing · ${collectionName || "card"}` : "New card"}
               </span>
             )}
           </div>
@@ -433,8 +482,10 @@ export default function Home() {
           {/* Right: save, import and settings buttons */}
           <div className="flex items-center gap-2 self-start shrink-0 lg:order-2">
             <button
-              onClick={() => session.openSaveModal()}
-              className={`sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
+              type="button"
+              data-testid={searchMode ? "save-card" : "new-card"}
+              onClick={() => (searchMode ? session.openSaveModal() : focusOmnibar())}
+              className="sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
                 style={{
                    "--hbg": glass.btnBg,
                    "--htext": glass.btnText,
@@ -446,10 +497,12 @@ export default function Home() {
                    backdropFilter: `blur(${glass.blur}px)`,
                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
                  } as React.CSSProperties}
-                title={editingId ? "Update Collection" : "Save as Collection"}
+                title={searchMode ? `${editingId ? "Update card" : "Save as card"} (${modLabel}S)` : "New card (N)"}
+                aria-keyshortcuts={searchMode ? "Meta+S Control+S" : "N"}
               >
-                <SaveIcon className="w-3 h-3" />
-                {editingId ? "Update" : "Save"}
+                {searchMode ? <SaveIcon className="w-3.5 h-3.5" /> : <span aria-hidden className="text-[15px] leading-none">+</span>}
+                {searchMode ? (editingId ? "Update" : "Save") : "New card"}
+                <kbd className="sb-kbd hidden md:inline-flex">{searchMode ? `${modLabel}S` : "N"}</kbd>
               </button>
             <button
               onClick={() => window.location.href = "/import"}
@@ -466,6 +519,7 @@ export default function Home() {
                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
                } as React.CSSProperties}
                title="Import"
+              aria-label="Import"
             >
               <ImportIcon className="w-4.5 h-4.5" />
             </button>
@@ -489,6 +543,7 @@ export default function Home() {
               WebkitBackdropFilter: `blur(${glass.blur}px)`,
             } as React.CSSProperties}
             title="Settings"
+            aria-label="Settings"
           >
             <SettingsIcon className="w-4.5 h-4.5" />
             </button>
@@ -534,17 +589,19 @@ export default function Home() {
           <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
             <div className="flex flex-col items-center justify-center h-[60vh]">
               <button
-                onClick={() => session.setSearchMode(true)}
-                className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                type="button"
+                aria-label="Create your first card"
+                onClick={focusOmnibar}
+                className="sb-focus rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
                 style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
               >
                 <SearchIcon className="w-8 h-8" style={{ color: glass.btnText }} />
               </button>
               <p className="text-[14px] font-medium" style={{ color: glass.textMuted }}>
-                Create your first collection
+                Create your first card
               </p>
               <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
-                Search your links and save as a collection
+                Press <kbd className="sb-kbd">N</kbd> or <kbd className="sb-kbd">/</kbd>, filter your links, then <kbd className="sb-kbd">{modLabel}S</kbd> to save
               </p>
             </div>
           </main>
@@ -569,7 +626,7 @@ export default function Home() {
       </div>
 
       {/* Settings panel */}
-      <SettingsPanel
+      {(overlaysReady || showSettings) && <SettingsPanel
         open={showSettings}
         onClose={(save) => {
             if (save) {
@@ -593,10 +650,10 @@ export default function Home() {
         original={originalSettings}
         bg={pendingBg}
         onChangeBg={(partial) => setPendingBg((p) => ({ ...p, ...partial }))}
-      />
+      />}
 
       {/* Link edit panel */}
-      <LinkEditPanel
+      {(overlaysReady || !!editingLinkId) && <LinkEditPanel
         open={!!editingLinkId}
         linkId={editingLinkId}
         linkTitle={editingLinkData?.title ?? ""}
@@ -612,7 +669,7 @@ export default function Home() {
         onUpdateRating={updateRating}
         onAddTag={addTag}
         onRemoveTag={removeTag}
-      />
+      />}
 
       {/* Link context menu */}
       {contextMenu && (
@@ -629,29 +686,44 @@ export default function Home() {
 
       {/* Unsaved changes modal */}
       {session.exitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }} onPointerDown={() => session.cancelExit()}>
           <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-title"
+            data-testid="unsaved-dialog"
             className="rounded-2xl p-6 w-full max-w-sm mx-4"
+            onPointerDown={(e) => e.stopPropagation()}
             style={{ background: glass.glassBg, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)`, borderColor: glass.glassBorder, borderWidth: "1px", boxShadow: `0 20px 60px rgba(0,0,0,${glass.shadowValue * 0.5})` }}
           >
-            <h3 className="text-[15px] font-semibold mb-2" style={{ color: glass.text }}>Unsaved Changes</h3>
+            <h3 id="unsaved-title" className="text-[15px] font-semibold mb-2" style={{ color: glass.text }}>Unsaved changes</h3>
             <p className="text-[13px] mb-5" style={{ color: glass.textSecondary }}>
-              You have unsaved changes to this collection. Are you sure you want to leave?
+              {editingId
+                ? `Your filter changes to "${collectionName || "this card"}" haven't been saved.`
+                : "This search hasn't been saved as a card yet."}
             </p>
             <div className="flex gap-2">
               <button
+                autoFocus
                 onClick={() => session.cancelExit()}
-                className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: glass.isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glass.text, border: `1px solid ${glass.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
               >
-                Stay
+                Keep editing
+              </button>
+              <button
+                onClick={() => { session.cancelExit(); session.openSaveModal(); }}
+                className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                style={{ background: "rgba(59,130,246,0.2)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}
+              >
+                {editingId ? "Update" : "Save"}
               </button>
               <button
                 onClick={() => session.confirmExit()}
-                className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.25)" }}
               >
-                Leave
+                Discard
               </button>
             </div>
           </div>
@@ -663,7 +735,10 @@ export default function Home() {
         open={session.saveModalOpen}
         initialName={editingId && collectionName ? collectionName : ""}
         isEditing={!!editingId}
+        filterCount={session.tokens.length}
+        matchCount={searchTotal}
         onSave={async (name) => { await session.save(name); }}
+        onSaveAsNew={async (name) => { await session.saveAsNew(name); }}
         onClose={() => session.closeSaveModal()}
         glassStyle={glass}
       />

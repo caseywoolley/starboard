@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { memo, useRef, useState, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { DisplaySettings, FilterRules } from "@/types";
 import { getSize } from "@/types";
@@ -14,7 +14,9 @@ type CollectionData = {
   displaySettings: DisplaySettings;
 };
 
-export function CollectionCard({
+const noopRating = () => {};
+
+export const CollectionCard = memo(function CollectionCard({
   collection,
   onEdit,
   onDelete,
@@ -137,7 +139,11 @@ export function CollectionCard({
 
   return (
     <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${blurValue}px)`, WebkitBackdropFilter: `blur(${blurValue}px)` }}>
-      <div className="collection-drag-handle flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
+      <div
+        className="collection-drag-handle flex items-center justify-between px-4 py-3"
+        title="Drag to move · double-click to edit"
+        onDoubleClick={() => onEdit(collection.id)}
+        style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
           <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>
             {collection.name}
@@ -151,8 +157,12 @@ export function CollectionCard({
           </span>
         </div>
         <button
+          type="button"
+          title="Edit card filters"
+          aria-label={`Edit card ${collection.name}`}
+          data-testid="edit-card"
           onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
-          className="sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+          className="sb-hover-btn p-1 rounded-md transition-colors shrink-0 ml-auto"
           style={{
             "--hbg": "transparent",
             "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
@@ -168,7 +178,8 @@ export function CollectionCard({
         {onDelete && (
           <button
             type="button"
-            title="Delete collection"
+            title="Delete card"
+            aria-label={`Delete card ${collection.name}`}
             onClick={(e) => {
               e.stopPropagation();
               if (window.confirm(`Delete "${collection.name}"? This cannot be undone.`)) {
@@ -215,7 +226,7 @@ export function CollectionCard({
                       link={rowItems[0]}
                       display={ds}
                       glass={glass!}
-                      onRatingChange={onRatingChange ?? (() => {})}
+                      onRatingChange={onRatingChange ?? noopRating}
                       onEdit={onEditLink}
                       onContextMenu={onLinkContextMenu}
                     />
@@ -233,7 +244,7 @@ export function CollectionCard({
                         link={link}
                         display={ds}
                         glass={glass!}
-                        onRatingChange={onRatingChange ?? (() => {})}
+                        onRatingChange={onRatingChange ?? noopRating}
                         onEdit={onEditLink}
                         onContextMenu={onLinkContextMenu}
                       />
@@ -247,4 +258,4 @@ export function CollectionCard({
       </div>
     </div>
   );
-}
+});
