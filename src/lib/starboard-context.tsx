@@ -28,7 +28,7 @@ import {
   settingsCollection,
   domainFaviconsCollection,
   getDomainFavicon,
-  bulkLoad,
+  upsertMany,
   hydrateEssentialsFromLocalStorage,
   persistEssentialsToLocalStorage,
   invalidateLinkFacetIndexes,
@@ -530,7 +530,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
               lastFetchedAt: now,
               updatedAt: now,
             }));
-            bulkLoad(domainFaviconsCollection, records);
+            upsertMany(domainFaviconsCollection, records);
           }
         }
       } catch (e) {

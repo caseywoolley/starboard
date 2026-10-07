@@ -185,6 +185,22 @@ export function hydrateDomainFavicons(items: DomainFaviconRecord[]) {
   bulkLoad(domainFaviconsCollection, items);
 }
 
+/** Merge a partial set of records without evicting anything (unlike bulkLoad,
+ *  which treats its input as a full authoritative snapshot). */
+export function upsertMany<T extends object>(collection: Collection<T, string>, items: T[]) {
+  if (items.length === 0) return;
+  const state = getState<T>(collection);
+  const getKey = (collection as any).config.getKey as (item: T) => string;
+  for (const item of items) {
+    const key = getKey(item);
+    state.pendingOptimisticUpserts.set(key, item);
+    state.pendingOptimisticDirectUpserts.add(key);
+    state.pendingOptimisticDeletes.delete(key);
+    state.pendingOptimisticDirectDeletes.delete(key);
+  }
+  state.recomputeOptimisticState(true);
+}
+
 export function bulkLoad<T extends object>(collection: Collection<T, string>, items: T[]) {
   const state = getState<T>(collection);
   const getKey = (collection as any).config.getKey as (item: T) => string;

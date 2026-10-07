@@ -1,6 +1,8 @@
 import { db, initializeDatabase } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
 import { getAuthUserId } from "@/lib/current-user";
+import { eq } from "drizzle-orm";
+import { googleFaviconUrl, normalizeDomain, toPng } from "@/lib/favicon-core";
 
 const CONCURRENCY = 10;
 
@@ -9,10 +11,10 @@ async function fetchOne(
   domain: string,
 ): Promise<{ domain: string; ok: boolean }> {
   try {
-    const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(googleFaviconUrl(domain), { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error("fetch failed");
-    const buffer = Buffer.from(await res.arrayBuffer());
+    const buffer = await toPng(Buffer.from(await res.arrayBuffer()));
+    if (!buffer) throw new Error("not an image");
     const base64 = buffer.toString("base64");
 
     const now = new Date();
@@ -29,6 +31,7 @@ async function fetchOne(
       .onConflictDoUpdate({
         target: domainFavicons.domain,
         set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
+        setWhere: eq(domainFavicons.faviconSource, "default"),
       })
       .execute();
 
@@ -67,6 +70,9 @@ export async function POST(request: Request) {
     return Response.json({ results: [] });
   }
 
-  const results = await batchFetch(userId, domains);
+  const valid = [...new Set(domains.map((d) => (typeof d === "string" ? normalizeDomain(d) : null)))]
+    .filter((d): d is string => d !== null)
+    .slice(0, 100);
+  const results = await batchFetch(userId, valid);
   return Response.json({ results });
 }

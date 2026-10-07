@@ -2,12 +2,7 @@ import { db, initializeDatabase } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getAuthUserId } from "@/lib/current-user";
-import os from "os";
-import fs from "fs";
-import path from "path";
-
-const GOOGLE_ICON = (domain: string) =>
-  `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
+import { googleFaviconUrl, normalizeDomain, toPng } from "@/lib/favicon-core";
 
 export async function POST(
   request: Request,
@@ -19,15 +14,15 @@ export async function POST(
   if (!userId)
     return Response.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { domain } = await params;
+  const domain = normalizeDomain((await params).domain);
+  if (!domain) return Response.json({ error: "Invalid domain" }, { status: 400 });
 
   let png: Buffer | null = null;
   try {
-    const res = await fetch(GOOGLE_ICON(domain), {
+    const res = await fetch(googleFaviconUrl(domain), {
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) throw new Error("fetch failed");
-    png = Buffer.from(await res.arrayBuffer());
+    if (res.ok) png = await toPng(Buffer.from(await res.arrayBuffer()));
   } catch {
     png = null;
   }
@@ -37,22 +32,13 @@ export async function POST(
   if (!png) {
     await db
       .update(domainFavicons)
-      .set({ faviconData: null, lastFetchedAt: now, updatedAt: now })
+      .set({ faviconSource: "default", faviconData: null, lastFetchedAt: now, updatedAt: now })
       .where(eq(domainFavicons.domain, domain))
       .execute();
     return Response.json({ success: true, faviconData: null });
   }
 
   const base64 = png.toString("base64");
-
-  // Best-effort tmpdir cache
-  try {
-    const tmpDir = path.join(os.tmpdir(), "starboard-favicons", domain);
-    fs.mkdirSync(tmpDir, { recursive: true });
-    fs.writeFileSync(path.join(tmpDir, "default.png"), png);
-  } catch {
-    // Ignore — Neon is the source of truth
-  }
 
   await db
     .insert(domainFavicons)
@@ -66,7 +52,7 @@ export async function POST(
     })
     .onConflictDoUpdate({
       target: domainFavicons.domain,
-      set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
+      set: { faviconSource: "default", faviconData: base64, lastFetchedAt: now, updatedAt: now },
     })
     .execute();
 

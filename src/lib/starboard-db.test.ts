@@ -15,6 +15,10 @@ import {
   getFacetStructureVersion,
   invalidateLinkFacetIndexes,
   filtersUseRating,
+  upsertMany,
+  bulkLoad,
+  hydrateDomainFavicons,
+  domainFaviconsCollection,
   type LinkRecord,
 } from "@/lib/starboard-db";
 
@@ -249,5 +253,29 @@ describe("bulkLoad reconciliation", () => {
       makeCollection("d", "D"),
     ]);
     expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["a", "d"]);
+  });
+});
+
+describe("upsertMany", () => {
+  beforeEach(() => {
+    initCollections();
+  });
+
+  const fav = (domain: string, faviconData: string | null = null) => ({
+    domain, userId: "local", faviconSource: "default" as const, faviconData, lastFetchedAt: null, updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+
+  it("merges partial batches without evicting existing records", () => {
+    hydrateDomainFavicons([fav("a.com", "AAA"), fav("b.com", "BBB")]);
+    upsertMany(domainFaviconsCollection, [fav("c.com")]);
+    upsertMany(domainFaviconsCollection, [fav("d.com")]);
+    expect([...domainFaviconsCollection.keys()].sort()).toEqual(["a.com", "b.com", "c.com", "d.com"]);
+    expect(domainFaviconsCollection.get("a.com")?.faviconData).toBe("AAA");
+  });
+
+  it("bulkLoad still reconciles a full snapshot", () => {
+    hydrateDomainFavicons([fav("a.com"), fav("b.com")]);
+    bulkLoad(domainFaviconsCollection, [fav("b.com")]);
+    expect([...domainFaviconsCollection.keys()]).toEqual(["b.com"]);
   });
 });
