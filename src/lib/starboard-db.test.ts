@@ -254,6 +254,13 @@ describe("bulkLoad reconciliation", () => {
     ]);
     expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["a", "d"]);
   });
+
+  it("restores a record a staler snapshot evicted (localStorage → old IDB cache → fresh server)", () => {
+    hydrateCollections([makeCollection("new", "Just created")]);
+    hydrateCollections([]);
+    hydrateCollections([makeCollection("new", "Just created")]);
+    expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["new"]);
+  });
 });
 
 describe("upsertMany", () => {

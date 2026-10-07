@@ -291,7 +291,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       if (hasCachedPreloadData()) {
         const cached = getCachedPreloadData()!;
         hydrateLinks(cached.links ?? []);
-        hydrateCollections(cached.collections ?? []);
+        // Collection mutations write localStorage on every change while the
+        // IndexedDB snapshot is only rewritten on preload, so localStorage wins.
+        if (collectionsCollection.size === 0) hydrateCollections(cached.collections ?? []);
         hydrateFacets(cached.facets ?? []);
         hydrateLinkFacets(cached.linkFacets ?? []);
         const cachedSettings = mergeSettings(
@@ -322,7 +324,6 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         // and, for a brand-new device, is the correct empty library.
         const emptyPreload = isDefaultEmptyPreload(data);
         const canReplaceLibrary = shouldRefresh && !(emptyPreload && hadCache);
-
         // ── Settings: ALWAYS merge against the fresh server snapshot. ──
         // Settings are the one client-side choice that survives preload, but a
         // customized, newer server row (e.g. the theme changed on another

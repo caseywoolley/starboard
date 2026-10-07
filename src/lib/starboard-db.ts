@@ -219,6 +219,9 @@ export function bulkLoad<T extends object>(collection: Collection<T, string>, it
     const key = getKey(item);
     state.pendingOptimisticUpserts.set(key, item);
     state.pendingOptimisticDirectUpserts.add(key);
+    // A key evicted by an earlier (staler) snapshot must come back.
+    state.pendingOptimisticDeletes.delete(key);
+    state.pendingOptimisticDirectDeletes.delete(key);
   }
   for (const key of stale) {
     // Mirror the canonical delete-mutation bookkeeping (mutations.ts `case 'delete'`):
