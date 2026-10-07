@@ -39,6 +39,9 @@ UI foundation — link management interface, facet rating components, infinite s
 - [x] Local-first data layer (`src/lib/data.ts`) — synchronous DB access, zero loading spinners
 - [x] Starboard Context (`src/lib/starboard-context.tsx`) — global state, optimistic mutations with rollback, global skeleton on cold boot
 - [x] Dead code removal (TanStack Query, unused components, next-auth, motion)
+- [x] Favicon route hardened: public in `src/proxy.ts`, no filesystem writes, `sharp` declared, always 200 image/png with generated fallback + cache headers (tests in `route.test.ts`)
+- [x] Perf pass: parallel preload + IndexedDB boot, JSON-string IDB snapshot, shared subscriptions, memoized cards, lazy dnd-kit/overlays
+- [x] Card create/save/edit flow: `N`/`/`/`Mod+K` focus search, `Mod+S` save, double-click card to edit, "Save as new", unsaved-changes guard (tests in `card-flow.test.tsx`)
 
 ## Key Architectural Decisions
 | Date | Decision | Context |
@@ -50,6 +53,9 @@ UI foundation — link management interface, facet rating components, infinite s
 | 2026-04-29 | Curated collections (manual ordering) alongside smart collections | Playlists, listicles, top-10 lists need explicit user-controlled ordering |
 | 2026-05-08 | Direct SQLite access layer (no TanStack Query) | Zero abstraction overhead, sub-50ms filters, native-app feel |
 | 2026-05-08 | Optimistic mutations with rollback in Starboard Context | Local state always in sync with SQLite; errors surface gracefully |
+| 2026-10-07 | Staging host is `starboard-staging.vercel.app` | Replaces `starboard-smoky.vercel.app`; dashboard redirect URLs updated separately |
+| 2026-10-07 | `/api/favicon/<domain>` never fails | Neon cache → Google → generated PNG fallback; custom icons served privately |
+| 2026-10-07 | Dev-only auth bypass (`STARBOARD_DEV_AUTH_BYPASS=1`) | Local runs without Clerk keys; ignored when `NODE_ENV=production` |
 
 ## File Map
 ```
