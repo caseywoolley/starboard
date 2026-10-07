@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useId } from "react";
+import { useState, useRef, useLayoutEffect, useId } from "react";
 
 type SaveCollectionModalProps = {
   open: boolean;
@@ -44,15 +44,13 @@ export function SaveCollectionModal({
   const titleId = useId();
   const hintId = useId();
 
-  useEffect(() => {
+  // Layout effect, not rAF: keys typed the instant the dialog opens must land in the input.
+  useLayoutEffect(() => {
     if (!open) return;
     setName(initialName ?? "");
     setError(null);
-    const raf = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    });
-    return () => cancelAnimationFrame(raf);
+    inputRef.current?.focus();
+    inputRef.current?.select();
   }, [open, initialName]);
 
   if (!open) return null;
