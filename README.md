@@ -19,8 +19,10 @@ writes and cross-device sync.
   interfaces" seed) happens in `src/lib/db.ts` via `instrumentation.ts`, so the
   DB self-heals on first boot — committed migrations in `src/db/migrations` are
   the canonical record.
-- **Favicons**: per-domain images cached on disk (`data/favicons`) + Postgres
-  (`domain_favicons`), fetched lazily from Google's favicon service.
+- **Favicons**: `GET /api/favicon/<domain>` is public (no Clerk session
+  needed) and always answers `200 image/png`: Postgres (`domain_favicons`)
+  first, then Google's favicon service, then a generated fallback disc. Nothing
+  is written to the serverless filesystem.
 
 ## Setup
 
@@ -43,8 +45,8 @@ writes and cross-device sync.
 
 In the Clerk dashboard, set the **Sign-in** and **Sign-up** URLs to:
 
-- Production: `https://starboard-smoky.vercel.app/sign-in` and
-  `https://starboard-smoky.vercel.app/sign-up`
+- Staging: `https://starboard-staging.vercel.app/sign-in` and
+  `https://starboard-staging.vercel.app/sign-up`
 - Local: `http://localhost:3000/sign-in` and `http://localhost:3000/sign-up`
 
 On first boot, `instrumentation.ts` runs the idempotent bootstrap so no manual
