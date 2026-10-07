@@ -57,6 +57,14 @@ function applyDisplayElements(display: DisplaySettings, tokens: OmnibarToken[]):
   for (const tok of hideTokens) setElements(tok.elements, false);
 }
 
+/** Whether an AND/OR choice exists between `token` and the pill before it. */
+export function canJoinOr(prev: OmnibarToken | undefined, token: OmnibarToken): boolean {
+  return (
+    prev?.type === "tag-filter" && !prev.negated &&
+    token.type === "tag-filter" && !token.negated
+  );
+}
+
 export function compileTokens(
   tokens: OmnibarToken[]
 ): { filters: FilterRules; display: DisplaySettings } {
@@ -70,7 +78,9 @@ export function compileTokens(
   const multiSort: Array<{ field: SortField; direction: "asc" | "desc" }> = [];
   const textQueries: string[] = [];
 
-  for (const token of tokens) {
+  const tagGroups: string[][] = [];
+
+  for (const [index, token] of tokens.entries()) {
     switch (token.type) {
       case "text-search":
         if (token.field === "global") {
@@ -86,6 +96,11 @@ export function compileTokens(
           excludedTags.push(...token.tags);
         } else {
           includedTags.push(...token.tags);
+          if (canJoinOr(tokens[index - 1], token) && token.join === "or") {
+            tagGroups[tagGroups.length - 1].push(...token.tags);
+          } else {
+            tagGroups.push([...token.tags]);
+          }
         }
         break;
       case "source-filter":
@@ -144,6 +159,7 @@ export function compileTokens(
   // Assemble final FilterRules
   if (textQueries.length > 0) filters.textQuery = textQueries.join(" ");
   if (includedTags.length > 0) filters.tags = includedTags;
+  if (tagGroups.length > 1) filters.tagGroups = tagGroups;
   if (excludedTags.length > 0) filters.excludedTags = excludedTags;
   if (includedSources.length > 0) filters.sources = includedSources;
   if (excludedSources.length > 0) filters.excludedSources = excludedSources;

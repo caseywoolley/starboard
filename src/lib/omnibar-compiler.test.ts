@@ -111,3 +111,37 @@ describe("compileTokens field-specific text", () => {
     expect(filters.textFilters).toBeUndefined();
   });
 });
+
+describe("compileTokens — tag AND/OR joins", () => {
+  const tag = (id: string, tags: string[], extra: Partial<OmnibarToken> = {}) =>
+    ({ type: "tag-filter", id, tags, negated: false, ...extra }) as OmnibarToken;
+
+  it("ANDs separate tag pills by default", () => {
+    const { filters } = compileTokens([tag("a", ["design"]), tag("b", ["ai"])]);
+    expect(filters.tagGroups).toEqual([["design"], ["ai"]]);
+  });
+
+  it("ORs a pill joined to the tag pill before it", () => {
+    const { filters } = compileTokens([
+      tag("a", ["design"]),
+      tag("b", ["ai"], { join: "or" }),
+      tag("c", ["reading"]),
+    ]);
+    expect(filters.tagGroups).toEqual([["design", "ai"], ["reading"]]);
+  });
+
+  it("ignores a join when the previous pill is not an included tag", () => {
+    const { filters } = compileTokens([
+      tag("a", ["design"], { negated: true }),
+      tag("b", ["ai"], { join: "or" }),
+    ]);
+    expect(filters.tagGroups).toBeUndefined();
+    expect(filters.tags).toEqual(["ai"]);
+  });
+
+  it("leaves a single pill as the legacy any-of tag list", () => {
+    const { filters } = compileTokens([tag("a", ["design", "ai"])]);
+    expect(filters.tags).toEqual(["design", "ai"]);
+    expect(filters.tagGroups).toBeUndefined();
+  });
+});

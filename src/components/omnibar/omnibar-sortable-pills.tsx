@@ -18,7 +18,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import type { OmnibarToken } from "@/types/omnibar";
 import { OmnibarPill } from "./omnibar-pill";
-import type { PillListProps } from "./omnibar-pill-list";
+import { JoinToggle, type PillListProps } from "./omnibar-pill-list";
+import { Fragment } from "react";
 
 function SortablePill({ token, editing, ...props }: Omit<PillListProps, "tokens" | "editingId" | "pendingKeys" | "onMove"> & {
   token: OmnibarToken;
@@ -69,14 +70,16 @@ export default function SortablePills({ tokens, editingId, pendingKeys, onMove, 
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
       <SortableContext items={tokens.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
-        {tokens.map((token) => (
-          <SortablePill
-            key={token.id}
-            token={token}
-            editing={editingId === token.id}
-            pendingKey={pendingKeys[token.id]}
-            {...pillProps}
-          />
+        {tokens.map((token, index) => (
+          <Fragment key={token.id}>
+            <JoinToggle tokens={tokens} index={index} onUpdate={pillProps.onUpdate} glassStyle={pillProps.glassStyle} />
+            <SortablePill
+              token={token}
+              editing={editingId === token.id}
+              pendingKey={pendingKeys[token.id]}
+              {...pillProps}
+            />
+          </Fragment>
         ))}
       </SortableContext>
     </DndContext>

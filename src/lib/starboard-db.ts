@@ -549,7 +549,10 @@ function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBound
       return false;
   }
 
-  if (filters.tags && filters.tags.length > 0) {
+  if (filters.tagGroups && filters.tagGroups.length > 0) {
+    const linkTags = getLinkTags(link.id);
+    if (!filters.tagGroups.every((group) => group.some((t) => linkTags.includes(t)))) return false;
+  } else if (filters.tags && filters.tags.length > 0) {
     const linkTags = getLinkTags(link.id);
     if (!filters.tags.some((t) => linkTags.includes(t))) return false;
   }
