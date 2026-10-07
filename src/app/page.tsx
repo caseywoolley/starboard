@@ -448,13 +448,13 @@ export default function Home() {
       if (param.suggest === "tags") {
         return allTags
           .filter((t) => t.toLowerCase().includes(q))
-          .slice(0, 8)
+          .slice(0, 50)
           .map((t) => ({ value: t, label: t }));
       }
       if (param.suggest === "domains") {
         return suggestDomains
           .filter((d) => d.toLowerCase().includes(q))
-          .slice(0, 8)
+          .slice(0, 50)
           .map((d) => ({ value: d, label: d }));
       }
       return [];

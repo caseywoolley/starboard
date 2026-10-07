@@ -1,6 +1,6 @@
 "use client";
 
-import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
+import type { OmnibarParam, OmnibarParamOption, ValueSuggestion } from "@/lib/omnibar-parameters";
 
 type GlassStyle = {
   isLight: boolean;
@@ -35,6 +35,9 @@ function panelStyle(glass?: GlassStyle): React.CSSProperties {
 
 type KeyDropdownProps = {
   options: OmnibarParam[];
+  /** Matching filter values, listed after the keys; their indices continue after `options`. */
+  values?: ValueSuggestion[];
+  onSelectValue?: (suggestion: ValueSuggestion) => void;
   selectedIndex: number;
   onSelect: (param: OmnibarParam) => void;
   onHover: (index: number) => void;
@@ -50,10 +53,11 @@ type ValueDropdownProps = {
 };
 
 export function OmnibarKeyDropdown(props: KeyDropdownProps | ValueDropdownProps) {
-  if (props.options.length === 0) return null;
+  const values = "values" in props ? props.values ?? [] : [];
+  if (props.options.length === 0 && values.length === 0) return null;
 
   // Flat list for value suggestions
-  if ('value' in props.options[0]) {
+  if (props.options.length > 0 && 'value' in props.options[0]) {
     const { options, selectedIndex, onSelect, onHover, glassStyle } = props as ValueDropdownProps;
     return (
       <div className="absolute left-0 right-0 z-50 rounded-b-xl p-3 border border-t-0" style={panelStyle(glassStyle)}>
@@ -81,7 +85,10 @@ export function OmnibarKeyDropdown(props: KeyDropdownProps | ValueDropdownProps)
   }
 
   // Grouped view for key suggestions
-  const { options, selectedIndex, onSelect, onHover, glassStyle } = props as KeyDropdownProps;
+  const { options, selectedIndex, onSelect, onSelectValue, onHover, glassStyle } = props as KeyDropdownProps;
+  const rowBg = (i: number) =>
+    i === selectedIndex ? (glassStyle?.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)") : "transparent";
+  const muted = glassStyle?.isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)";
   const groups: Record<string, OmnibarParam[]> = { display: [], filter: [], sort: [] };
   for (const opt of options) groups[opt.category]?.push(opt);
 
@@ -133,6 +140,34 @@ export function OmnibarKeyDropdown(props: KeyDropdownProps | ValueDropdownProps)
             </div>
           );
         })}
+        {values.length > 0 && (
+          <div className="px-3 pt-2 pb-1" data-testid="value-suggestions">
+            <div
+              className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide mb-1"
+              style={{ color: glassStyle?.text ?? "#e2e8f0" }}
+            >
+              <span className="inline-block w-2 h-2 rounded-full shrink-0" style={{ background: CATEGORY_INFO.filter.color }} />
+              Matching filters
+            </div>
+            {values.map((s, i) => {
+              const flatIdx = options.length + i;
+              return (
+                <button
+                  key={`${s.param.key}:${s.option.value}`}
+                  type="button"
+                  data-testid="value-suggestion"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-left transition-colors rounded-lg"
+                  style={{ background: rowBg(flatIdx), color: glassStyle?.text ?? "#e2e8f0" }}
+                  onMouseDown={(e) => { e.preventDefault(); onSelectValue?.(s); }}
+                  onMouseEnter={() => onHover(flatIdx)}
+                >
+                  <span className="text-[11px] shrink-0 w-16" style={{ color: muted }}>{s.param.label}</span>
+                  <span className="text-[12px] font-medium truncate">{s.option.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

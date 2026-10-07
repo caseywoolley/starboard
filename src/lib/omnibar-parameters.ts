@@ -117,6 +117,45 @@ export function getKeySuggestions(prefix: string): OmnibarParam[] {
     .map((x) => x.p);
 }
 
+export type ValueSuggestion = { param: OmnibarParam; option: OmnibarParamOption };
+
+/** Cap per key so a library with thousands of tags still renders instantly. */
+const VALUE_SUGGESTION_LIMIT = 50;
+
+/**
+ * Filter values matching what the user is typing. Plain text searches every
+ * filter's values ("re" -> Tag: react, Domain: reddit.com, Source: Reddit
+ * import); `key:partial` lists that key's values, all of them when empty.
+ * Values match anywhere, labels on word starts (so "re" skips "5 or more");
+ * prefix matches rank before ones that merely contain the query.
+ */
+export function getValueSuggestions(
+  input: string,
+  dynamic?: (param: OmnibarParam, query: string) => OmnibarParamOption[],
+): ValueSuggestion[] {
+  const colon = input.indexOf(":");
+  const keyed = colon > 0 ? findParamByKey(input.slice(0, colon)) : undefined;
+  if (colon > 0 && !keyed) return [];
+  const q = (keyed ? input.slice(colon + 1) : input).trim().toLowerCase();
+  if (!keyed && !q) return [];
+  const params = keyed ? [keyed] : OMNIBAR_PARAMS.filter((p) => p.category === "filter");
+
+  const out: Array<ValueSuggestion & { rank: number }> = [];
+  for (const param of params) {
+    const options = param.suggest ? (dynamic?.(param, q) ?? []) : (param.options ?? []);
+    let n = 0;
+    for (const option of options) {
+      const value = option.value.toLowerCase();
+      const label = option.label.toLowerCase();
+      const labelHit = label.startsWith(q) || label.split(/\s+/).some((w) => w.startsWith(q));
+      if (q && !value.includes(q) && !labelHit) continue;
+      out.push({ param, option, rank: !q || value.startsWith(q) || labelHit ? 0 : 1 });
+      if (++n >= VALUE_SUGGESTION_LIMIT) break;
+    }
+  }
+  return out.sort((a, b) => a.rank - b.rank).map(({ param, option }) => ({ param, option }));
+}
+
 // ---------------------------------------------------------------------------
 // Adapter: (key, value) <-> OmnibarToken
 // ---------------------------------------------------------------------------

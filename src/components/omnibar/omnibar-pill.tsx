@@ -169,8 +169,8 @@ function PillEditor({
   }, []);
 
   const baseOptions = param.options ?? [];
-  const queryForSuggest = param.suggest && dynamicSuggestions ? dynamicSuggestions(param, draft) : [];
   const lastFragment = param.allowMultiple ? draft.split(",").pop()!.trim().toLowerCase() : draft.trim().toLowerCase();
+  const queryForSuggest = param.suggest && dynamicSuggestions ? dynamicSuggestions(param, lastFragment) : [];
   const filteredOptions = (param.suggest ? queryForSuggest : baseOptions)
     .filter((o) => o.value.toLowerCase().includes(lastFragment) || o.label.toLowerCase().includes(lastFragment))
     .sort((a, b) => {

@@ -9,6 +9,9 @@ import { parseInput } from "@/lib/omnibar-parser";
 import { naturalTokens } from "@/lib/omnibar-natural";
 import {
   getKeySuggestions,
+  getValueSuggestions,
+  paramToToken,
+  type ValueSuggestion,
   type OmnibarParam,
   type OmnibarParamOption,
 } from "@/lib/omnibar-parameters";
@@ -87,6 +90,11 @@ export function Omnibar({
     () => (isFocused && inputValue.trim() ? getKeySuggestions(inputValue) : []),
     [isFocused, inputValue]
   );
+  const valueSuggestions = useMemo(
+    () => (isFocused && inputValue.trim() ? getValueSuggestions(inputValue, dynamicSuggestions) : []),
+    [isFocused, inputValue, dynamicSuggestions]
+  );
+  const suggestionCount = keySuggestions.length + valueSuggestions.length;
   // The top suggestion is highlighted by default; arrowing marks an explicit choice.
   const [keyNavigated, setKeyNavigated] = useState(false);
 
@@ -102,6 +110,20 @@ export function Omnibar({
     setInputValue("");
     inputRef.current?.blur();
   }, []);
+
+  const insertValue = useCallback(({ param, option }: ValueSuggestion) => {
+    const token = paramToToken(param, option.value);
+    if (!token) return;
+    setTokens((prev) => [...prev, token]);
+    setInputValue("");
+    setKeySel(0);
+    setKeyNavigated(false);
+  }, []);
+
+  const pick = useCallback((i: number) => {
+    if (i < keySuggestions.length) insertKey(keySuggestions[i]);
+    else if (valueSuggestions[i - keySuggestions.length]) insertValue(valueSuggestions[i - keySuggestions.length]);
+  }, [keySuggestions, valueSuggestions, insertKey, insertValue]);
 
   const handleInputChange = useCallback((value: string) => {
     setInputValue(value);
@@ -141,26 +163,25 @@ export function Omnibar({
       setEditingId(pillTokens[pillTokens.length - 1].id);
       return true;
     }
-    if (keySuggestions.length === 0) return false;
+    if (suggestionCount === 0) return false;
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i + 1) % keySuggestions.length); return true;
-      case "ArrowUp": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i - 1 + keySuggestions.length) % keySuggestions.length); return true;
+      case "ArrowDown": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i + 1) % suggestionCount); return true;
+      case "ArrowUp": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i - 1 + suggestionCount) % suggestionCount); return true;
       case "Tab":
         if (e.shiftKey) return false;
-        e.preventDefault(); insertKey(keySuggestions[keySel] ?? keySuggestions[0]); return true;
+        e.preventDefault(); pick(keySel < suggestionCount ? keySel : 0); return true;
       case "Enter": {
         // Tab accepts a suggestion; Enter commits what was typed (parsed as
         // natural language) unless the user picked a suggestion or typed a key name.
         const typed = inputValue.trim().toLowerCase();
         const exact = keySuggestions.find((p) => p.key === typed || p.label.toLowerCase() === typed || p.aliases.includes(typed));
-        if (keyNavigated || exact) {
-          e.preventDefault(); insertKey(keyNavigated ? keySuggestions[keySel] : exact!); return true;
-        }
+        if (keyNavigated) { e.preventDefault(); pick(keySel); return true; }
+        if (exact) { e.preventDefault(); insertKey(exact); return true; }
         return false;
       }
     }
     return false;
-  }, [keySuggestions, keySel, keyNavigated, inputValue, pillTokens, insertKey]);
+  }, [suggestionCount, keySuggestions, keySel, keyNavigated, inputValue, pillTokens, insertKey, pick]);
 
   const clearPendingKey = useCallback((id: string) => {
     setPendingKey((prev) => {
@@ -247,7 +268,7 @@ export function Omnibar({
       className="relative w-full">
       <div className={`mx-auto relative ${className ?? "w-full"}`}>
         <div className={`flex items-center flex-wrap gap-2 px-4 py-2.5 min-h-[46px] border rounded-t-xl ${
-            isFocused && keySuggestions.length > 0 ? "border-b-0" : "rounded-xl"
+            isFocused && suggestionCount > 0 ? "border-b-0" : "rounded-xl"
           }`}
           style={{
             background: glassStyle?.bg ?? "rgba(0,0,0,0.2)",
@@ -282,7 +303,7 @@ export function Omnibar({
               onParse={handleParse}
               onKeyDown={handleKeyDropdownKeys}
               onFocus={handleFocus}
-              expanded={isFocused && keySuggestions.length > 0 && !editingId}
+              expanded={isFocused && suggestionCount > 0 && !editingId}
               glassStyle={glassStyle ? { isLight: glassStyle.isLight, text: glassStyle.text, textSecondary: glassStyle.textSecondary } : undefined}
             />
           </div>
@@ -297,9 +318,11 @@ export function Omnibar({
           )}
         </div>
         <div ref={dropdownPortalRef} />
-        {isFocused && keySuggestions.length > 0 && !editingId && (
+        {isFocused && suggestionCount > 0 && !editingId && (
           <OmnibarKeyDropdown
             options={keySuggestions}
+            values={valueSuggestions}
+            onSelectValue={insertValue}
             selectedIndex={keySel}
             onSelect={insertKey}
             onHover={setKeySel}
