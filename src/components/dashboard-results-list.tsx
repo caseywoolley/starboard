@@ -8,12 +8,19 @@ import type { LinkRecord } from "@/lib/starboard-db";
 import { LinkFlow } from "@/components/link-flow";
 import { layoutFromDisplay } from "@/lib/link-layout";
 
-/** Fade band (px) over which results dissolve before reaching the search bar. */
-export const RESULTS_FADE = 56;
+/** Fade band (px) over which results dissolve while scrolling under the header. */
+export const RESULTS_FADE = 32;
+/** Gap between the bottom of the header and the first result, identical in every view. */
+export const RESULTS_TOP_GAP = 32;
 
+/**
+ * Results are fully hidden until half a band below the header and fully opaque
+ * half a band above the first result, so at rest nothing is faded and while
+ * scrolling nothing ever touches the search bar.
+ */
 export function resultsFadeMask(topInset: number): string {
-  const clear = Math.max(0, topInset - RESULTS_FADE);
-  return `linear-gradient(to bottom, transparent 0, transparent ${clear}px, #000 ${topInset}px, #000 100%)`;
+  const clear = topInset + RESULTS_TOP_GAP / 2 - RESULTS_FADE / 2;
+  return `linear-gradient(to bottom, transparent 0, transparent ${clear}px, #000 ${clear + RESULTS_FADE}px, #000 100%)`;
 }
 
 export const DashboardResultsList = memo(function DashboardResultsList({
@@ -83,7 +90,7 @@ export const DashboardResultsList = memo(function DashboardResultsList({
       ref={contentRef}
       data-testid="results-scroll"
       className="h-full min-w-0 custom-scrollbar overflow-y-auto"
-      style={{ paddingTop: topInset + 8, maskImage: mask, WebkitMaskImage: mask, scrollPaddingTop: topInset }}
+      style={{ paddingTop: topInset + RESULTS_TOP_GAP - (isRows ? 0 : sidePad), maskImage: mask, WebkitMaskImage: mask, scrollPaddingTop: topInset }}
     >
       {hasResults ? (
         <div style={{ width: "100%" }}>
@@ -95,7 +102,7 @@ export const DashboardResultsList = memo(function DashboardResultsList({
             width={flowWidth}
             gap={gap}
             padding={sidePad}
-            rowGap={8}
+            rowGap={gap}
             itemStyle={itemStyle}
             onRatingChange={onRatingChange}
             onEditLink={onEditLink}
