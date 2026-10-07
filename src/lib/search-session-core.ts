@@ -62,10 +62,14 @@ export function buildSavePayload(s: SessionState, name: string): SavePayload {
   };
 }
 
+// The Omnibar is keyed by sessionKey. Closing a session bumps it, so the
+// board always shows a fresh, empty omnibar; entering search from the board
+// must NOT bump it, or focusing the search bar would remount the input and
+// drop focus (and the user's first keystrokes) mid-click.
 function closed(prev: SessionState): SessionState {
   return {
     ...initialSessionState(),
-    sessionKey: prev.sessionKey, // keep key monotonic; open actions bump it
+    sessionKey: prev.sessionKey + 1,
   };
 }
 
@@ -79,7 +83,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         collectionName: "",
         tokens: [],
         snapshot: { tokens: "[]", name: "" },
-        sessionKey: state.sessionKey + 1,
+        sessionKey: state.searchMode ? state.sessionKey + 1 : state.sessionKey,
         exitModalOpen: false,
         saveModalOpen: false,
       };
