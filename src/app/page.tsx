@@ -553,29 +553,16 @@ export default function Home() {
         {/* Spacer for fixed header — tracks wrapped/mobile height */}
         <div className="shrink-0" style={{ height: headerHeight + 78 }} />
 
-        {/* Shadow bar — only visible in search mode */}
-        {searchMode && (
-          <div
-            className="fixed left-0 right-0 pointer-events-none"
-            style={{
-              top: headerHeight + 28,
-              height: "50px",
-              zIndex: 14,
-              boxShadow: glass.glassShadowStyle,
-            }}
-          />
-        )}
-
-        {/* Search mode */}
-        <div className={`flex-1 overflow-y-auto custom-scrollbar ${searchMode ? '' : 'hidden'}`}
-          style={{ paddingTop: "10px" }}
-        >
+        {/* Search mode — results scroll under the header and fade out before
+            reaching the search bar (mask), instead of being clipped at a hard edge. */}
+        <div className={`absolute inset-0 z-10 ${searchMode ? '' : 'hidden'}`}>
           <DashboardResultsList
             results={searchResults}
             hasSearched={hasSearched}
             textQuery={liveFilters.textQuery ?? ""}
             display={liveDisplay}
             glass={glass}
+            topInset={headerHeight + 40}
             onRatingChange={updateRating}
             onEditLink={setEditingLinkId}
             onLinkContextMenu={handleLinkContextMenu}
