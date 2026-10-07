@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect } from "react";
-import type { OmnibarToken } from "@/types/omnibar";
+import type { DisplayElement, OmnibarToken } from "@/types/omnibar";
+import { isDisplayControlToken, withShownElements, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
 import type { FilterRules, DisplaySettings } from "@/types/index";
 import { compileTokens } from "@/lib/omnibar-compiler";
 import { parseInput } from "@/lib/omnibar-parser";
@@ -32,6 +33,8 @@ type OmnibarProps = {
   active?: boolean;
   /** dynamic value suggestions for text keys (tags/domains) */
   dynamicSuggestions?: (param: OmnibarParam, query: string) => OmnibarParamOption[];
+  /** Filled with a function that commits typed text as pills and returns all tokens. */
+  commitRef?: React.RefObject<(() => OmnibarToken[]) | null>;
 };
 
 export function Omnibar({
@@ -47,6 +50,7 @@ export function Omnibar({
   searchbarRef,
   active,
   dynamicSuggestions,
+  commitRef,
 }: OmnibarProps) {
   const [tokens, setTokens] = useState<OmnibarToken[]>(initialTokens ?? []);
   const [inputValue, setInputValue] = useState("");
@@ -73,8 +77,8 @@ export function Omnibar({
 
   useEffect(() => { onChange(compiled); }, [compiled, onChange]);
 
-  // View/size live in the display controls, not as pills.
-  const pillTokens = useMemo(() => tokens.filter((t) => t.type !== "view-setting"), [tokens]);
+  // View/size/show live in the display controls, not as pills.
+  const pillTokens = useMemo(() => tokens.filter((t) => !isDisplayControlToken(t)), [tokens]);
 
   // Key suggestions — only show when the user is actively typing a query.
   // An empty input (e.g. after all pills are completed) yields no live
@@ -113,13 +117,21 @@ export function Omnibar({
     setInputValue(result.remainingText);
   }, [inputValue, tokens]);
 
-  // Opening the save dialog commits half-typed text as a pill, so what the user
-  // sees in the results is exactly what the card stores.
-  const handleParseRef = useRef(handleParse);
-  useLayoutEffect(() => { handleParseRef.current = handleParse; });
-  useEffect(() => {
-    if (isModalOpen) handleParseRef.current();
-  }, [isModalOpen]);
+  // Saving commits half-typed text as a pill first, so what the user sees in
+  // the results is exactly what the collection stores. Synchronous, so the
+  // caller can save (or open the dialog) with the final tokens in one render.
+  const commitInput = useCallback((): OmnibarToken[] => {
+    if (!inputValue.trim()) return tokens;
+    const result = parseInput(inputValue, tokens);
+    setTokens(result.tokens);
+    setInputValue(result.remainingText);
+    return result.tokens;
+  }, [inputValue, tokens]);
+  useLayoutEffect(() => {
+    if (!commitRef) return;
+    commitRef.current = commitInput;
+    return () => { commitRef.current = null; };
+  }, [commitRef, commitInput]);
 
   const handleKeyDropdownKeys = useCallback((e: React.KeyboardEvent): boolean => {
     // Backspace-to-edit must work whether or not the suggestion dropdown is
@@ -177,13 +189,11 @@ export function Omnibar({
     inputRef.current?.focus();
   }, []);
 
-  const handleSetDisplay = useCallback((setting: "viewMode" | "size", value: string) => {
-    const matches = (t: OmnibarToken) =>
-      t.type === "view-setting" && (setting === "size" ? t.setting !== "viewMode" : t.setting === "viewMode");
-    setTokens((prev) => [
-      ...prev.filter((t) => !matches(t)),
-      { type: "view-setting", id: crypto.randomUUID(), setting, value },
-    ]);
+  const handleSetDisplay = useCallback((setting: ViewSettingKey, value: string) => {
+    setTokens((prev) => withViewSetting(prev, setting, value));
+  }, []);
+  const handleSetShown = useCallback((elements: DisplayElement[]) => {
+    setTokens((prev) => withShownElements(prev, elements));
   }, []);
 
   const handleMoveToken = useCallback((activeId: string, overId: string) => {
@@ -283,7 +293,7 @@ export function Omnibar({
             </span>
           )}
           {active && (
-            <OmnibarDisplayControls display={compiled.display} onSet={handleSetDisplay} isLight={glassStyle?.isLight} />
+            <OmnibarDisplayControls display={compiled.display} onSet={handleSetDisplay} onSetShown={handleSetShown} isLight={glassStyle?.isLight} />
           )}
         </div>
         <div ref={dropdownPortalRef} />

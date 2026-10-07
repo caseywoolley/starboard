@@ -18,13 +18,15 @@ import { useSearchSession } from "@/hooks/use-search-session";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
-import { CollectionGrid, GRID_MARGIN } from "@/components/collection-grid";
+import { CollectionGrid, GRID_MARGIN, type DragPoint } from "@/components/collection-grid";
 import { resolveBoardShortcut, resolveDashboardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
 import { DashboardTabs } from "@/components/dashboard-tabs";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PAGE_COLS, PAGE_ROWS, dashboardOf, findFreeSpot, fitToPage, getDashboards, nextDashboardName, type Dashboard,
 } from "@/lib/dashboards";
 import type { CreateCollectionPayload } from "@/lib/starboard-context";
+import { isDisplayControlToken, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
 
 const ACTIVE_DASHBOARD_KEY = "sb-active-dashboard";
 
@@ -100,19 +102,65 @@ export default function Home() {
   const renameDashboard = useCallback((id: string, name: string) => {
     saveSettings({ dashboards: dashboards.map((d) => (d.id === id ? { ...d, name } : d)) });
   }, [dashboards, saveSettings]);
+  const [pendingDashboardDelete, setPendingDashboardDelete] = useState<string | null>(null);
+  const cancelDashboardDelete = useCallback(() => setPendingDashboardDelete(null), []);
+  const requestDeleteDashboard = useCallback((id: string) => {
+    if (dashboards.length > 1) setPendingDashboardDelete(id);
+  }, [dashboards.length]);
   const deleteDashboard = useCallback((id: string) => {
+    setPendingDashboardDelete(null);
     if (dashboards.length <= 1) return;
-    const page = dashboards.find((d) => d.id === id);
     const cards = queryCollections.filter((c) => dashboardOf(c, dashboards) === id);
-    const message = cards.length
-      ? `Delete "${page?.name}" and its ${cards.length} card${cards.length === 1 ? "" : "s"}? Your links are kept.`
-      : `Delete "${page?.name}"?`;
-    if (!window.confirm(message)) return;
     for (const c of cards) deleteCollection(c.id);
     const rest = dashboards.filter((d) => d.id !== id);
     saveSettings({ dashboards: rest });
     if (id === activeDashboardId) selectDashboard(rest[Math.max(0, dashboards.findIndex((d) => d.id === id) - 1)].id);
   }, [dashboards, queryCollections, deleteCollection, saveSettings, activeDashboardId, selectDashboard]);
+
+  // Dragging a collection onto another dashboard's tab moves it to that dashboard.
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const dropTargetRef = useRef<string | null>(null);
+  const tabAt = useCallback((point: DragPoint): string | null => {
+    if (!point) return null;
+    for (const el of document.querySelectorAll<HTMLElement>('[data-testid="dashboard-tabs"] [data-dashboard-id]')) {
+      const r = el.getBoundingClientRect();
+      if (point.x >= r.left - 4 && point.x <= r.right + 4 && point.y >= r.top - 6 && point.y <= r.bottom + 6) {
+        const id = el.dataset.dashboardId!;
+        return id === activeDashboardId ? null : id;
+      }
+    }
+    return null;
+  }, [activeDashboardId]);
+  const handleCardDrag = useCallback((_id: string, point: DragPoint) => {
+    const id = tabAt(point);
+    if (id !== dropTargetRef.current) { dropTargetRef.current = id; setDropTarget(id); }
+  }, [tabAt]);
+  const handleCardDrop = useCallback((cardId: string, point: DragPoint): boolean => {
+    const target = tabAt(point);
+    dropTargetRef.current = null;
+    setDropTarget(null);
+    if (!target) return false;
+    const card = queryCollections.find((c) => c.id === cardId);
+    const size = card?.layoutPosition ? { w: card.layoutPosition.w, h: card.layoutPosition.h } : undefined;
+    const taken = queryCollections
+      .filter((c) => c.id !== cardId && dashboardOf(c, dashboards) === target)
+      .flatMap((c) => (c.layoutPosition ? [c.layoutPosition] : []));
+    const spot = findFreeSpot(taken, size) ?? fitToPage({ x: 0, y: 0, w: size?.w ?? 6, h: size?.h ?? 5 });
+    setDragLayouts(null);
+    updateCollection(cardId, { dashboardId: target, layoutPosition: spot });
+    return true;
+  }, [tabAt, queryCollections, dashboards, updateCollection]);
+
+  // Header view/size toggles: persisted on the collection (tokens too, so editing keeps them).
+  const handleCardDisplayChange = useCallback((id: string, setting: ViewSettingKey, value: string) => {
+    const c = collectionsCollection.get(id);
+    if (!c) return;
+    const current = (typeof c.displaySettings === "string" ? JSON.parse(c.displaySettings) : c.displaySettings) ?? DEFAULT_DISPLAY_SETTINGS;
+    updateCollection(id, {
+      omnibarTokens: withViewSetting(c.omnibarTokens ?? [], setting, value),
+      displaySettings: { ...current, [setting]: value },
+    });
+  }, [updateCollection]);
 
   // New cards land in the first free spot of the active page, or on a new page when it's full.
   const placementRef = useRef({ collections, activeDashboardId, createDashboard });
@@ -163,6 +211,21 @@ export default function Home() {
     onCreate: createCard,
     onUpdate: useCallback(async (id, payload) => { await updateCollection(id, payload); }, [updateCollection]),
   });
+
+  // Updating an existing collection saves straight away and returns to the
+  // dashboard; only a brand-new collection asks for a name.
+  const omnibarCommitRef = useRef<(() => OmnibarToken[]) | null>(null);
+  const saveSearch = useCallback(() => {
+    const tokens = omnibarCommitRef.current?.() ?? session.tokens;
+    if (session.editingId) {
+      void session.save(session.collectionName || "Untitled collection", tokens);
+      return;
+    }
+    session.setTokens(tokens);
+    session.openSaveModal();
+  }, [session]);
+  const saveSearchRef = useRef(saveSearch);
+  useLayoutEffect(() => { saveSearchRef.current = saveSearch; });
 
   const searchMode = session.searchMode;
   const editingId = session.editingId;
@@ -321,7 +384,7 @@ export default function Home() {
           focusOmnibar();
           break;
         case "save":
-          session.openSaveModal();
+          saveSearchRef.current();
           break;
         case "exit":
           session.requestExit();
@@ -487,11 +550,23 @@ export default function Home() {
           <div className="flex items-center gap-3 self-start shrink-0">
             <button
               onClick={() => session.requestExit()}
-              className={`cursor-pointer p-1 rounded-lg transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
-               style={{ color: glass.textSecondary }}
-              title="Back to Dashboard"
+              className={`sb-hover-btn cursor-pointer w-9 h-9 rounded-full flex items-center justify-center transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
+              style={{
+                "--hbg": glass.btnBg,
+                "--htext": glass.btnText,
+                "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                border: `1px solid ${glass.btnBorder}`,
+                boxShadow: glass.glassShadowStyle,
+                backdropFilter: `blur(${glass.blur}px)`,
+                WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                textShadow: "none",
+              } as React.CSSProperties}
+              title="Back to Dashboard (Esc)"
+              aria-label="Back to Dashboard"
+              data-testid="back-to-dashboard"
             >
-              <ArrowLeftIcon className="w-4 h-4" />
+              <ArrowLeftIcon className="w-4.5 h-4.5" strokeWidth={2.25} />
             </button>
             <button
               onClick={() => {
@@ -509,7 +584,7 @@ export default function Home() {
                 className="text-[13px] font-medium px-2 py-0.5 rounded-md text-white/80 hidden sm:inline truncate max-w-[220px]"
                 style={{ background: "rgba(255,255,255,0.08)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
               >
-                {editingId ? `Editing · ${collectionName || "card"}` : "New card"}
+                {editingId ? `Editing · ${collectionName || "collection"}` : "New collection"}
               </span>
             )}
           </div>
@@ -530,6 +605,7 @@ export default function Home() {
                 className="w-full max-w-2xl"
                 glassStyle={glass}
                 dynamicSuggestions={omnibarSuggestions}
+                commitRef={omnibarCommitRef}
               />
           </div>
 
@@ -538,7 +614,7 @@ export default function Home() {
             <button
               type="button"
               data-testid={searchMode ? "save-card" : "new-card"}
-              onClick={() => (searchMode ? session.openSaveModal() : focusOmnibar())}
+              onClick={() => (searchMode ? saveSearch() : focusOmnibar())}
               className="sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
                 style={{
                    "--hbg": glass.btnBg,
@@ -551,11 +627,11 @@ export default function Home() {
                    backdropFilter: `blur(${glass.blur}px)`,
                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
                  } as React.CSSProperties}
-                title={searchMode ? `${editingId ? "Update card" : "Save as card"} (${modLabel}S)` : "New card (N)"}
+                title={searchMode ? `${editingId ? "Update collection" : "Save as collection"} (${modLabel}S)` : "New collection (N)"}
                 aria-keyshortcuts={searchMode ? "Meta+S Control+S" : "N"}
               >
                 {searchMode ? <SaveIcon className="w-3.5 h-3.5" /> : <span aria-hidden className="text-[15px] leading-none">+</span>}
-                {searchMode ? (editingId ? "Update" : "Save") : "New card"}
+                {searchMode ? (editingId ? "Update" : "Save") : "New collection"}
                 <kbd className="sb-kbd hidden md:inline-flex">{searchMode ? `${modLabel}S` : "N"}</kbd>
               </button>
             <button
@@ -615,7 +691,8 @@ export default function Home() {
               onSelect={selectDashboard}
               onCreate={createDashboard}
               onRename={renameDashboard}
-              onDelete={deleteDashboard}
+              onDelete={requestDeleteDashboard}
+              dropTarget={dropTarget}
             />
           )}
         </div>
@@ -644,7 +721,7 @@ export default function Home() {
             <div className="flex flex-col items-center justify-center h-[60vh]">
               <button
                 type="button"
-                aria-label="Create your first card"
+                aria-label="Create your first collection"
                 onClick={focusOmnibar}
                 className="sb-focus rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
                 style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
@@ -652,7 +729,7 @@ export default function Home() {
                 <SearchIcon className="w-8 h-8" style={{ color: glass.btnText }} />
               </button>
               <p className="text-[14px] font-medium" style={{ color: glass.textMuted }}>
-                Create your first card
+                Create your first collection
               </p>
               <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
                 Press <kbd className="sb-kbd">N</kbd> or <kbd className="sb-kbd">/</kbd>, filter your links, then <kbd className="sb-kbd">{modLabel}S</kbd> to save
@@ -660,7 +737,7 @@ export default function Home() {
             </div>
           </main>
         ) : (
-          <main className={`flex-1 min-h-0 px-8 pb-6 overflow-hidden ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main data-testid="dashboard-main" className={`flex-1 min-h-0 px-8 pb-6 overflow-hidden ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
            <div ref={pageRef} className="h-full" data-testid="dashboard-page">
             <CollectionGrid
               collections={collections}
@@ -677,6 +754,9 @@ export default function Home() {
               onRatingChange={updateRating}
               onEditLink={setEditingLinkId}
               onLinkContextMenu={handleLinkContextMenu}
+              onCardDrag={handleCardDrag}
+              onCardDrop={handleCardDrop}
+              onDisplayChange={handleCardDisplayChange}
             />
            </div>
           </main>
@@ -757,8 +837,8 @@ export default function Home() {
             <h3 id="unsaved-title" className="text-[15px] font-semibold mb-2" style={{ color: glass.text }}>Unsaved changes</h3>
             <p className="text-[13px] mb-5" style={{ color: glass.textSecondary }}>
               {editingId
-                ? `Your filter changes to "${collectionName || "this card"}" haven't been saved.`
-                : "This search hasn't been saved as a card yet."}
+                ? `Your filter changes to "${collectionName || "this collection"}" haven't been saved.`
+                : "This search hasn't been saved as a collection yet."}
             </p>
             <div className="flex gap-2">
               <button
@@ -770,7 +850,7 @@ export default function Home() {
                 Keep editing
               </button>
               <button
-                onClick={() => { session.cancelExit(); session.openSaveModal(); }}
+                onClick={() => { session.cancelExit(); saveSearch(); }}
                 className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: "rgba(59,130,246,0.2)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}
               >
@@ -788,12 +868,24 @@ export default function Home() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={!!pendingDashboardDelete}
+        title={`Delete "${dashboards.find((d) => d.id === pendingDashboardDelete)?.name ?? "dashboard"}"?`}
+        message={(() => {
+          const n = pendingDashboardDelete ? cardCounts[pendingDashboardDelete] ?? 0 : 0;
+          return n ? `Its ${n} collection${n === 1 ? "" : "s"} will be deleted too. Your links are kept.` : "This dashboard is empty.";
+        })()}
+        glass={glass}
+        onCancel={cancelDashboardDelete}
+        onConfirm={() => pendingDashboardDelete && deleteDashboard(pendingDashboardDelete)}
+      />
+
       {/* Save collection modal */}
       <SaveCollectionModal
         open={session.saveModalOpen}
         initialName={editingId && collectionName ? collectionName : ""}
         isEditing={!!editingId}
-        filterCount={session.tokens.length}
+        filterCount={session.tokens.filter((t) => !isDisplayControlToken(t)).length}
         matchCount={searchTotal}
         onSave={async (name) => { await session.save(name); }}
         onSaveAsNew={async (name) => { await session.saveAsNew(name); }}

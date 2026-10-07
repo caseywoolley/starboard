@@ -79,7 +79,7 @@ function Board() {
           </li>
         ))}
       </ul>
-      <button onClick={() => session.enterSearch()}>New card</button>
+      <button onClick={() => session.enterSearch()}>New collection</button>
       <button onClick={() => session.setTokens(REACT_FILTER)}>Add react filter</button>
       <button onClick={() => session.setTokens(DOCS_FILTER)}>Add docs filter</button>
       <button onClick={() => session.openSaveModal()}>Save</button>
@@ -104,7 +104,7 @@ async function renderBoard() {
 }
 
 const dialog = () => screen.getByRole("dialog");
-const nameInput = () => screen.getByLabelText("Card name") as HTMLInputElement;
+const nameInput = () => screen.getByLabelText("Collection name") as HTMLInputElement;
 const cardNames = () => screen.queryAllByTestId("card").map((el) => el.firstChild?.textContent);
 
 beforeEach(() => {
@@ -119,13 +119,13 @@ afterEach(() => cleanup());
 describe("card create / save / edit flow", () => {
   it("creates a card from the current filters and swaps in the server id", async () => {
     await renderBoard();
-    fireEvent.click(screen.getByText("New card"));
+    fireEvent.click(screen.getByText("New collection"));
     expect(screen.getByTestId("mode").textContent).toBe("new");
     fireEvent.click(screen.getByText("Add react filter"));
     fireEvent.click(screen.getByText("Save"));
 
     expect(dialog()).toBeTruthy();
-    expect(screen.getByText("Save as new card")).toBeTruthy();
+    expect(screen.getByText("Save as new collection")).toBeTruthy();
     expect(screen.getByText("1 filter · 0 links")).toBeTruthy();
     // Empty names can't be saved.
     expect((within(dialog()).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
@@ -149,7 +149,7 @@ describe("card create / save / edit flow", () => {
 
   it("edits an existing card: prefilled name, updated filters, PATCH to the same id", async () => {
     await renderBoard();
-    fireEvent.click(screen.getByText("New card"));
+    fireEvent.click(screen.getByText("New collection"));
     fireEvent.click(screen.getByText("Add react filter"));
     fireEvent.click(screen.getByText("Save"));
     fireEvent.change(nameInput(), { target: { value: "React" } });
@@ -162,7 +162,7 @@ describe("card create / save / edit flow", () => {
     fireEvent.click(screen.getByText("Add docs filter"));
     fireEvent.click(screen.getByText("Save"));
 
-    expect(screen.getByText("Update card")).toBeTruthy();
+    expect(screen.getByText("Update collection")).toBeTruthy();
     expect(nameInput().value).toBe("React");
     fireEvent.change(nameInput(), { target: { value: "React docs" } });
     await act(async () => { fireEvent.submit(dialog()); });
@@ -176,7 +176,7 @@ describe("card create / save / edit flow", () => {
 
   it("can save an edited search as a new card, leaving the original untouched", async () => {
     await renderBoard();
-    fireEvent.click(screen.getByText("New card"));
+    fireEvent.click(screen.getByText("New collection"));
     fireEvent.click(screen.getByText("Add react filter"));
     fireEvent.click(screen.getByText("Save"));
     fireEvent.change(nameInput(), { target: { value: "React" } });
@@ -195,7 +195,7 @@ describe("card create / save / edit flow", () => {
 
   it("Escape in the dialog backs out without saving", async () => {
     await renderBoard();
-    fireEvent.click(screen.getByText("New card"));
+    fireEvent.click(screen.getByText("New collection"));
     fireEvent.click(screen.getByText("Save"));
     fireEvent.keyDown(nameInput(), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -207,7 +207,7 @@ describe("card create / save / edit flow", () => {
     api.failCreate = true;
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await renderBoard();
-    fireEvent.click(screen.getByText("New card"));
+    fireEvent.click(screen.getByText("New collection"));
     fireEvent.click(screen.getByText("Save"));
     fireEvent.change(nameInput(), { target: { value: "Offline card" } });
     await act(async () => { fireEvent.submit(dialog()); });

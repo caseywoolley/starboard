@@ -45,8 +45,9 @@ export function useSearchSession(opts: Options) {
   const closeSaveModal = useCallback(() => dispatch({ kind: "closeSaveModal" }), []);
   const reset = useCallback(() => dispatch({ kind: "reset" }), []);
 
-  const save = useCallback(async (name: string) => {
-    const payload = buildSavePayload(state, name);
+  /** `tokens` overrides the session's tokens (e.g. freshly committed typed text). */
+  const save = useCallback(async (name: string, tokens?: OmnibarToken[]) => {
+    const payload = buildSavePayload(tokens ? { ...state, tokens } : state, name);
     if (state.editingId) await onUpdate(state.editingId, payload);
     else await onCreate(payload);
     dispatch({ kind: "reset" });
@@ -54,8 +55,8 @@ export function useSearchSession(opts: Options) {
 
   // While editing an existing card, keep it untouched and save the current
   // filters as a brand-new card instead.
-  const saveAsNew = useCallback(async (name: string) => {
-    await onCreate(buildSavePayload(state, name));
+  const saveAsNew = useCallback(async (name: string, tokens?: OmnibarToken[]) => {
+    await onCreate(buildSavePayload(tokens ? { ...state, tokens } : state, name));
     dispatch({ kind: "reset" });
   }, [state, onCreate]);
 
