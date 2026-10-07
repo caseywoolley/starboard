@@ -39,6 +39,9 @@ UI foundation — link management interface, facet rating components, infinite s
 - [x] Local-first data layer (`src/lib/data.ts`) — synchronous DB access, zero loading spinners
 - [x] Starboard Context (`src/lib/starboard-context.tsx`) — global state, optimistic mutations with rollback, global skeleton on cold boot
 - [x] Dead code removal (TanStack Query, unused components, next-auth, motion)
+- [x] Bulk Starmarks import (chunked inserts, unique link+facet index, summary response; 4.7k items in ~27 queries)
+- [x] Dashboard polish: drag collections onto tabs, free placement, per-collection view toggles, Show menu, in-app confirms
+- [x] Background color tint, live filter-value suggestions, smooth boot reveal + dashboard/search fade
 - [x] Favicon route hardened: public in `src/proxy.ts`, no filesystem writes, `sharp` declared, always 200 image/png with generated fallback + cache headers (tests in `route.test.ts`)
 - [x] Perf pass: parallel preload + IndexedDB boot, JSON-string IDB snapshot, shared subscriptions, memoized cards, lazy dnd-kit/overlays
 - [x] Card create/save/edit flow: `N`/`/`/`Mod+K` focus search, `Mod+S` save, double-click card to edit, "Save as new", unsaved-changes guard (tests in `card-flow.test.tsx`)
