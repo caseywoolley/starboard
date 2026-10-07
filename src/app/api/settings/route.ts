@@ -70,12 +70,21 @@ export async function PATCH(request: NextRequest) {
       "glassOpacity",
       "glassBlur",
       "glassShadow",
+      "dashboards",
     ] as const;
 
     for (const field of allowedFields) {
       if (body[field] !== undefined) {
         updates[field] = body[field];
       }
+    }
+    if (updates.dashboards !== undefined) {
+      const pages = Array.isArray(updates.dashboards) ? updates.dashboards : [];
+      const clean = pages
+        .filter((d: any) => d && typeof d.id === "string" && typeof d.name === "string")
+        .map((d: any) => ({ id: d.id.slice(0, 64), name: d.name.trim().slice(0, 60) || "Untitled" }));
+      if (clean.length === 0) return NextResponse.json({ error: "dashboards must list at least one page" }, { status: 400 });
+      updates.dashboards = clean;
     }
 
     if (Object.keys(updates).length === 0) {

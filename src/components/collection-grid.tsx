@@ -43,6 +43,8 @@ export const CollectionGrid = memo(function CollectionGrid({
   glass,
   gridWidth,
   gridCols,
+  rowHeight = ROW_HEIGHT,
+  maxRows = Infinity,
   collectionLayouts,
   saveLayoutDebounced,
   linksReady,
@@ -56,6 +58,9 @@ export const CollectionGrid = memo(function CollectionGrid({
   glass: GlassTheme;
   gridWidth: number;
   gridCols: number;
+  /** Row height; a fixed page passes viewport-height / maxRows. */
+  rowHeight?: number;
+  maxRows?: number;
   collectionLayouts: LayoutItem[];
   saveLayoutDebounced: (layout: Layout) => void;
   linksReady: boolean;
@@ -143,7 +148,8 @@ export const CollectionGrid = memo(function CollectionGrid({
       width={gridWidth || 1200}
       gridConfig={{
         cols: gridCols,
-        rowHeight: ROW_HEIGHT,
+        rowHeight,
+        maxRows,
         margin: [GRID_MARGIN, GRID_MARGIN],
         containerPadding: [0, 0],
       }}

@@ -32,6 +32,8 @@ export type CollectionRecord = {
   displaySettings: DisplaySettings;
   omnibarTokens: OmnibarToken[];
   layoutPosition: LayoutPosition | null;
+  /** Dashboard page; null/unknown → first page. */
+  dashboardId?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -60,6 +62,7 @@ export type SettingsRecord = {
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  dashboards?: Array<{ id: string; name: string }> | null;
   /** Present on server rows; local synthetic rows may omit it. */
   updatedAt?: string;
 };

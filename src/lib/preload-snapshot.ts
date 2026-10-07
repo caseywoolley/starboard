@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { links, smartCollections, facetDefinitions, linkFacets, userSettings, domainFavicons } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { ensureDashboards } from "@/lib/dashboards-server";
 
 function normalizeJson(val: unknown): unknown {
   return typeof val === "string" ? JSON.parse(val) : val;
@@ -46,6 +47,24 @@ export async function buildPreloadSnapshot(userId: string) {
     }).from(domainFavicons).where(eq(domainFavicons.userId, userId)).execute(),
   ]);
 
+  let settings: typeof settingsRow | null = settingsRow ?? null;
+  if (!settings?.dashboards) {
+    const migrated = await ensureDashboards(userId, allCollections).catch((e) => {
+      console.error("[preload] dashboard migration failed:", e);
+      return null;
+    });
+    if (migrated) {
+      settings = settings ? { ...settings, dashboards: migrated.dashboards } : null;
+      for (const c of allCollections) {
+        const p = migrated.placements[c.id];
+        if (p) Object.assign(c, { dashboardId: p.dashboardId, layoutPosition: p.layoutPosition });
+      }
+      if (!settings) {
+        settings = (await db.select().from(userSettings).where(eq(userSettings.userId, userId)).execute())[0] ?? null;
+      }
+    }
+  }
+
   return {
     links: allLinks,
     collections: allCollections.map((c) => ({
@@ -57,7 +76,7 @@ export async function buildPreloadSnapshot(userId: string) {
     })),
     facets: allFacets,
     linkFacets: allLinkFacets,
-    settings: settingsRow ?? null,
+    settings,
     domainFavicons: allDomainFavicons.map((d) => ({ ...d, faviconData: null })),
   };
 }

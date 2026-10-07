@@ -12,6 +12,7 @@ import {
 } from "react";
 import type { FilterRules, DisplaySettings, LayoutPosition } from "@/types";
 import type { OmnibarToken } from "@/types/omnibar";
+import type { Dashboard } from "@/lib/dashboards";
 import {
   initCollections,
   hydrateLinks,
@@ -49,6 +50,7 @@ export type SmartCollection = {
   displaySettings: DisplaySettings;
   omnibarTokens: OmnibarToken[];
   layoutPosition: LayoutPosition | null;
+  dashboardId: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -59,6 +61,8 @@ export type CreateCollectionPayload = {
   displaySettings: DisplaySettings;
   omnibarTokens?: OmnibarToken[];
   description?: string | null;
+  dashboardId?: string | null;
+  layoutPosition?: LayoutPosition | null;
 };
 
 export type UpdateCollectionPayload = {
@@ -67,6 +71,7 @@ export type UpdateCollectionPayload = {
   displaySettings?: DisplaySettings;
   omnibarTokens?: OmnibarToken[];
   description?: string | null;
+  dashboardId?: string | null;
 };
 
 export type SettingsData = {
@@ -77,6 +82,7 @@ export type SettingsData = {
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  dashboards?: Dashboard[] | null;
 };
 
 export type Facet = {
@@ -125,6 +131,7 @@ function settingsToData(s: SettingsRecord | null): SettingsData | null {
     glassOpacity: s.glassOpacity,
     glassBlur: s.glassBlur,
     glassShadow: s.glassShadow,
+    dashboards: s.dashboards ?? null,
   };
 }
 
@@ -156,11 +163,19 @@ function mergeSettings(
   const s = server ?? null;
   if (!l) return s;
   if (!s) return l;
-  if (isDefaultSettings(s) && !isDefaultSettings(l)) return l;
-  if (isDefaultSettings(l) && !isDefaultSettings(s)) return s;
-  const lu = l.updatedAt ? new Date(l.updatedAt).getTime() : 0;
-  const su = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
-  return su > lu && lu > 0 ? s : l;
+  const pick = (): SettingsRecord => {
+    if (isDefaultSettings(s) && !isDefaultSettings(l)) return l;
+    if (isDefaultSettings(l) && !isDefaultSettings(s)) return s;
+    const lu = l.updatedAt ? new Date(l.updatedAt).getTime() : 0;
+    const su = s.updatedAt ? new Date(s.updatedAt).getTime() : 0;
+    return su > lu && lu > 0 ? s : l;
+  };
+  const winner = pick();
+  // Pages are created server-side (legacy board migration) even when the theme
+  // row from this device wins, so never let a row without pages drop them.
+  const other = winner === l ? s : l;
+  if (winner.dashboards == null && other?.dashboards != null) return { ...winner, dashboards: other.dashboards };
+  return winner;
 }
 
 function collectionToData(c: any): SmartCollection {
@@ -172,6 +187,7 @@ function collectionToData(c: any): SmartCollection {
     displaySettings: c.displaySettings,
     omnibarTokens: Array.isArray(c.omnibarTokens) ? c.omnibarTokens : [],
     layoutPosition: c.layoutPosition,
+    dashboardId: c.dashboardId ?? null,
     createdAt: new Date(c.createdAt),
     updatedAt: new Date(c.updatedAt),
   };
@@ -604,7 +620,8 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       filterRules: payload.filterRules,
       displaySettings: payload.displaySettings,
       omnibarTokens: payload.omnibarTokens ?? [],
-      layoutPosition: null,
+      layoutPosition: payload.layoutPosition ?? null,
+      dashboardId: payload.dashboardId ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -630,6 +647,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         displaySettings: local?.displaySettings ?? payload.displaySettings,
         omnibarTokens: local?.omnibarTokens ?? payload.omnibarTokens ?? [],
         layoutPosition: local?.layoutPosition ?? created.layoutPosition ?? null,
+        dashboardId: local?.dashboardId ?? created.dashboardId ?? null,
         createdAt: created.createdAt ? new Date(created.createdAt * 1000 || created.createdAt).toISOString() : now,
         updatedAt: now,
       });
@@ -648,6 +666,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       if (payload.filterRules !== undefined) draft.filterRules = payload.filterRules;
       if (payload.displaySettings !== undefined) draft.displaySettings = payload.displaySettings;
       if (payload.omnibarTokens !== undefined) draft.omnibarTokens = payload.omnibarTokens;
+      if (payload.dashboardId !== undefined) draft.dashboardId = payload.dashboardId;
       draft.updatedAt = new Date().toISOString();
     });
     persistEssentialsToLocalStorage();

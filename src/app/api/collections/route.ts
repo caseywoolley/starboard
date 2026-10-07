@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
-  const { name, description, filterRules, displaySettings, layoutPosition, omnibarTokens } = body;
+  const { name, description, filterRules, displaySettings, layoutPosition, omnibarTokens, dashboardId } = body;
 
   if (!name || !filterRules) {
     return NextResponse.json(
@@ -28,6 +28,7 @@ export async function POST(request: NextRequest) {
       filterRules,
       displaySettings: displaySettings ?? DEFAULT_DISPLAY_SETTINGS,
       layoutPosition: layoutPosition ?? null,
+      dashboardId: typeof dashboardId === "string" ? dashboardId : null,
       omnibarTokens: Array.isArray(omnibarTokens) ? omnibarTokens : [],
     })
     .returning()

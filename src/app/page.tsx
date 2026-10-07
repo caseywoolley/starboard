@@ -18,8 +18,15 @@ import { useSearchSession } from "@/hooks/use-search-session";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
-import { CollectionGrid, GRID_MARGIN, COL_UNIT, REFERENCE_COLS } from "@/components/collection-grid";
-import { resolveBoardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
+import { CollectionGrid, GRID_MARGIN } from "@/components/collection-grid";
+import { resolveBoardShortcut, resolveDashboardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
+import { DashboardTabs } from "@/components/dashboard-tabs";
+import {
+  PAGE_COLS, PAGE_ROWS, dashboardOf, findFreeSpot, fitToPage, getDashboards, nextDashboardName, type Dashboard,
+} from "@/lib/dashboards";
+import type { CreateCollectionPayload } from "@/lib/starboard-context";
+
+const ACTIVE_DASHBOARD_KEY = "sb-active-dashboard";
 
 // Overlays are not needed for first paint; they load at idle (or on first use)
 // so their code — including the Unsplash picker — stays out of the boot bundle.
@@ -60,12 +67,63 @@ export default function Home() {
 
   const linkFacetVersion = useSyncExternalStore(subscribeLinkFacetChanges, getLinkFacetVersion, getLinkFacetVersion);
 
-  // Use context collections directly — mirroring them into local state added an
-  // extra render cycle on every change for no benefit.
-  const collections = queryCollections;
+  // ── Dashboards: fixed pages; the board shows only the active page's cards.
+  const dashboards = useMemo(() => getDashboards(settingsData), [settingsData]);
+  const dashboardsRef = useRef(dashboards);
+  dashboardsRef.current = dashboards;
+  const [storedDashboardId, setStoredDashboardId] = useState<string | null>(null);
+  useEffect(() => { setStoredDashboardId(localStorage.getItem(ACTIVE_DASHBOARD_KEY)); }, []);
+  const activeDashboardId = dashboards.some((d) => d.id === storedDashboardId) ? storedDashboardId! : dashboards[0].id;
+  const selectDashboard = useCallback((id: string) => {
+    setStoredDashboardId(id);
+    localStorage.setItem(ACTIVE_DASHBOARD_KEY, id);
+  }, []);
+  const collections = useMemo(
+    () => queryCollections.filter((c) => dashboardOf(c, dashboards) === activeDashboardId),
+    [queryCollections, dashboards, activeDashboardId],
+  );
+  const cardCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of queryCollections) { const d = dashboardOf(c, dashboards); counts[d] = (counts[d] ?? 0) + 1; }
+    return counts;
+  }, [queryCollections, dashboards]);
 
   const [dragLayouts, setDragLayouts] = useState<LayoutItem[] | null>(null);
-  useEffect(() => { setDragLayouts(null); }, [queryCollections]);
+  useEffect(() => { setDragLayouts(null); }, [queryCollections, activeDashboardId]);
+
+  const createDashboard = useCallback((): Dashboard => {
+    const page = { id: crypto.randomUUID(), name: nextDashboardName(dashboards) };
+    saveSettings({ dashboards: [...dashboards, page] });
+    selectDashboard(page.id);
+    return page;
+  }, [dashboards, saveSettings, selectDashboard]);
+  const renameDashboard = useCallback((id: string, name: string) => {
+    saveSettings({ dashboards: dashboards.map((d) => (d.id === id ? { ...d, name } : d)) });
+  }, [dashboards, saveSettings]);
+  const deleteDashboard = useCallback((id: string) => {
+    if (dashboards.length <= 1) return;
+    const page = dashboards.find((d) => d.id === id);
+    const cards = queryCollections.filter((c) => dashboardOf(c, dashboards) === id);
+    const message = cards.length
+      ? `Delete "${page?.name}" and its ${cards.length} card${cards.length === 1 ? "" : "s"}? Your links are kept.`
+      : `Delete "${page?.name}"?`;
+    if (!window.confirm(message)) return;
+    for (const c of cards) deleteCollection(c.id);
+    const rest = dashboards.filter((d) => d.id !== id);
+    saveSettings({ dashboards: rest });
+    if (id === activeDashboardId) selectDashboard(rest[Math.max(0, dashboards.findIndex((d) => d.id === id) - 1)].id);
+  }, [dashboards, queryCollections, deleteCollection, saveSettings, activeDashboardId, selectDashboard]);
+
+  // New cards land in the first free spot of the active page, or on a new page when it's full.
+  const placementRef = useRef({ collections, activeDashboardId, createDashboard });
+  placementRef.current = { collections, activeDashboardId, createDashboard };
+  const createCard = useCallback(async (payload: CreateCollectionPayload) => {
+    const { collections: onPage, activeDashboardId: pageId, createDashboard: addPage } = placementRef.current;
+    const taken = onPage.flatMap((c) => (c.layoutPosition ? [c.layoutPosition] : []));
+    const spot = findFreeSpot(taken);
+    const dashboardId = spot ? pageId : addPage().id;
+    await createCollection({ ...payload, dashboardId, layoutPosition: spot ?? findFreeSpot([])! });
+  }, [createCollection]);
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [showSettings, setShowSettings] = useState(false);
@@ -102,7 +160,7 @@ export default function Home() {
       const c = collectionsCollection.get(id);
       return c ? { id: c.id, name: c.name, omnibarTokens: c.omnibarTokens ?? [] } : null;
     }, []),
-    onCreate: useCallback(async (payload) => { await createCollection(payload); }, [createCollection]),
+    onCreate: createCard,
     onUpdate: useCallback(async (id, payload) => { await updateCollection(id, payload); }, [updateCollection]),
   });
 
@@ -189,11 +247,22 @@ export default function Home() {
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
 
-  const gridCols = gridWidth > 0
-    ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / COL_UNIT))
-    : REFERENCE_COLS;
-  const gridColsRef = useRef(gridCols);
-  gridColsRef.current = gridCols;
+  // A page is always PAGE_COLS × PAGE_ROWS cells stretched to the viewport, so it never scrolls.
+  const gridCols = PAGE_COLS;
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [pageHeight, setPageHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = pageRef.current;
+    if (!el) return;
+    const update = () => { if (el.clientHeight > 0) setPageHeight(el.clientHeight); };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [collections.length === 0]);
+  const rowHeight = pageHeight > 0
+    ? Math.max(20, (pageHeight - GRID_MARGIN * (PAGE_ROWS - 1)) / PAGE_ROWS)
+    : 48;
 
   useEffect(() => {
     if (!settingsData) return;
@@ -234,6 +303,12 @@ export default function Home() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
+      const pageIndex = resolveDashboardShortcut({ key: e.key, code: e.code, altKey: e.altKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }, shortcutCtxRef.current);
+      if (pageIndex !== null) {
+        const page = dashboardsRef.current[pageIndex];
+        if (page) { e.preventDefault(); selectDashboard(page.id); }
+        return;
+      }
       const action = resolveBoardShortcut(
         { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, typing: isTypingTarget(e.target) },
         shortcutCtxRef.current,
@@ -258,7 +333,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [focusOmnibar, session.openSaveModal, session.requestExit, session.cancelExit]);
+  }, [focusOmnibar, session.openSaveModal, session.requestExit, session.cancelExit, selectDashboard]);
 
   const handleOmnibarChange = useCallback(
     ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
@@ -321,38 +396,17 @@ export default function Home() {
   );
 
   const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
-    if (col.layoutPosition) {
-      const scale = gridCols / REFERENCE_COLS;
-      return {
-        i: col.id,
-        x: Math.round(col.layoutPosition.x * scale),
-        y: col.layoutPosition.y,
-        w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
-        h: col.layoutPosition.h,
-        minW: 1,
-        minH: 2,
-      };
-    }
-    return {
-      i: col.id,
-      x: (i * 3) % gridCols,
-      y: Math.floor((i * 3) / gridCols) * 3,
-      w: Math.min(3, gridCols),
-      h: 3,
-      minW: 1,
-      minH: 2,
-    };
+    const box = col.layoutPosition
+      ? fitToPage(col.layoutPosition)
+      : fitToPage({ x: (i * 6) % gridCols, y: Math.floor((i * 6) / gridCols) * 5, w: 6, h: 5 });
+    return { i: col.id, ...box, minW: 2, minH: 2 };
   }), [collections, gridCols]);
 
   const collectionLayouts = dragLayouts ?? computedLayouts;
 
   const saveLayoutDebounced = useCallback(
     (layout: Layout) => {
-      const scale = gridColsRef.current / REFERENCE_COLS;
-      const updates = layout.map((l) => ({
-        id: l.i,
-        layoutPosition: { x: Math.round(l.x / scale), y: l.y, w: Math.max(1, Math.round(l.w / scale)), h: l.h },
-      }));
+      const updates = layout.map((l) => ({ id: l.i, layoutPosition: fitToPage(l) }));
 
       setDragLayouts([...layout]);
 
@@ -551,7 +605,20 @@ export default function Home() {
         </header>
 
         {/* Spacer for fixed header — tracks wrapped/mobile height */}
-        <div className="shrink-0" style={{ height: headerHeight + 78 }} />
+        <div className="shrink-0 flex items-end px-8 pb-3" style={{ height: headerHeight + 78 }}>
+          {!searchMode && (
+            <DashboardTabs
+              dashboards={dashboards}
+              activeId={activeDashboardId}
+              glass={glass}
+              cardCounts={cardCounts}
+              onSelect={selectDashboard}
+              onCreate={createDashboard}
+              onRename={renameDashboard}
+              onDelete={deleteDashboard}
+            />
+          )}
+        </div>
 
         {/* Search mode — results scroll under the header and fade out before
             reaching the search bar (mask), instead of being clipped at a hard edge. */}
@@ -593,7 +660,8 @@ export default function Home() {
             </div>
           </main>
         ) : (
-          <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main className={`flex-1 min-h-0 px-8 pb-6 overflow-hidden ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+           <div ref={pageRef} className="h-full" data-testid="dashboard-page">
             <CollectionGrid
               collections={collections}
               onEdit={handleEditCollection}
@@ -601,6 +669,8 @@ export default function Home() {
               glass={glass}
               gridWidth={gridWidth}
               gridCols={gridCols}
+              rowHeight={rowHeight}
+              maxRows={PAGE_ROWS}
               collectionLayouts={collectionLayouts}
               saveLayoutDebounced={saveLayoutDebounced}
               linksReady={linksReady}
@@ -608,6 +678,7 @@ export default function Home() {
               onEditLink={setEditingLinkId}
               onLinkContextMenu={handleLinkContextMenu}
             />
+           </div>
           </main>
         )}
       </div>

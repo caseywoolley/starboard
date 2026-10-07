@@ -219,6 +219,8 @@ const bootstrapStatements: string[] = [
   'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS display_settings JSONB NOT NULL DEFAULT \'{"viewMode":"icons","showFavicon":true,"showTitle":true,"showDescription":true,"showRating":true,"showDates":true,"showVisitCount":true,"showSource":false,"showTags":true}\'::jsonb',
   'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS layout_position JSONB',
   'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS omnibar_tokens JSONB NOT NULL DEFAULT \'[]\'::jsonb',
+  'ALTER TABLE smart_collections ADD COLUMN IF NOT EXISTS dashboard_id TEXT',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS dashboards JSONB',
   'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS background_image TEXT',
   'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS background_overlay_opacity INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS background_blur INTEGER NOT NULL DEFAULT 0',

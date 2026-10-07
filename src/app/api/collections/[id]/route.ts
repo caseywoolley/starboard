@@ -55,6 +55,7 @@ export async function PATCH(
     "layoutPosition",
     "omnibarTokens",
     "isPinned",
+    "dashboardId",
   ] as const;
 
   for (const field of allowedFields) {
