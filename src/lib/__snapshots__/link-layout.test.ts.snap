@@ -1,0 +1,71 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`named combinations > everything: stable shape across views and sizes 1`] = `
+{
+  "card/lg": "text:grid:start:top:footer:241",
+  "card/md": "text:grid:start:inline:footer:151",
+  "card/sm": "text:grid:start:inline:footer:116",
+  "masonry/lg": "text:columns:start:top:footer:auto",
+  "masonry/md": "text:columns:start:top:footer:auto",
+  "masonry/sm": "text:columns:start:inline:footer:auto",
+  "row/lg": "text:rows:start:inline:below:110",
+  "row/md": "text:rows:start:inline:below:81",
+  "row/sm": "text:rows:start:inline:trailing:56",
+}
+`;
+
+exports[`named combinations > favicon + name: stable shape across views and sizes 1`] = `
+{
+  "card/lg": "text:grid:start:top:-:112",
+  "card/md": "text:grid:start:inline:-:54",
+  "card/sm": "text:grid:start:inline:-:31",
+  "masonry/lg": "text:columns:start:top:-:auto",
+  "masonry/md": "text:columns:start:top:-:auto",
+  "masonry/sm": "text:columns:start:inline:-:auto",
+  "row/lg": "text:rows:start:inline:-:48",
+  "row/md": "text:rows:start:inline:-:36",
+  "row/sm": "text:rows:start:inline:-:29",
+}
+`;
+
+exports[`named combinations > favicon + visited + rating: stable shape across views and sizes 1`] = `
+{
+  "card/lg": "meta:grid:center:stack:stack:116",
+  "card/md": "meta:grid:center:stack:stack:93",
+  "card/sm": "meta:grid:center:stack:stack:74",
+  "masonry/lg": "meta:grid:center:stack:stack:116",
+  "masonry/md": "meta:grid:center:stack:stack:93",
+  "masonry/sm": "meta:grid:center:stack:stack:74",
+  "row/lg": "meta:rows:start:inline:inline:48",
+  "row/md": "meta:rows:start:inline:inline:36",
+  "row/sm": "meta:rows:start:inline:inline:28",
+}
+`;
+
+exports[`named combinations > favicon only: stable shape across views and sizes 1`] = `
+{
+  "card/lg": "glyph:grid:center:stack:-:78",
+  "card/md": "glyph:grid:center:stack:-:54",
+  "card/sm": "glyph:grid:center:stack:-:38",
+  "masonry/lg": "glyph:grid:center:stack:-:78",
+  "masonry/md": "glyph:grid:center:stack:-:54",
+  "masonry/sm": "glyph:grid:center:stack:-:38",
+  "row/lg": "glyph:grid:center:stack:-:78",
+  "row/md": "glyph:grid:center:stack:-:54",
+  "row/sm": "glyph:grid:center:stack:-:38",
+}
+`;
+
+exports[`named combinations > name + added: stable shape across views and sizes 1`] = `
+{
+  "card/lg": "text:grid:start:-:footer:87",
+  "card/md": "text:grid:start:-:footer:74",
+  "card/sm": "text:grid:start:-:footer:48",
+  "masonry/lg": "text:columns:start:-:footer:auto",
+  "masonry/md": "text:columns:start:-:footer:auto",
+  "masonry/sm": "text:columns:start:-:footer:auto",
+  "row/lg": "text:rows:start:-:trailing:41",
+  "row/md": "text:rows:start:-:trailing:34",
+  "row/sm": "text:rows:start:-:trailing:29",
+}
+`;

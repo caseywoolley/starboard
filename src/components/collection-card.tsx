@@ -1,11 +1,10 @@
 "use client";
 
-import { memo, useRef, useState, useEffect } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { memo, useRef, useState, useEffect, useCallback, useMemo } from "react";
 import type { DisplaySettings, FilterRules } from "@/types";
-import { getSize } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
-import { LinkItem, getLinkItemHeight, SIZE_SCALES } from "@/components/link-item";
+import { LinkFlow } from "@/components/link-flow";
+import { layoutFromDisplay } from "@/lib/link-layout";
 
 type CollectionData = {
   id: string;
@@ -51,7 +50,7 @@ export const CollectionCard = memo(function CollectionCard({
   const totalCount = totalCountProp ?? links.length;
 
   const ds = collection.displaySettings;
-  const isList = ds.viewMode === "list";
+  const isList = useMemo(() => layoutFromDisplay(ds).flow === "rows", [ds]);
 
   // Prefer the global centralized glass theme when provided.
   // This makes light/dark + opacity + blur + shadow consistent everywhere.
@@ -71,11 +70,8 @@ export const CollectionCard = memo(function CollectionCard({
 
   const displayTotal = totalCount;
 
-  const sizeKey = getSize(ds);
-  const scale = SIZE_SCALES[sizeKey];
-
-  // Virtual scroll setup
   const scrollRef = useRef<HTMLDivElement>(null);
+  const getScrollElement = useCallback(() => scrollRef.current, []);
   const [contentWidth, setContentWidth] = useState(0);
 
   useEffect(() => {
@@ -90,22 +86,11 @@ export const CollectionCard = memo(function CollectionCard({
     return () => ro.disconnect();
   }, []);
 
-  const gap = isList ? 0 : 2;
-  const padding = isList ? 0 : 12;
-
-  const minCardWidth = (ds.showTitle || ds.showDescription || ds.showRating) ? 160 : scale.favicon + 24;
-  const columns = isList ? 1 : Math.max(1, Math.floor((contentWidth - padding * 2 + gap) / (minCardWidth + gap)));
-
-  const rowHeight = getLinkItemHeight(ds);
-
-  const virtualizer = useVirtualizer({
-    count: Math.max(1, Math.ceil(previewLinks.length / columns)),
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight + (gap || 0),
-    overscan: 2,
-  });
-
-  const virtualItems = virtualizer.getVirtualItems();
+  const gap = isList ? 0 : 6;
+  const padding = isList ? 0 : 8;
+  const flowWidth = Math.max(0, contentWidth - padding * 2);
+  const layout = useMemo(() => layoutFromDisplay(ds, { width: flowWidth || undefined, gap }), [ds, flowWidth, gap]);
+  const leadSize = layout.lead?.size ?? 16;
 
   const shimmerGradient = isLight
     ? "linear-gradient(90deg, rgba(0,0,0,0.04) 25%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.04) 75%)"
@@ -118,7 +103,7 @@ export const CollectionCard = memo(function CollectionCard({
         {Array.from({ length: skeletonCount }).map((_, i) => (
           isList ? (
               <div key={i} className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: `1px solid ${glass!.dividerColor}` }}>
-                <div className="rounded-sm animate-shimmer" style={{ width: `${scale.favicon}px`, height: `${scale.favicon}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+                <div className="rounded-sm animate-shimmer" style={{ width: `${leadSize}px`, height: `${leadSize}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
               <div className="flex-1 space-y-1">
                 <div className="animate-shimmer h-3 rounded" style={{ width: `${60 + Math.random() * 30}%`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
                 <div className="animate-shimmer h-2 rounded" style={{ width: `${40 + Math.random() * 20}%`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
@@ -127,7 +112,7 @@ export const CollectionCard = memo(function CollectionCard({
           ) : (
             <div key={i} className="p-2">
               <div className="flex items-center gap-1.5 p-2 rounded-lg" style={{ background: glass!.cardItemBg, border: `1px solid ${glass!.cardItemBorder}` }}>
-                <div className="rounded-sm animate-shimmer" style={{ width: `${scale.favicon}px`, height: `${scale.favicon}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
+                <div className="rounded-sm animate-shimmer" style={{ width: `${leadSize}px`, height: `${leadSize}px`, backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
                 <div className="animate-shimmer h-3 rounded flex-1" style={{ backgroundImage: shimmerGradient, backgroundSize: "200% 100%" }} />
               </div>
             </div>
@@ -211,49 +196,18 @@ export const CollectionCard = memo(function CollectionCard({
             <span className="text-[12px]" style={{ color: isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.5)" }}>No matching links</span>
           </div>
         ) : (
-          <div style={{ height: `${virtualizer.getTotalSize()}px`, position: "relative" }}>
-            {virtualItems.map((virtualRow) => {
-              const rowIndex = virtualRow.index;
-              const start = rowIndex * columns;
-              const rowItems = previewLinks.slice(start, start + columns);
-              const isLastRow = start + columns >= previewLinks.length;
-
-              if (isList) {
-                return (
-                  <div key={rowIndex} data-index={rowIndex}
-                    style={{ position: "absolute", top: 0, left: 0, width: "100%", height: `${rowHeight}px`, boxSizing: "border-box", overflow: "hidden", transform: `translateY(${virtualRow.start}px)` }}>
-                    <LinkItem
-                      link={rowItems[0]}
-                      display={ds}
-                      glass={glass!}
-                      onRatingChange={onRatingChange ?? noopRating}
-                      onEdit={onEditLink}
-                      onContextMenu={onLinkContextMenu}
-                    />
-                  </div>
-                );
-              }
-
-              return (
-                <div key={rowIndex} data-index={rowIndex}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", height: `${rowHeight + (gap || 0)}px`, boxSizing: "border-box", transform: `translateY(${virtualRow.start}px)` }}>
-                  <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: `${gap}px`, padding: `0 ${padding}px`, paddingBottom: isLastRow ? padding : 0, height: "100%", boxSizing: "border-box" }}>
-                    {rowItems.map(link => (
-                      <LinkItem
-                        key={link.id}
-                        link={link}
-                        display={ds}
-                        glass={glass!}
-                        onRatingChange={onRatingChange ?? noopRating}
-                        onEdit={onEditLink}
-                        onContextMenu={onLinkContextMenu}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <LinkFlow
+            links={previewLinks}
+            layout={layout}
+            glass={glass!}
+            getScrollElement={getScrollElement}
+            width={flowWidth}
+            gap={gap}
+            padding={padding}
+            onRatingChange={onRatingChange ?? noopRating}
+            onEditLink={onEditLink}
+            onLinkContextMenu={onLinkContextMenu}
+          />
         )}
       </div>
     </div>

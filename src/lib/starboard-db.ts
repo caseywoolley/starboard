@@ -575,6 +575,15 @@ export function getLinkFacetsForLink(linkId: string): LinkFacetRecord[] {
   return linkFacetsByLinkId!.get(linkId) ?? [];
 }
 
+export function getLinkTagCount(linkId: string): number {
+  ensureIndexes();
+  const facets = linkFacetsByLinkId!.get(linkId);
+  if (!facets) return 0;
+  let n = 0;
+  for (const lf of facets) if (tagDefIds!.has(lf.facetDefinitionId)) n++;
+  return n;
+}
+
 function getLinkTags(linkId: string): string[] {
   ensureIndexes();
   const facets = linkFacetsByLinkId!.get(linkId) ?? [];
