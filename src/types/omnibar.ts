@@ -77,9 +77,11 @@ export type DisplayElement =
   | "all"
   | "favicon"
   | "title"
+  | "url"
   | "description"
   | "rating"
   | "dates"
+  | "visited"
   | "visits"
   | "source"
   | "tags";

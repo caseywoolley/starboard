@@ -7,9 +7,11 @@ import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 const DISPLAY_ELEMENT_KEYS: Record<Exclude<DisplayElement, "all">, keyof DisplaySettings> = {
   favicon: "showFavicon",
   title: "showTitle",
+  url: "showUrl",
   description: "showDescription",
   rating: "showRating",
   dates: "showDates",
+  visited: "showLastVisited",
   visits: "showVisitCount",
   source: "showSource",
   tags: "showTags",

@@ -56,6 +56,9 @@ export type DisplaySettings = {
   showVisitCount: boolean;
   showSource: boolean;
   showTags: boolean;
+  showUrl?: boolean;
+  /** Last-visited date; `showDates` is the date added. */
+  showLastVisited?: boolean;
   size?: "sm" | "md" | "lg";
   /** @deprecated Use size instead */
   faviconSize?: "sm" | "md" | "lg";

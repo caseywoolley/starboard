@@ -20,9 +20,11 @@ export type OmnibarParam = {
 const ELEMENT_OPTIONS: OmnibarParamOption[] = [
   { value: "favicon", label: "Favicon" },
   { value: "title", label: "Title" },
+  { value: "url", label: "URL" },
   { value: "description", label: "Description" },
   { value: "rating", label: "Rating" },
-  { value: "dates", label: "Dates" },
+  { value: "dates", label: "Date added" },
+  { value: "visited", label: "Date visited" },
   { value: "visits", label: "Visits" },
   { value: "source", label: "Source" },
   { value: "tags", label: "Tags" },
@@ -174,7 +176,7 @@ export function paramToToken(param: OmnibarParam, rawValue: string): OmnibarToke
     case "show":
     case "hide": {
       const parts = splitValues(value).map((v) => v.toLowerCase());
-      const valid: DisplayElement[] = ["all", "favicon", "title", "description", "rating", "dates", "visits", "source", "tags"];
+      const valid: DisplayElement[] = ["all", "favicon", "title", "url", "description", "rating", "dates", "visited", "visits", "source", "tags"];
       const elements = parts.filter((p): p is DisplayElement => valid.includes(p as DisplayElement));
       if (elements.length === 0) return null;
       const token: DisplayElementsToken = {
