@@ -699,6 +699,7 @@ export default function Home() {
         {/* Spacer for fixed header — tracks wrapped/mobile height */}
         <div className="shrink-0 flex items-end px-8 pb-3" style={{ height: headerHeight + 78 }}>
           {!searchMode && (
+            <div className="sb-view-fade">
             <DashboardTabs
               dashboards={dashboards}
               activeId={activeDashboardId}
@@ -710,12 +711,13 @@ export default function Home() {
               onDelete={requestDeleteDashboard}
               dropTarget={dropTarget}
             />
+            </div>
           )}
         </div>
 
         {/* Search mode — results scroll under the header and fade out before
             reaching the search bar (mask), instead of being clipped at a hard edge. */}
-        <div className={`absolute inset-0 z-10 ${searchMode ? '' : 'hidden'}`}>
+        <div data-testid="search-view" className={`sb-view-fade absolute inset-0 z-10 ${searchMode ? '' : 'hidden'}`}>
           <DashboardResultsList
             results={searchResults}
             hasSearched={hasSearched}
@@ -733,7 +735,7 @@ export default function Home() {
             Switching dashboard ↔ search is a pure visibility toggle: no remount,
             no virtualizer/grid-layout teardown, no preview re-query. */}
         {collections.length === 0 ? (
-          <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main className={`sb-view-fade flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
             <div className="flex flex-col items-center justify-center h-[60vh]">
               <button
                 type="button"
@@ -753,7 +755,7 @@ export default function Home() {
             </div>
           </main>
         ) : (
-          <main data-testid="dashboard-main" className={`flex-1 min-h-0 px-8 pb-6 overflow-hidden ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main data-testid="dashboard-main" className={`sb-view-fade flex-1 min-h-0 px-8 pb-6 overflow-hidden ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
            <div ref={pageRef} className="h-full" data-testid="dashboard-page">
             <CollectionGrid
               collections={collections}
