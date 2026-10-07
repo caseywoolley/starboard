@@ -359,9 +359,9 @@ export async function importStarmarks(fileContent: string, userId: string, datab
       if (col.rating) {
         filterRules.ratingFilters = [
           {
-            facetName: RATING_FACET_NAME,
-            min: col.rating.start > 0 ? ratingMap[col.rating.start] : undefined,
-            max: col.rating.end > 0 ? ratingMap[col.rating.end] : undefined,
+            facetName: "rating",
+            min: col.rating.start > 0 ? col.rating.start : undefined,
+            max: col.rating.end > 0 ? col.rating.end : undefined,
           },
         ];
       }

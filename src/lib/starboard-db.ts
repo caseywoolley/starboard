@@ -568,8 +568,10 @@ function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBound
     for (const rf of filters.ratingFilters) {
       const linkRating = getLinkRating(link.id, rf.facetName);
       if (linkRating === null) return false;
-      if (rf.min !== undefined && linkRating < rf.min) return false;
-      if (rf.max !== undefined && linkRating > rf.max) return false;
+      const min = starBound(rf.min);
+      const max = starBound(rf.max);
+      if (min !== undefined && linkRating < min) return false;
+      if (max !== undefined && linkRating > max) return false;
     }
   }
 
@@ -601,7 +603,17 @@ function getLinkTags(linkId: string): string[] {
     .filter(Boolean);
 }
 
+/** The generic "rating" facet name (what typed `rating:` filters produce). */
+const GENERIC_RATING = "rating";
+
+/**
+ * Star rating (0-5) a rating filter compares against. The generic "rating"
+ * name means "the link's rating" whatever the facet is called (imports use
+ * "Starmarks Rating") and honors user overrides; unrated links count as 0 so
+ * `rating:0` finds them. Other names target that specific rating facet.
+ */
 function getLinkRating(linkId: string, facetName: string): number | null {
+  if (!facetName || facetName.toLowerCase() === GENERIC_RATING) return getLinkRatingValue(linkId);
   ensureIndexes();
   const facets = linkFacetsByLinkId!.get(linkId) ?? [];
   const lf = facets.find((f) => {
@@ -610,6 +622,12 @@ function getLinkRating(linkId: string, facetName: string): number | null {
   });
   if (!lf || lf.numericValue === null) return null;
   return Math.round(lf.numericValue / RATING_SCALE);
+}
+
+/** Saved filters from older imports stored bounds on the 0-100 scale. */
+function starBound(n: number | undefined): number | undefined {
+  if (n === undefined) return undefined;
+  return n > 5 ? Math.round(n / RATING_SCALE) : n;
 }
 
 /** Filter + sort + slice WITHOUT enrichment. Callers that render rows should
