@@ -408,3 +408,23 @@ input, textarea, select {
 .search-result-link:hover {
   background: var(--search-card-item-hover-bg, transparent) !important;
 }
+
+/* First paint: the app fades in once theme, data and background are ready
+   (see useBootReveal), collections staggering in just behind it. */
+.sb-bg-layer { transition: opacity 400ms ease-out; }
+.sb-boot { opacity: 0; }
+.sb-boot.sb-boot-in { opacity: 1; transition: opacity 280ms ease-out; }
+.sb-boot-in .collection-grid-item { animation: sb-boot-item 320ms ease-out both; }
+.sb-boot-in .collection-grid-item:nth-child(2) { animation-delay: 40ms; }
+.sb-boot-in .collection-grid-item:nth-child(3) { animation-delay: 80ms; }
+.sb-boot-in .collection-grid-item:nth-child(4) { animation-delay: 120ms; }
+.sb-boot-in .collection-grid-item:nth-child(5) { animation-delay: 150ms; }
+.sb-boot-in .collection-grid-item:nth-child(n + 6) { animation-delay: 180ms; }
+@keyframes sb-boot-item {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-bg-layer, .sb-boot.sb-boot-in { transition: none; }
+  .sb-boot-in .collection-grid-item { animation: none; }
+}

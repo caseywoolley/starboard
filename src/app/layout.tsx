@@ -34,7 +34,7 @@ const SB_SCRIPT = `(function(){try{var s=localStorage.getItem("sb-settings");var
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}>
+    <html lang="en" suppressHydrationWarning style={{ background: "#0b0e14" }} className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}>
       <body className="min-h-full flex">
         <div aria-hidden="true" style={{ display: "none" }}
           dangerouslySetInnerHTML={{ __html: "<script>" + SB_SCRIPT + "<\/script>" }}

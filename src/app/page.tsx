@@ -27,6 +27,7 @@ import {
 } from "@/lib/dashboards";
 import type { CreateCollectionPayload } from "@/lib/starboard-context";
 import { isDisplayControlToken, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
+import { useBootReveal } from "@/hooks/use-boot-reveal";
 
 const ACTIVE_DASHBOARD_KEY = "sb-active-dashboard";
 
@@ -505,6 +506,7 @@ export default function Home() {
       ? `rgba(255, 255, 255, ${overlayAmount})` 
       : 'transparent';
 
+  const { revealed, bgReady } = useBootReveal(collections.length > 0 || linksReady);
   const bgBlur = pendingBg.backgroundBlur ?? 0;
   const tintStrength = pendingBg.backgroundTintStrength ?? 0;
   const glassOpacity = pendingGlass.opacity ?? 75;
@@ -524,6 +526,7 @@ export default function Home() {
     <div className="relative w-full h-screen overflow-hidden" style={{ background: "var(--sb-bg-deep)" }}>
       {/* Shared SVG defs for star rating gradients (one per document) */}
       <StarRatingDefs />
+      <div className="sb-bg-layer fixed inset-0 z-0 pointer-events-none" style={{ opacity: bgReady ? 1 : 0 }}>
       {/* Background image */}
       <div
         suppressHydrationWarning
@@ -546,9 +549,10 @@ export default function Home() {
           style={{ background: pendingBg.backgroundTintColor, opacity: (tintStrength / 100) * 0.85 }}
         />
       )}
+      </div>
 
       {/* Content */}
-      <div className="relative z-10 h-full flex flex-col">
+      <div className={`sb-boot relative z-10 h-full flex flex-col ${revealed ? "sb-boot-in" : ""}`} data-revealed={revealed || undefined}>
         {/* Header — fixed, always visible */}
         <header
           ref={headerRef}
