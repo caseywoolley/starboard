@@ -81,8 +81,9 @@ export async function PATCH(request: NextRequest) {
     if (updates.dashboards !== undefined) {
       const pages = Array.isArray(updates.dashboards) ? updates.dashboards : [];
       const clean = pages
-        .filter((d: any) => d && typeof d.id === "string" && typeof d.name === "string")
-        .map((d: any) => ({ id: d.id.slice(0, 64), name: d.name.trim().slice(0, 60) || "Untitled" }));
+        .filter((d: unknown): d is { id: string; name: string } =>
+          !!d && typeof (d as { id?: unknown }).id === "string" && typeof (d as { name?: unknown }).name === "string")
+        .map((d) => ({ id: d.id.slice(0, 64), name: d.name.trim().slice(0, 60) || "Untitled" }));
       if (clean.length === 0) return NextResponse.json({ error: "dashboards must list at least one page" }, { status: 400 });
       updates.dashboards = clean;
     }

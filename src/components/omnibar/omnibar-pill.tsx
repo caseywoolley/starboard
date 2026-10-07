@@ -162,7 +162,6 @@ function PillEditor({
   const [valueSel, setValueSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const committedRef = useRef(false);
-  useEffect(() => { setValueSel(0); }, [draft]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -224,6 +223,7 @@ function PillEditor({
       parts[parts.length === 0 ? 0 : parts.length - 1] = opt.value;
       const joined = parts.join(", ");
       setDraft(joined + ", ");
+      setValueSel(0);
       inputRef.current?.focus();
     } else {
       commit(opt.value);

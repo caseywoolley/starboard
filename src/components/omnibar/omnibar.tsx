@@ -85,7 +85,6 @@ export function Omnibar({
   );
   // The top suggestion is highlighted by default; arrowing marks an explicit choice.
   const [keyNavigated, setKeyNavigated] = useState(false);
-  useEffect(() => { setKeySel(0); setKeyNavigated(false); }, [keySuggestions]);
 
   // Insert a new editing pill for a chosen key (empty value)
   const insertKey = useCallback((param: OmnibarParam) => {
@@ -100,7 +99,11 @@ export function Omnibar({
     inputRef.current?.blur();
   }, []);
 
-  const handleInputChange = useCallback((value: string) => setInputValue(value), []);
+  const handleInputChange = useCallback((value: string) => {
+    setInputValue(value);
+    setKeySel(0);
+    setKeyNavigated(false);
+  }, []);
 
   // Enter on plain input: key:value shorthand or free text -> token
   const handleParse = useCallback(() => {
