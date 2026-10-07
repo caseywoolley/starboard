@@ -42,6 +42,10 @@ UI foundation — link management interface, facet rating components, infinite s
 - [x] Favicon route hardened: public in `src/proxy.ts`, no filesystem writes, `sharp` declared, always 200 image/png with generated fallback + cache headers (tests in `route.test.ts`)
 - [x] Perf pass: parallel preload + IndexedDB boot, JSON-string IDB snapshot, shared subscriptions, memoized cards, lazy dnd-kit/overlays
 - [x] Card create/save/edit flow: `N`/`/`/`Mod+K` focus search, `Mod+S` save, double-click card to edit, "Save as new", unsaved-changes guard (tests in `card-flow.test.tsx`)
+- [x] Search bar as combo box: Tab accepts highlighted suggestion (input + pills), natural-language pills (`omnibar-natural.ts`), AND-by-default tag pills with an OR toggle (`FilterRules.tagGroups`), view/size segmented controls
+- [x] Rules-based link layout (`link-layout.ts`) for row/card/masonry × S/M/L × every field combination; true column masonry
+- [x] Search results scroll under the header and fade before the search bar
+- [x] Dashboards: fixed 24×12 non-scrolling pages with tabs (Alt+1–9), `user_settings.dashboards` + `smart_collections.dashboard_id`, one-time legacy board migration on preload
 
 ## Key Architectural Decisions
 | Date | Decision | Context |
@@ -55,6 +59,8 @@ UI foundation — link management interface, facet rating components, infinite s
 | 2026-05-08 | Optimistic mutations with rollback in Starboard Context | Local state always in sync with SQLite; errors surface gracefully |
 | 2026-10-07 | Staging host is `starboard-staging.vercel.app` | Replaces `starboard-smoky.vercel.app`; dashboard redirect URLs updated separately |
 | 2026-10-07 | `/api/favicon/<domain>` never fails | Neon cache → Google → generated PNG fallback; custom icons served privately |
+| 2026-10-07 | Dashboards are fixed pages, not a scrolling board | 24 cols × 12 rows stretched to the viewport; page list in settings (local-first LWW), card→page via `dashboard_id` |
+| 2026-10-07 | Tag pills AND by default; OR via `tagGroups` | Saved rules without `tagGroups` keep their legacy any-of `tags` meaning |
 | 2026-10-07 | Dev-only auth bypass (`STARBOARD_DEV_AUTH_BYPASS=1`) | Local runs without Clerk keys; ignored when `NODE_ENV=production` |
 
 ## File Map
