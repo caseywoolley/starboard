@@ -1,6 +1,9 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { DisplaySettings } from "@/types/index";
+import type { DisplayElement } from "@/types/omnibar";
+import { SHOW_FIELDS, shownElements } from "@/lib/display-tokens";
 
 const VIEWS: Array<{ value: DisplaySettings["viewMode"]; label: string; icon: React.ReactNode }> = [
   {
@@ -26,16 +29,29 @@ const SIZES: Array<{ value: NonNullable<DisplaySettings["size"]>; label: string;
   { value: "lg", label: "L", name: "Large" },
 ];
 
-export function OmnibarDisplayControls({ display, onSet, isLight }: {
+function palette(isLight?: boolean) {
+  return {
+    on: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)",
+    fgOn: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.95)",
+    fgOff: isLight ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.5)",
+    track: isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.06)",
+  };
+}
+
+export function OmnibarDisplayControls({ display, onSet, onSetShown, isLight, testIdPrefix = "", sizeClassName = "" }: {
   display: DisplaySettings;
   onSet: (setting: "viewMode" | "size", value: string) => void;
+  /** When set, a "Show" menu toggles which link details are displayed. */
+  onSetShown?: (elements: DisplayElement[]) => void;
   isLight?: boolean;
+  /** Distinguishes test ids when several control sets are on screen. */
+  testIdPrefix?: string;
+  /** Extra classes for the size group (e.g. hide it on narrow collection headers). */
+  sizeClassName?: string;
 }) {
-  const on = isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)";
-  const fgOn = isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.95)";
-  const fgOff = isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.45)";
-  const track = isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.06)";
+  const { on, fgOn, fgOff, track } = palette(isLight);
   const segment = (active: boolean): React.CSSProperties => ({ background: active ? on : "transparent", color: active ? fgOn : fgOff });
+  const size = display.size ?? display.faviconSize ?? "sm";
 
   return (
     <div className="flex items-center gap-1.5 shrink-0" onMouseDown={(e) => e.preventDefault()}>
@@ -48,7 +64,7 @@ export function OmnibarDisplayControls({ display, onSet, isLight }: {
             aria-checked={display.viewMode === v.value}
             aria-label={v.label}
             title={v.label}
-            data-testid={`view-${v.value}`}
+            data-testid={`${testIdPrefix}view-${v.value}`}
             onClick={() => onSet("viewMode", v.value)}
             className="w-6 h-5 flex items-center justify-center rounded cursor-pointer transition-colors"
             style={segment(display.viewMode === v.value)}
@@ -57,24 +73,124 @@ export function OmnibarDisplayControls({ display, onSet, isLight }: {
           </button>
         ))}
       </div>
-      <div role="radiogroup" aria-label="Size" className="flex rounded-md p-0.5" style={{ background: track }}>
+      <div role="radiogroup" aria-label="Size" className={`flex rounded-md p-0.5 ${sizeClassName}`} style={{ background: track }}>
         {SIZES.map((s) => (
           <button
             key={s.value}
             type="button"
             role="radio"
-            aria-checked={display.size === s.value}
+            aria-checked={size === s.value}
             aria-label={s.name}
             title={s.name}
-            data-testid={`size-${s.value}`}
+            data-testid={`${testIdPrefix}size-${s.value}`}
             onClick={() => onSet("size", s.value)}
             className="w-5 h-5 flex items-center justify-center rounded text-[10px] font-semibold cursor-pointer transition-colors"
-            style={segment(display.size === s.value)}
+            style={segment(size === s.value)}
           >
             {s.label}
           </button>
         ))}
       </div>
+      {onSetShown && <ShowMenu display={display} onSetShown={onSetShown} isLight={isLight} />}
+    </div>
+  );
+}
+
+function ShowMenu({ display, onSetShown, isLight }: {
+  display: DisplaySettings;
+  onSetShown: (elements: DisplayElement[]) => void;
+  isLight?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { on, fgOn, fgOff, track } = palette(isLight);
+  const shown = shownElements(display);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey, true); };
+  }, [open]);
+
+  const toggle = (el: (typeof SHOW_FIELDS)[number]["element"]) =>
+    onSetShown(shown.includes(el) ? shown.filter((e) => e !== el) : [...shown, el]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="show-fields"
+        title="Choose which link details to show"
+        onClick={() => setOpen((o) => !o)}
+        className="h-6 pl-2 pr-1.5 flex items-center gap-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors"
+        style={{ background: open ? on : track, color: open ? fgOn : fgOff }}
+      >
+        Show
+        <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 3.5 5 6.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label="Show link details"
+          data-testid="show-menu"
+          className="absolute right-0 top-full mt-2 z-50 w-48 rounded-xl p-1.5 border"
+          style={{
+            background: isLight ? "#ffffff" : "#111620",
+            borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+            textShadow: "none",
+          }}
+        >
+          {SHOW_FIELDS.map((f) => {
+            const checked = shown.includes(f.element);
+            return (
+              <button
+                key={f.element}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={checked}
+                data-testid={`show-${f.element}`}
+                onClick={() => toggle(f.element)}
+                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
+                style={{ color: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.9)", ["--show-hover" as string]: track }}
+              >
+                <span
+                  aria-hidden
+                  className="w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border"
+                  style={{
+                    background: checked ? "#3b82f6" : "transparent",
+                    borderColor: checked ? "#3b82f6" : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
+                  }}
+                >
+                  {checked && (
+                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="#fff" strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  )}
+                </span>
+                {f.label}
+              </button>
+            );
+          })}
+          <div className="h-px my-1" style={{ background: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)" }} />
+          <button
+            type="button"
+            onClick={() => onSetShown(SHOW_FIELDS.map((f) => f.element))}
+            className="w-full px-2 py-1 rounded-lg text-left text-[11px] cursor-pointer"
+            style={{ color: fgOff }}
+          >
+            Show all
+          </button>
+        </div>
+      )}
     </div>
   );
 }

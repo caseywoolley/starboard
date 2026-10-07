@@ -1,6 +1,7 @@
 import type { OmnibarToken, SortField, DisplayElement, DisplayElementsToken } from "@/types/omnibar";
 import type { FilterRules, DisplaySettings, LinkSource } from "@/types/index";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
+import { isDisplayControlToken } from "@/lib/display-tokens";
 
 // Maps each addressable display element to its DisplaySettings flag.
 // `all` is handled specially and not part of this map.
@@ -79,13 +80,13 @@ export function compileTokens(
   const textQueries: string[] = [];
 
   const tagGroups: string[][] = [];
-  // View settings render as controls rather than pills, so they never sit
+  // View/show settings render as controls rather than pills, so they never sit
   // "between" two pills for AND/OR purposes.
   let prevPill: OmnibarToken | undefined;
 
   for (const token of tokens) {
     const prev = prevPill;
-    if (token.type !== "view-setting") prevPill = token;
+    if (!isDisplayControlToken(token)) prevPill = token;
     switch (token.type) {
       case "text-search":
         if (token.field === "global") {

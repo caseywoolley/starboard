@@ -5,6 +5,8 @@ import type { DisplaySettings, FilterRules } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
 import { LinkFlow } from "@/components/link-flow";
 import { layoutFromDisplay } from "@/lib/link-layout";
+import { OmnibarDisplayControls } from "@/components/omnibar/omnibar-display-controls";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 type CollectionData = {
   id: string;
@@ -30,7 +32,9 @@ export const CollectionCard = memo(function CollectionCard({
   onRatingChange,
   onEditLink,
   onLinkContextMenu,
+  onDisplayChange,
 }: {
+  onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
   collection: CollectionData;
   onEdit: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -47,6 +51,8 @@ export const CollectionCard = memo(function CollectionCard({
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
   const previewLinks = links;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const closeConfirm = useCallback(() => setConfirmDelete(false), []);
   const totalCount = totalCountProp ?? links.length;
 
   const ds = collection.displaySettings;
@@ -125,8 +131,8 @@ export const CollectionCard = memo(function CollectionCard({
   return (
     <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${blurValue}px)`, WebkitBackdropFilter: `blur(${blurValue}px)` }}>
       <div
-        className="collection-drag-handle flex items-center justify-between px-4 py-3"
-        title="Drag to move · double-click to edit"
+        className="@container collection-drag-handle flex items-center justify-between gap-1 px-4 py-2.5"
+        title="Drag to move (drop on a dashboard tab to move it there) · double-click to edit"
         onDoubleClick={() => onEdit(collection.id)}
         style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
@@ -141,13 +147,28 @@ export const CollectionCard = memo(function CollectionCard({
             {displayTotal}
           </span>
         </div>
+        {onDisplayChange && (
+          <div
+            className="collection-no-drag ml-auto flex items-center cursor-default @max-[300px]:hidden"
+            onDoubleClick={(e) => e.stopPropagation()}
+            data-testid="card-display-controls"
+          >
+            <OmnibarDisplayControls
+              display={ds}
+              onSet={(setting, value) => onDisplayChange(collection.id, setting, value)}
+              isLight={isLight}
+              testIdPrefix="card-"
+              sizeClassName="@max-[400px]:hidden"
+            />
+          </div>
+        )}
         <button
           type="button"
-          title="Edit card filters"
-          aria-label={`Edit card ${collection.name}`}
+          title="Edit collection filters"
+          aria-label={`Edit collection ${collection.name}`}
           data-testid="edit-card"
           onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
-          className="sb-hover-btn p-1 rounded-md transition-colors shrink-0 ml-auto"
+          className={`collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0 ${onDisplayChange ? "ml-1 @max-[300px]:ml-auto" : "ml-auto"}`}
           style={{
             "--hbg": "transparent",
             "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
@@ -163,15 +184,14 @@ export const CollectionCard = memo(function CollectionCard({
         {onDelete && (
           <button
             type="button"
-            title="Delete card"
-            aria-label={`Delete card ${collection.name}`}
+            title="Delete collection"
+            aria-label={`Delete collection ${collection.name}`}
+            data-testid="delete-card"
             onClick={(e) => {
               e.stopPropagation();
-              if (window.confirm(`Delete "${collection.name}"? This cannot be undone.`)) {
-                onDelete(collection.id);
-              }
+              setConfirmDelete(true);
             }}
-            className="sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+            className="collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0"
             style={{
               "--hbg": "transparent",
               "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
@@ -187,6 +207,16 @@ export const CollectionCard = memo(function CollectionCard({
           </button>
         )}
       </div>
+      {onDelete && glass && (
+        <ConfirmDialog
+          open={confirmDelete}
+          title="Delete collection?"
+          message={<>&ldquo;{collection.name}&rdquo; will be removed from your dashboard. Your links are kept.</>}
+          glass={glass}
+          onCancel={closeConfirm}
+          onConfirm={() => { setConfirmDelete(false); onDelete(collection.id); }}
+        />
+      )}
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar" style={{ background: cardContentBg }}>
         {!linksReady ? (
