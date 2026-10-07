@@ -299,6 +299,17 @@ input, textarea, select {
   height: 100%;
 }
 
+/* While a card is dragged/resized: no text selection anywhere, and the page
+   may show the card outside its bounds (e.g. over a dashboard tab). */
+.sb-dragging,
+.sb-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.sb-dragging [data-testid="dashboard-main"] {
+  overflow: visible !important;
+}
+
 /* === Collection Card Resize === */
 /* Hide all resize handle visual indicators (never show on hover) */
 .collection-grid .react-grid-item > .react-resizable-handle,

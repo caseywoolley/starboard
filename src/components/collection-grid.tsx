@@ -6,7 +6,7 @@ import {
   type Layout,
   type LayoutItem,
 } from "react-grid-layout";
-import { absoluteStrategy } from "react-grid-layout/core";
+import { absoluteStrategy, noCompactor } from "react-grid-layout/core";
 import { CollectionCard } from "@/components/collection-card";
 import type { GlassTheme } from "@/lib/glass-theme";
 import {
@@ -36,6 +36,23 @@ export const COL_UNIT = 64;
 export const REFERENCE_COLS = 24;
 export const ROW_HEIGHT = 80;
 
+/** No auto-compaction (cards stay where they are dropped) and no pushing other
+ *  cards out of the way, so nothing can be shoved past the bottom of the page. */
+const FREE_PLACEMENT = { ...noCompactor, preventCollision: true };
+
+export type DragPoint = { x: number; y: number } | null;
+
+function pointOf(e: Event): DragPoint {
+  const t = (e as TouchEvent).changedTouches?.[0] ?? (e as MouseEvent);
+  return typeof t?.clientX === "number" ? { x: t.clientX, y: t.clientY } : null;
+}
+
+/** While a card is dragged or resized, nothing on the page may get text-selected. */
+function setDragging(on: boolean) {
+  document.documentElement.classList.toggle("sb-dragging", on);
+  if (on) window.getSelection()?.removeAllRanges();
+}
+
 export const CollectionGrid = memo(function CollectionGrid({
   collections,
   onEdit,
@@ -51,7 +68,15 @@ export const CollectionGrid = memo(function CollectionGrid({
   onRatingChange,
   onEditLink,
   onLinkContextMenu,
+  onCardDrag,
+  onCardDrop,
+  onDisplayChange,
 }: {
+  /** Pointer position while a card is dragged (for dashboard-tab drop targets). */
+  onCardDrag?: (id: string, point: DragPoint) => void;
+  /** Return true when the drop was handled elsewhere (e.g. moved to another dashboard). */
+  onCardDrop?: (id: string, point: DragPoint) => boolean;
+  onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
   collections: any[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -153,11 +178,19 @@ export const CollectionGrid = memo(function CollectionGrid({
         margin: [GRID_MARGIN, GRID_MARGIN],
         containerPadding: [0, 0],
       }}
-      dragConfig={{ handle: ".collection-drag-handle" }}
+      dragConfig={{ handle: ".collection-drag-handle", cancel: ".collection-no-drag" }}
       resizeConfig={{ handles: ["n", "s", "e", "w", "ne", "nw", "se", "sw"] }}
+      compactor={FREE_PLACEMENT}
       layout={collectionLayouts}
-      onDragStop={(layout) => saveLayoutDebounced(layout)}
-      onResizeStop={(layout) => saveLayoutDebounced(layout)}
+      onDragStart={() => setDragging(true)}
+      onDrag={(_l, _o, item, _p, e) => { if (item) onCardDrag?.(item.i, pointOf(e)); }}
+      onDragStop={(layout, _o, item, _p, e) => {
+        setDragging(false);
+        if (item && onCardDrop?.(item.i, pointOf(e))) return;
+        saveLayoutDebounced(layout);
+      }}
+      onResizeStart={() => setDragging(true)}
+      onResizeStop={(layout) => { setDragging(false); saveLayoutDebounced(layout); }}
       positionStrategy={absoluteStrategy}
     >
       {cards.map(({ key, collection, previewLinks, totalCount }) => (
@@ -173,6 +206,7 @@ export const CollectionGrid = memo(function CollectionGrid({
               onRatingChange={onRatingChange}
               onEditLink={onEditLink}
               onLinkContextMenu={onLinkContextMenu}
+              onDisplayChange={onDisplayChange}
             />
         </div>
       ))}

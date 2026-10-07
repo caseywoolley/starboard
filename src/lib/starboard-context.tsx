@@ -72,6 +72,7 @@ export type UpdateCollectionPayload = {
   omnibarTokens?: OmnibarToken[];
   description?: string | null;
   dashboardId?: string | null;
+  layoutPosition?: LayoutPosition | null;
 };
 
 export type SettingsData = {
@@ -667,6 +668,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       if (payload.displaySettings !== undefined) draft.displaySettings = payload.displaySettings;
       if (payload.omnibarTokens !== undefined) draft.omnibarTokens = payload.omnibarTokens;
       if (payload.dashboardId !== undefined) draft.dashboardId = payload.dashboardId;
+      if (payload.layoutPosition !== undefined) draft.layoutPosition = payload.layoutPosition;
       draft.updatedAt = new Date().toISOString();
     });
     persistEssentialsToLocalStorage();
