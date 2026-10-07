@@ -69,6 +69,7 @@ export const DashboardResultsList = memo(function DashboardResultsList({
   const flowWidth = Math.max(0, containerWidth - sidePad * 2);
   const layout = useMemo(() => layoutFromDisplay(display, { width: flowWidth || undefined, gap }), [display, flowWidth, gap]);
 
+  const itemPad = isRows ? 0 : 3;
   const itemStyle = useMemo<React.CSSProperties>(() => {
     const o = glass.opacity;
     return {
@@ -78,9 +79,9 @@ export const DashboardResultsList = memo(function DashboardResultsList({
       border: `1px solid ${glass.isLight ? `rgba(0,0,0,${Math.min(0.15, o * 0.2)})` : `rgba(255,255,255,${Math.min(0.1, o * 0.13)})`}`,
       boxShadow: `0 4px 16px rgba(0,0,0,${glass.isLight ? glass.shadowValue * 0.3 : glass.shadowValue})`,
       borderRadius: 12,
-      padding: isRows ? 0 : 3,
+      padding: itemPad,
     };
-  }, [glass, isRows]);
+  }, [glass, itemPad]);
 
   const hasResults = hasSearched && results.length > 0;
   const mask = topInset > 0 ? resultsFadeMask(topInset) : undefined;
@@ -104,6 +105,7 @@ export const DashboardResultsList = memo(function DashboardResultsList({
             padding={sidePad}
             rowGap={gap}
             itemStyle={itemStyle}
+            itemChrome={2 * itemPad + 2}
             onRatingChange={onRatingChange}
             onEditLink={onEditLink}
             onLinkContextMenu={onLinkContextMenu}

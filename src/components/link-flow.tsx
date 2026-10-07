@@ -21,6 +21,8 @@ type LinkFlowProps = {
   rowGap?: number;
   /** Optional surface wrapped around each item (floating search results). */
   itemStyle?: React.CSSProperties;
+  /** Vertical px the `itemStyle` surface adds (border + padding), so the item keeps its full height. */
+  itemChrome?: number;
   onRatingChange: (linkId: string, rating: number) => void;
   onEditLink?: (linkId: string) => void;
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
@@ -51,7 +53,7 @@ function VirtualFlow(props: LinkFlowProps) {
   const { links, layout, width, gap, padding, rowGap = 0, getScrollElement } = props;
   const isRows = layout.flow === "rows";
   const columns = isRows ? 1 : columnsFor(layout, width, gap);
-  const itemH = layout.height ?? 0;
+  const itemH = (layout.height ?? 0) + (props.itemStyle ? props.itemChrome ?? 0 : 0);
   const step = isRows ? itemH + rowGap : itemH + gap;
 
   const virtualizer = useVirtualizer({
