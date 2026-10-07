@@ -1,8 +1,11 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { isPublicApiRequest, isPublicPage } from "@/lib/public-routes";
+import { AUTH_BYPASS_USER_ID } from "@/lib/auth-bypass";
 
-export default clerkMiddleware(async (auth, req) => {
+const passthrough = () => NextResponse.next();
+
+export default AUTH_BYPASS_USER_ID ? passthrough : clerkMiddleware(async (auth, req) => {
   const { pathname } = req.nextUrl;
   if (isPublicPage(pathname)) return;
 

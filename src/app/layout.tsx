@@ -3,17 +3,19 @@ import { DM_Sans, JetBrains_Mono, Shrikhand } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { StarboardProvider } from "@/lib/starboard-context";
+import { AUTH_BYPASS_USER_ID } from "@/lib/auth-bypass";
 
 const dmSans = DM_Sans({
   variable: "--font-dm-sans",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
   weight: ["400", "500"],
+  preload: false,
 });
 
 const shrikhand = Shrikhand({
@@ -37,9 +39,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <div aria-hidden="true" style={{ display: "none" }}
           dangerouslySetInnerHTML={{ __html: "<script>" + SB_SCRIPT + "<\/script>" }}
         />
-        <ClerkProvider>
+        {AUTH_BYPASS_USER_ID ? (
           <StarboardProvider>{children}</StarboardProvider>
-        </ClerkProvider>
+        ) : (
+          <ClerkProvider>
+            <StarboardProvider>{children}</StarboardProvider>
+          </ClerkProvider>
+        )}
       </body>
     </html>
   );
