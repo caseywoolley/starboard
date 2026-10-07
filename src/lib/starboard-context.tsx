@@ -235,14 +235,41 @@ function getServerSnapshot(): Snapshot {
 // before any React code runs. This is synchronous — sub-ms for 10-50 collections.
 let essentialsReady = false;
 try {
-  console.log("[sb] init starting");
   initCollections();
   if (typeof window !== "undefined") {
     essentialsReady = hydrateEssentialsFromLocalStorage();
   }
-  console.log("[sb] init done, essentialsFromLS:", essentialsReady);
 } catch (e) {
   console.error("[sb] init FAILED", e);
+}
+
+// The network preload and the IndexedDB read are independent, so both start
+// as soon as this module evaluates — before React hydrates — instead of the
+// fetch waiting behind the IndexedDB open + read.
+async function fetchPreloadText(): Promise<string> {
+  let res = await fetch("/api/preload");
+  if (res.status === 401) {
+    // Clerk's __session JWT lives ~60s; on a stale tab the first request can
+    // race the client-side refresh. One delayed retry covers that window.
+    await new Promise((r) => setTimeout(r, 800));
+    res = await fetch("/api/preload");
+  }
+  if (!res.ok) throw new Error(`preload HTTP ${res.status}`);
+  return res.text();
+}
+
+let bootPreload: Promise<string> | null = null;
+let bootCache: Promise<void> | null = null;
+if (typeof window !== "undefined" && typeof fetch === "function") {
+  bootPreload = fetchPreloadText();
+  bootPreload.catch(() => {});
+  bootCache = initPreloadCache();
+}
+
+function takeBootPreload(): Promise<string> {
+  const p = bootPreload ?? fetchPreloadText();
+  bootPreload = null;
+  return p;
 }
 
 export function StarboardProvider({ children }: { children: ReactNode }) {
@@ -256,7 +283,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     (async () => {
-      await initPreloadCache();
+      const preloadText = takeBootPreload();
+      preloadText.catch(() => {});
+      await (bootCache ?? initPreloadCache());
       if (cancelled) return;
 
       if (hasCachedPreloadData()) {
@@ -276,11 +305,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const res = await fetch("/api/preload");
-        if (!res.ok) {
-          throw new Error(`preload HTTP ${res.status}`);
-        }
-        const text = await res.text();
+        const text = await preloadText;
         if (cancelled) return;
 
         // Cheap content check: if the fresh payload is byte-identical to what
@@ -340,7 +365,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         }
 
         if (canReplaceLibrary) {
-          updatePreloadCache(data, freshHash).catch(() => {});
+          updatePreloadCache(data, freshHash, settingsSelected ? undefined : text).catch(() => {});
         } else {
           // Just refresh the cached settings (and hash) without touching the
           // authoritative local library rows.
@@ -590,17 +615,20 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (!res.ok) throw new Error(`create collection HTTP ${res.status}`);
       const created = await res.json();
-      // Swap temp id for server id.
-      collectionsCollection.delete(tempId);
+      if (!created?.id) throw new Error("create collection: response missing id");
+      // Swap temp id for server id, keeping any layout the user set meanwhile.
+      const local = collectionsCollection.get(tempId);
+      if (local) collectionsCollection.delete(tempId);
       collectionsCollection.insert({
         id: created.id,
-        name: created.name,
+        name: local?.name ?? created.name,
         description: created.description ?? null,
-        filterRules: payload.filterRules,
-        displaySettings: payload.displaySettings,
-        omnibarTokens: payload.omnibarTokens ?? [],
-        layoutPosition: created.layoutPosition ?? null,
+        filterRules: local?.filterRules ?? payload.filterRules,
+        displaySettings: local?.displaySettings ?? payload.displaySettings,
+        omnibarTokens: local?.omnibarTokens ?? payload.omnibarTokens ?? [],
+        layoutPosition: local?.layoutPosition ?? created.layoutPosition ?? null,
         createdAt: created.createdAt ? new Date(created.createdAt * 1000 || created.createdAt).toISOString() : now,
         updatedAt: now,
       });
@@ -637,23 +665,37 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteCollection = useCallback(async (id: string) => {
-    await fetch(`/api/collections/${id}`, { method: "DELETE" });
+    const prev = collectionsCollection.get(id);
+    if (!prev) return;
     collectionsCollection.delete(id);
     persistEssentialsToLocalStorage();
+    try {
+      const res = await fetch(`/api/collections/${id}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) throw new Error(`delete collection HTTP ${res.status}`);
+    } catch (e) {
+      console.error("[deleteCollection] failed, restoring", e);
+      if (!collectionsCollection.get(id)) collectionsCollection.insert(prev);
+      persistEssentialsToLocalStorage();
+    }
   }, []);
 
   const saveLayout = useCallback(async (updates: any[]) => {
-    await fetch("/api/collections/layout", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ layouts: updates }),
-    });
     for (const u of updates) {
+      if (!collectionsCollection.get(u.id)) continue;
       collectionsCollection.update(u.id, (draft) => {
         draft.layoutPosition = u.layoutPosition;
       });
     }
     persistEssentialsToLocalStorage();
+    try {
+      await fetch("/api/collections/layout", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ layouts: updates }),
+      });
+    } catch (e) {
+      console.error("[saveLayout] persist failed (kept local layout):", e);
+    }
   }, []);
 
   const saveSettings = useCallback(async (payload: any) => {

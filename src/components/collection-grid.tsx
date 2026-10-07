@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useSyncExternalStore } from "react";
+import { memo, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   ReactGridLayout,
   type Layout,
@@ -15,9 +15,21 @@ import {
   getLinkFacetVersion,
   getFacetStructureVersion,
   filtersUseRating,
+  subscribeLinksChanges,
+  getLinksVersion,
 } from "@/lib/starboard-db";
 
 import "react-grid-layout/css/styles.css";
+
+type CardEntry = {
+  key: string;
+  rulesKey: string;
+  displayKey: string;
+  dataKey: string;
+  collection: { id: string; name: string; filterRules: any; displaySettings: any };
+  previewLinks: any[];
+  totalCount: number;
+};
 
 export const GRID_MARGIN = 16;
 export const COL_UNIT = 64;
@@ -74,17 +86,34 @@ export const CollectionGrid = memo(function CollectionGrid({
     () => (anyCollectionUsesRating ? getLinkFacetVersion() : getFacetStructureVersion()),
     () => 0,
   );
+  const linksVersion = useSyncExternalStore(subscribeLinksChanges, getLinksVersion, () => 0);
 
+  // Card entries are reused across renders when nothing they depend on changed,
+  // so renaming or moving one card doesn't re-run every card's search, and the
+  // memoized CollectionCard skips re-rendering untouched cards.
+  const cacheRef = useRef(new Map<string, CardEntry>());
   const cards = useMemo(() => {
-    const result: Array<{
-      key: string;
-      collection: any;
-      previewLinks: any[];
-      totalCount: number;
-    }> = [];
+    const prev = cacheRef.current;
+    const next = new Map<string, CardEntry>();
     for (const col of collections) {
       const filterRules = typeof col.filterRules === "string" ? JSON.parse(col.filterRules) : (col.filterRules || null);
       const displaySettings = typeof col.displaySettings === "string" ? JSON.parse(col.displaySettings) : col.displaySettings;
+      const old = prev.get(col.id);
+      const rulesKey = JSON.stringify(filterRules);
+      const displayKey = JSON.stringify(displaySettings);
+      if (
+        old &&
+        old.rulesKey === rulesKey &&
+        old.dataKey === `${linksVersion}:${facetVersion}:${linksReady}`
+      ) {
+        const sameMeta = old.collection.name === col.name && old.displayKey === displayKey;
+        next.set(col.id, sameMeta ? old : {
+          ...old,
+          displayKey,
+          collection: { id: col.id, name: col.name, filterRules, displaySettings },
+        });
+        continue;
+      }
       let previewLinks: any[] = [];
       let totalCount = 0;
       try {
@@ -94,16 +123,19 @@ export const CollectionGrid = memo(function CollectionGrid({
           totalCount = linkResult.total;
         }
       } catch (e) {}
-      result.push({
+      next.set(col.id, {
         key: col.id,
+        rulesKey,
+        displayKey,
+        dataKey: `${linksVersion}:${facetVersion}:${linksReady}`,
         collection: { id: col.id, name: col.name, filterRules, displaySettings },
         previewLinks,
         totalCount,
       });
     }
-    return result;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collections, linksReady, facetVersion]);
+    cacheRef.current = next;
+    return [...next.values()];
+  }, [collections, linksReady, facetVersion, linksVersion]);
 
   return (
     <ReactGridLayout
@@ -128,7 +160,7 @@ export const CollectionGrid = memo(function CollectionGrid({
               collection={collection}
               links={previewLinks}
               totalCount={totalCount}
-               onEdit={(id) => onEdit(id)}
+              onEdit={onEdit}
               onDelete={onDelete}
               glass={glass}
               linksReady={linksReady}

@@ -352,6 +352,34 @@ export function notifyLinkFacetChange(linkId?: string) {
   _linkFacetListeners.forEach(cb => cb());
 }
 
+// Links-collection change signal, shared by every subscriber through a single
+// TanStack subscription (versions only advance while someone is listening).
+let _linksVersion = 0;
+const _linksListeners = new Set<() => void>();
+let _linksUnsub: (() => void) | null = null;
+
+export function getLinksVersion(): number {
+  return _linksVersion;
+}
+
+export function subscribeLinksChanges(callback: () => void): () => void {
+  _linksListeners.add(callback);
+  if (!_linksUnsub) {
+    const sub = linksCollection.subscribeChanges(() => {
+      _linksVersion++;
+      _linksListeners.forEach((cb) => cb());
+    });
+    _linksUnsub = () => sub.unsubscribe();
+  }
+  return () => {
+    _linksListeners.delete(callback);
+    if (_linksListeners.size === 0 && _linksUnsub) {
+      _linksUnsub();
+      _linksUnsub = null;
+    }
+  };
+}
+
 function ensureIndexes() {
   if (linkFacetsByLinkId) return;
   linkFacetsByLinkId = new Map();

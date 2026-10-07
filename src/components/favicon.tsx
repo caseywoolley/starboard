@@ -1,9 +1,37 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback, useSyncExternalStore, memo } from "react";
-import { FaviconManagerContent } from "@/components/favicon-manager";
+import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { getDomainFavicon, domainFaviconsCollection } from "@/lib/starboard-db";
+
+const FaviconManagerContent = dynamic(
+  () => import("@/components/favicon-manager").then((m) => m.FaviconManagerContent),
+  { ssr: false },
+);
+
+// One TanStack subscription fanned out to every mounted favicon. Hundreds of
+// icons each holding their own collection subscription made every favicon
+// write notify (and re-run snapshot reads for) every icon separately.
+const domainFaviconListeners = new Set<() => void>();
+let domainFaviconUnsub: (() => void) | null = null;
+
+function subscribeDomainFavicons(cb: () => void): () => void {
+  domainFaviconListeners.add(cb);
+  if (!domainFaviconUnsub) {
+    const sub = domainFaviconsCollection.subscribeChanges(() => {
+      domainFaviconListeners.forEach((l) => l());
+    });
+    domainFaviconUnsub = () => sub.unsubscribe();
+  }
+  return () => {
+    domainFaviconListeners.delete(cb);
+    if (domainFaviconListeners.size === 0 && domainFaviconUnsub) {
+      domainFaviconUnsub();
+      domainFaviconUnsub = null;
+    }
+  };
+}
 
 export function extractDomain(url: string): string | null {
   try {
@@ -68,11 +96,7 @@ export const FaviconImage = memo(function FaviconImage({
 
   // Read faviconData from TanStack DB for instant local paint
   const localFaviconData = useSyncExternalStore(
-    (cb) => {
-      // Re-render when domainFavicons collection changes
-      const unsub = domainFaviconsCollection.subscribeChanges(cb);
-      return () => { unsub.unsubscribe(); };
-    },
+    subscribeDomainFavicons,
     () => {
       if (!domain) return null;
       const rec = getDomainFavicon(domain);

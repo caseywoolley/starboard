@@ -2,24 +2,38 @@
 // Stores the full /api/preload response in IndexedDB so page refreshes
 // can hydrate TanStack DB collections before the API round-trip completes.
 // On first visit (no cache), the API fetch proceeds normally.
+//
+// The library snapshot is stored as its raw JSON string: structured-cloning a
+// string is a single memcpy, whereas cloning thousands of nested link objects
+// dominated both reads and writes. Settings live under their own key so a
+// settings save rewrites a few bytes instead of the whole library.
 
 const DB_NAME = "starboard-preload";
 const STORE_NAME = "preload";
 const DB_VERSION = 1;
+const LIBRARY_KEY = "v1";
+const SETTINGS_KEY = "settings";
 
-type PreloadCache = {
-  key: "v1";
-  data: any;
+type LibraryEntry = {
+  key: typeof LIBRARY_KEY;
+  /** Raw JSON text of the snapshot (current format). */
+  json?: string;
+  /** Legacy format: structured-cloned object. */
+  data?: any;
   cachedAt: number;
   /** djb2 hash of the raw /api/preload response text this cache was built from */
   hash?: number | null;
 };
 
+type SettingsEntry = { key: typeof SETTINGS_KEY; settings: any };
+
 let cachedData: any | null = null;
 let cachedHash: number | null = null;
+let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -27,37 +41,38 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_NAME, { keyPath: "key" });
       }
     };
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => { db.close(); dbPromise = null; };
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+  }).catch((e) => {
+    dbPromise = null;
+    throw e;
+  });
+  return dbPromise;
+}
+
+function request<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function loadFromDB(): Promise<PreloadCache | null> {
-  try {
-    const db = await openDB();
-    const tx = db.transaction(STORE_NAME, "readonly");
-    const store = tx.objectStore(STORE_NAME);
-    return new Promise((resolve) => {
-      const req = store.get("v1");
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
-    });
-  } catch {
-    return null;
-  }
-}
-
-async function saveToDB(data: any, hash: number | null): Promise<void> {
+async function put(entries: Array<LibraryEntry | SettingsEntry>): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
   try {
     const db = await openDB();
     const tx = db.transaction(STORE_NAME, "readwrite");
-    tx.objectStore(STORE_NAME).put({
-      key: "v1",
-      data,
-      cachedAt: Date.now(),
-      hash,
-    } satisfies PreloadCache);
-    tx.oncomplete = () => {};
+    const store = tx.objectStore(STORE_NAME);
+    for (const e of entries) store.put(e);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
   } catch (e) {
     console.warn("[preload-cache] save failed", e);
   }
@@ -68,10 +83,21 @@ let initPromise: Promise<void> | null = null;
 export async function initPreloadCache(): Promise<void> {
   if (initPromise) return initPromise;
   initPromise = (async () => {
-    const entry = await loadFromDB();
-    if (entry) {
-      cachedData = entry.data;
-      cachedHash = entry.hash ?? null;
+    try {
+      const db = await openDB();
+      const store = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME);
+      const [lib, settings] = await Promise.all([
+        request(store.get(LIBRARY_KEY)) as Promise<LibraryEntry | undefined>,
+        request(store.get(SETTINGS_KEY)) as Promise<SettingsEntry | undefined>,
+      ]);
+      if (!lib) return;
+      const data = lib.json != null ? JSON.parse(lib.json) : lib.data ?? null;
+      if (data == null) return;
+      if (settings && settings.settings !== undefined) data.settings = settings.settings;
+      cachedData = data;
+      cachedHash = lib.hash ?? null;
+    } catch {
+      // No IndexedDB (private mode, SSR, tests) — boot from the network.
     }
   })();
   return initPromise;
@@ -92,13 +118,21 @@ export function hasCachedPreloadData(): boolean {
 export function clearPreloadCache(): void {
   cachedData = null;
   cachedHash = null;
-  saveToDB(null, null).catch(() => {});
+  put([
+    { key: LIBRARY_KEY, json: "null", cachedAt: Date.now(), hash: null },
+    { key: SETTINGS_KEY, settings: undefined },
+  ]).catch(() => {});
 }
 
-export async function updatePreloadCache(data: any, hash: number | null = null): Promise<void> {
+/** Persist a full snapshot. Pass `json` when the caller already has the exact
+ *  serialized text (e.g. the raw /api/preload body) to skip re-stringifying. */
+export async function updatePreloadCache(data: any, hash: number | null = null, json?: string): Promise<void> {
   cachedData = data;
   cachedHash = hash;
-  await saveToDB(data, hash);
+  await put([
+    { key: LIBRARY_KEY, json: json ?? JSON.stringify(data), cachedAt: Date.now(), hash },
+    { key: SETTINGS_KEY, settings: data?.settings ?? null },
+  ]);
 }
 
 /** Patch just the settings inside the cached preload snapshot and re-persist.
@@ -117,10 +151,15 @@ export async function updateCachedSettings(
   hash: number | null = null
 ): Promise<void> {
   if (cachedData == null) return;
-  const base = { ...cachedData };
-  base.settings = settings ?? null;
-  // Preserve the existing hash unless a non-null one is supplied.
-  cachedData = base;
-  if (hash !== null) cachedHash = hash;
-  await saveToDB(base, cachedHash);
+  cachedData = { ...cachedData, settings: settings ?? null };
+  if (hash === null || hash === cachedHash) {
+    await put([{ key: SETTINGS_KEY, settings: settings ?? null }]);
+    return;
+  }
+  // A new hash must be stored alongside the library entry it describes.
+  cachedHash = hash;
+  await put([
+    { key: LIBRARY_KEY, json: JSON.stringify(cachedData), cachedAt: Date.now(), hash },
+    { key: SETTINGS_KEY, settings: settings ?? null },
+  ]);
 }
