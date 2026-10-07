@@ -58,6 +58,8 @@ export type SettingsRecord = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
   backgroundBlur: number;
+  backgroundTintColor?: string | null;
+  backgroundTintStrength?: number;
   theme: string;
   glassOpacity: number;
   glassBlur: number;

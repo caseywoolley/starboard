@@ -186,6 +186,9 @@ export const userSettings = pgTable(
     backgroundOverlayOpacity: integer("background_overlay_opacity").notNull().default(0),
     // Extra blur on the background image (px)
     backgroundBlur: integer("background_blur").notNull().default(0),
+    // Color wash over the background image: hex color + 0-100 strength
+    backgroundTintColor: text("background_tint_color"),
+    backgroundTintStrength: integer("background_tint_strength").notNull().default(0),
     gridColumns: integer("grid_columns").notNull().default(6),
     theme: text("theme").notNull().default("glass-dark"),
     glassOpacity: integer("glass_opacity").notNull().default(75),

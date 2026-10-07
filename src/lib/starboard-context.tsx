@@ -79,6 +79,8 @@ export type SettingsData = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
   backgroundBlur: number;
+  backgroundTintColor: string | null;
+  backgroundTintStrength: number;
   theme: string;
   glassOpacity: number;
   glassBlur: number;
@@ -128,6 +130,8 @@ function settingsToData(s: SettingsRecord | null): SettingsData | null {
     backgroundImage: s.backgroundImage,
     backgroundOverlayOpacity: s.backgroundOverlayOpacity,
     backgroundBlur: s.backgroundBlur ?? 0,
+    backgroundTintColor: s.backgroundTintColor ?? null,
+    backgroundTintStrength: s.backgroundTintStrength ?? 0,
     theme: s.theme,
     glassOpacity: s.glassOpacity,
     glassBlur: s.glassBlur,
@@ -149,6 +153,7 @@ function isDefaultSettings(s: any): boolean {
     (s.glassShadow ?? 30) === 30 &&
     (s.backgroundOverlayOpacity ?? 0) === 0 &&
     (s.backgroundBlur ?? 0) === 0 &&
+    (s.backgroundTintStrength ?? 0) === 0 &&
     bgImage === null
   );
 }
@@ -440,6 +445,8 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       backgroundImage: s.backgroundImage ?? null,
       backgroundOverlayOpacity: s.backgroundOverlayOpacity ?? 0,
       backgroundBlur: s.backgroundBlur ?? 0,
+      backgroundTintColor: s.backgroundTintColor ?? null,
+      backgroundTintStrength: s.backgroundTintStrength ?? 0,
       theme: s.theme ?? "glass-dark",
       glassOpacity: s.glassOpacity ?? 75,
       glassBlur: s.glassBlur ?? 20,

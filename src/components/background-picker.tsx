@@ -1,7 +1,6 @@
 "use client";
 
-import { XIcon } from "./icons";
-import { useState } from "react";
+import type { GlassTheme } from "@/lib/glass-theme";
 
 const PRESETS = [
   { label: "Ocean Dusk", url: "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80" },
@@ -18,76 +17,68 @@ const PRESETS = [
   { label: "Autumn", url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=1920&q=80" },
 ];
 
+const TINT_SWATCHES = ["#3b82f6", "#8b5cf6", "#ec4899", "#ef4444", "#f59e0b", "#10b981", "#14b8a6", "#64748b"];
+export const DEFAULT_TINT = "#3b82f6";
+
+export type BackgroundValue = {
+  backgroundImage: string | null;
+  backgroundOverlayOpacity: number;
+  backgroundBlur: number;
+  backgroundTintColor: string | null;
+  backgroundTintStrength: number;
+};
+
+/** Slider track colors that stay visible on both light and dark panels. */
+export function sliderTrack(theme: GlassTheme) {
+  return theme.isLight ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.18)";
+}
+
+export function filledTrack(theme: GlassTheme, fraction: number) {
+  const pct = Math.max(0, Math.min(1, fraction)) * 100;
+  return `linear-gradient(to right, #3b82f6 ${pct}%, ${sliderTrack(theme)} ${pct}%)`;
+}
+
 export function BackgroundPicker({
-  currentImage,
-  currentOpacity,
-  currentBlur = 0,
+  value,
+  original,
+  glassTheme: t,
   onChange,
   onCancel,
-  onClose,
 }: {
-  currentImage: string | null;
-  currentOpacity: number;
-  currentBlur?: number;
-  onChange: (image: string | null, opacity: number, blur: number) => void;
+  value: BackgroundValue;
+  original: BackgroundValue;
+  glassTheme: GlassTheme;
+  onChange: (patch: Partial<BackgroundValue>) => void;
   onCancel: () => void;
-  onClose: () => void;
 }) {
-  const [url, setUrl] = useState(currentImage ?? "");
-  const [opacity, setOpacity] = useState(currentOpacity);
-  const [blur, setBlur] = useState(currentBlur);
+  const url = value.backgroundImage ?? "";
+  const opacity = value.backgroundOverlayOpacity;
+  const blur = value.backgroundBlur;
+  const tint = value.backgroundTintColor ?? DEFAULT_TINT;
+  const strength = value.backgroundTintStrength;
 
-  const hasChanges =
-    url !== (currentImage ?? "") ||
-    opacity !== currentOpacity ||
-    blur !== currentBlur;
+  const hasChanges = (Object.keys(value) as Array<keyof BackgroundValue>).some((k) => value[k] !== original[k]);
 
-  function handleSelect(newUrl: string) {
-    setUrl(newUrl);
-    onChange(newUrl, opacity, blur);
-  }
-
-  function handleOpacityChange(val: number) {
-    setOpacity(val);
-    onChange(url || null, val, blur);
-  }
-
-  function handleUrlChange(val: string) {
-    setUrl(val);
-    onChange(val || null, opacity, blur);
-  }
-
-  function handleBlurChange(val: number) {
-    setBlur(val);
-    onChange(url || null, opacity, val);
-  }
-
-  function handleCancel() {
-    setUrl(currentImage ?? "");
-    setOpacity(currentOpacity);
-    setBlur(currentBlur);
-    onChange(currentImage ?? null, currentOpacity, currentBlur);
-    onCancel();
-  }
+  const label = "text-[11px] font-medium";
+  const labelStyle = { color: t.panelTextSecondary };
+  const hintStyle = { color: t.panelTextMuted };
+  const darkenEnd = t.isLight ? "#1e293b" : "#0b0e14";
 
   return (
     <div className="space-y-4">
-      {/* URL input */}
-      <div>
-        <input
-          type="text"
-          value={url}
-          onChange={(e) => handleUrlChange(e.target.value)}
-          placeholder="Paste image URL..."
-          className="w-full rounded-lg px-3 py-2 text-[12px] bg-white/5 border border-white/10 text-white/90 placeholder:text-white/30 outline-none focus:border-white/20 transition-colors"
-        />
-      </div>
+      <input
+        type="text"
+        value={url}
+        onChange={(e) => onChange({ backgroundImage: e.target.value || null })}
+        placeholder="Paste image URL..."
+        className="w-full rounded-lg px-3 py-2 text-[12px] border outline-none transition-colors focus:border-blue-500"
+        style={{ background: t.panelInputBg, borderColor: t.panelInputBorder, color: t.panelText }}
+      />
 
-      {/* Darkness / Lightness slider (signed) — center is neutral */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] text-white/40">Darkness / Lightness</span>
-          <span className="text-[11px] text-white/40">
+          <span className={label} style={labelStyle}>Darkness / Lightness</span>
+          <span className="text-[11px] tabular-nums" style={labelStyle}>
             {opacity === 0 ? "0" : opacity > 0 ? `+${opacity}` : opacity}%
           </span>
         </div>
@@ -97,24 +88,25 @@ export function BackgroundPicker({
           max={100}
           step={1}
           value={opacity}
-          onChange={(e) => handleOpacityChange(Number(e.target.value))}
+          aria-label="Darkness / Lightness"
+          onChange={(e) => onChange({ backgroundOverlayOpacity: Number(e.target.value) })}
           className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
           style={{
-            background: `linear-gradient(to right, #fff 0%, rgba(255,255,255,0.25) 48%, #3b82f6 52%, #3b82f6 100%)`,
+            background: `linear-gradient(to right, #ffffff 0%, ${sliderTrack(t)} 50%, ${darkenEnd} 100%)`,
+            boxShadow: `inset 0 0 0 1px ${t.panelInputBorder}`,
           }}
         />
-        <div className="flex justify-between text-[9px] text-white/35 mt-0.5">
+        <div className="flex justify-between text-[10px] mt-1" style={hintStyle}>
           <span>Lighten</span>
-          <span className="text-white/20">0</span>
+          <span>0</span>
           <span>Darken</span>
         </div>
       </div>
 
-      {/* Background Blur slider */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[11px] text-white/40">Background Blur</span>
-          <span className="text-[11px] text-white/40">{blur}px</span>
+          <span className={label} style={labelStyle}>Background Blur</span>
+          <span className="text-[11px] tabular-nums" style={labelStyle}>{blur}px</span>
         </div>
         <input
           type="range"
@@ -122,87 +114,93 @@ export function BackgroundPicker({
           max={40}
           step={1}
           value={blur}
-          onChange={(e) => handleBlurChange(Number(e.target.value))}
+          aria-label="Background blur"
+          onChange={(e) => onChange({ backgroundBlur: Number(e.target.value) })}
           className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
-          style={{
-            background: `linear-gradient(to right, #3b82f6 ${(blur / 40) * 100}%, rgba(255,255,255,0.1) ${(blur / 40) * 100}%)`,
-          }}
+          style={{ background: filledTrack(t, blur / 40) }}
         />
       </div>
 
-      {/* Presets */}
+      <div>
+        <div className="flex items-center justify-between mb-2">
+          <span className={label} style={labelStyle}>Color Tint</span>
+          <span className="text-[11px] tabular-nums" style={labelStyle}>{strength}%</span>
+        </div>
+        <div className="flex items-center gap-1.5 mb-2.5">
+          <label
+            className="relative w-6 h-6 rounded-full overflow-hidden cursor-pointer shrink-0"
+            style={{ boxShadow: `0 0 0 1px ${t.panelInputBorder}`, background: tint }}
+            title="Pick any color"
+          >
+            <input
+              data-testid="bg-tint-color"
+              type="color"
+              value={tint}
+              aria-label="Tint color"
+              onChange={(e) => onChange({ backgroundTintColor: e.target.value, ...(strength === 0 ? { backgroundTintStrength: 35 } : {}) })}
+              className="absolute inset-0 opacity-0 cursor-pointer"
+            />
+          </label>
+          {TINT_SWATCHES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={`Tint ${c}`}
+              onClick={() => onChange({ backgroundTintColor: c, ...(strength === 0 ? { backgroundTintStrength: 35 } : {}) })}
+              className="w-5 h-5 rounded-full cursor-pointer transition-transform hover:scale-110"
+              style={{
+                background: c,
+                boxShadow: tint === c ? `0 0 0 2px ${t.panelBg}, 0 0 0 3.5px ${c}` : `0 0 0 1px ${t.panelInputBorder}`,
+              }}
+            />
+          ))}
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={strength}
+          aria-label="Tint strength"
+          data-testid="bg-tint-strength"
+          onChange={(e) => onChange({ backgroundTintStrength: Number(e.target.value), backgroundTintColor: value.backgroundTintColor ?? DEFAULT_TINT })}
+          className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+          style={{ background: `linear-gradient(to right, ${tint} ${strength}%, ${sliderTrack(t)} ${strength}%)` }}
+        />
+      </div>
+
       <div className="grid grid-cols-4 gap-2">
         {PRESETS.map((preset) => (
           <button
             key={preset.label}
-            onClick={() => handleSelect(preset.url)}
+            onClick={() => onChange({ backgroundImage: preset.url })}
             className="relative rounded-xl overflow-hidden group transition-all"
             style={{
               height: 70,
-              border: url === preset.url ? "2px solid var(--sb-accent)" : "2px solid transparent",
+              border: url === preset.url ? "2px solid #3b82f6" : `2px solid ${t.panelInputBorder}`,
             }}
           >
             <div
               className="absolute inset-0 bg-cover bg-center group-hover:scale-110 transition-transform duration-300"
               style={{ backgroundImage: `url(${preset.url.replace("w=1920", "w=400")})` }}
             />
-            <div className="absolute inset-0 bg-black/30 group-hover:bg-black/10 transition-colors" />
-            <span className="absolute bottom-1.5 left-2 text-[10px] text-white/80 font-medium">
+            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+            <span className="absolute bottom-1.5 left-2 right-1 text-[10px] text-white font-medium leading-tight text-left" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.8)" }}>
               {preset.label}
             </span>
           </button>
         ))}
       </div>
 
-      {/* Cancel */}
       {hasChanges && (
         <button
-          onClick={handleCancel}
+          onClick={onCancel}
           className="w-full py-2 rounded-lg text-[11px] font-medium transition-colors"
-          style={{
-            background: "rgba(255,255,255,0.06)",
-            color: "var(--sb-text-secondary)",
-            border: "1px solid rgba(255,255,255,0.08)",
-          }}
+          style={{ background: t.panelInputBg, color: t.panelTextSecondary, border: `1px solid ${t.panelInputBorder}` }}
         >
           Cancel Background Changes
         </button>
       )}
-    </div>
-  );
-}
-
-export function BackgroundPickerModal({
-  currentImage,
-  currentOpacity,
-  onChange,
-  onCancel,
-  onClose,
-}: {
-  currentImage: string | null;
-  currentOpacity: number;
-  onChange: (image: string | null, opacity: number) => void;
-  onCancel: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-md rounded-2xl p-6 animate-scale-in" style={{ background: "var(--sb-bg-surface)", border: "1px solid var(--sb-border)" }}>
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-[16px] font-semibold text-white/90">Background</h2>
-          <button onClick={onClose} className="text-white/40 hover:text-white/70 transition-colors p-1">
-            <XIcon className="w-5 h-5" />
-          </button>
-        </div>
-        <BackgroundPicker
-          currentImage={currentImage}
-          currentOpacity={currentOpacity}
-          onChange={onChange}
-          onCancel={onCancel}
-          onClose={onClose}
-        />
-      </div>
     </div>
   );
 }

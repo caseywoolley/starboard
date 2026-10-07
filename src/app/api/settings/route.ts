@@ -65,6 +65,8 @@ export async function PATCH(request: NextRequest) {
       "backgroundImage",
       "backgroundOverlayOpacity",
       "backgroundBlur",
+      "backgroundTintColor",
+      "backgroundTintStrength",
       "gridColumns",
       "theme",
       "glassOpacity",

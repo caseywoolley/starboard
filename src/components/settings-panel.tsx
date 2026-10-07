@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ImageIcon, XIcon, SunIcon, MoonIcon } from "@/components/icons";
-import { BackgroundPicker } from "@/components/background-picker";
+import { BackgroundPicker, filledTrack, type BackgroundValue } from "@/components/background-picker";
 import type { GlassTheme } from "@/lib/glass-theme";
 
 type GlassSettings = {
@@ -12,11 +12,7 @@ type GlassSettings = {
   shadow: number;
 };
 
-type BgSettings = {
-  backgroundImage: string | null;
-  backgroundOverlayOpacity: number;
-  backgroundBlur?: number;
-};
+type BgSettings = BackgroundValue;
 
 type SettingsPanelProps = {
   open: boolean;
@@ -46,15 +42,13 @@ export function SettingsPanel({
       glass.opacity !== original.glass.opacity ||
       glass.blur !== original.glass.blur ||
       glass.shadow !== original.glass.shadow ||
-      bg.backgroundImage !== original.bg.backgroundImage ||
-      bg.backgroundOverlayOpacity !== original.bg.backgroundOverlayOpacity ||
-      (bg.backgroundBlur ?? 0) !== (original.bg.backgroundBlur ?? 0)
+      (Object.keys(bg) as Array<keyof BgSettings>).some((k) => bg[k] !== original.bg[k])
     : false;
 
   function handleReset() {
     if (original) {
       onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur, shadow: original.glass.shadow });
-      onChangeBg({ backgroundImage: original.bg.backgroundImage, backgroundOverlayOpacity: original.bg.backgroundOverlayOpacity, backgroundBlur: original.bg.backgroundBlur ?? 0 });
+      onChangeBg({ ...original.bg });
     }
   }
 
@@ -92,20 +86,7 @@ export function SettingsPanel({
           {/* Background Section */}
           <div>
             <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Background</h3>
-            <BackgroundPickerInline
-              currentImage={bg.backgroundImage}
-              currentOpacity={bg.backgroundOverlayOpacity}
-              currentBlur={(bg as any).backgroundBlur ?? 0}
-              onChange={(image, opacity, blur) => 
-                onChangeBg({ 
-                  backgroundImage: image, 
-                  backgroundOverlayOpacity: opacity, 
-                  backgroundBlur: blur 
-                } as any)
-              }
-              onOpenPicker={() => {}}
-              glassTheme={glassTheme}
-            />
+            <BackgroundPickerInline value={bg} onChange={onChangeBg} glassTheme={glassTheme} />
           </div>
 
           {/* Theme */}
@@ -118,7 +99,7 @@ export function SettingsPanel({
                 style={{
                   background: glass.theme === "glass-dark" ? "rgba(59,130,246,0.15)" : glassTheme.panelInputBg,
                   borderColor: glass.theme === "glass-dark" ? "rgba(59,130,246,0.3)" : glassTheme.panelInputBorder,
-                  color: glass.theme === "glass-dark" ? "#93bbfd" : glassTheme.panelTextMuted,
+                  color: glass.theme === "glass-dark" ? (glassTheme.isLight ? "#1d4ed8" : "#93bbfd") : glassTheme.panelTextSecondary,
                 }}
               >
                 <MoonIcon className="w-4 h-4" />
@@ -130,7 +111,7 @@ export function SettingsPanel({
                 style={{
                   background: glass.theme === "glass-light" ? "rgba(59,130,246,0.15)" : glassTheme.panelInputBg,
                   borderColor: glass.theme === "glass-light" ? "rgba(59,130,246,0.3)" : glassTheme.panelInputBorder,
-                  color: glass.theme === "glass-light" ? "#93bbfd" : glassTheme.panelTextMuted,
+                  color: glass.theme === "glass-light" ? (glassTheme.isLight ? "#1d4ed8" : "#93bbfd") : glassTheme.panelTextSecondary,
                 }}
               >
                 <SunIcon className="w-4 h-4" />
@@ -143,7 +124,7 @@ export function SettingsPanel({
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Opacity</h3>
-              <span className="text-[11px]" style={{ color: glassTheme.panelTextMuted }}>{glass.opacity}%</span>
+              <span className="text-[11px] tabular-nums" style={{ color: glassTheme.panelTextSecondary }}>{glass.opacity}%</span>
             </div>
             <input
               type="range"
@@ -153,7 +134,7 @@ export function SettingsPanel({
               onChange={(e) => onChangeGlass({ opacity: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${((glass.opacity - 20) / 75) * 100}%, ${glassTheme.panelInputBg} ${((glass.opacity - 20) / 75) * 100}%)`,
+                background: filledTrack(glassTheme, ((glass.opacity - 20) / 75)),
               }}
             />
           </div>
@@ -162,7 +143,7 @@ export function SettingsPanel({
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Blur</h3>
-              <span className="text-[11px]" style={{ color: glassTheme.panelTextMuted }}>{glass.blur}px</span>
+              <span className="text-[11px] tabular-nums" style={{ color: glassTheme.panelTextSecondary }}>{glass.blur}px</span>
             </div>
             <input
               type="range"
@@ -172,7 +153,7 @@ export function SettingsPanel({
               onChange={(e) => onChangeGlass({ blur: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${(glass.blur / 40) * 100}%, ${glassTheme.panelInputBg} ${(glass.blur / 40) * 100}%)`,
+                background: filledTrack(glassTheme, (glass.blur / 40)),
               }}
             />
           </div>
@@ -181,7 +162,7 @@ export function SettingsPanel({
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Shadow</h3>
-              <span className="text-[11px]" style={{ color: glassTheme.panelTextMuted }}>{glass.shadow}%</span>
+              <span className="text-[11px] tabular-nums" style={{ color: glassTheme.panelTextSecondary }}>{glass.shadow}%</span>
             </div>
             <input
               type="range"
@@ -191,7 +172,7 @@ export function SettingsPanel({
               onChange={(e) => onChangeGlass({ shadow: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: `linear-gradient(to right, #3b82f6 ${(glass.shadow / 100) * 100}%, ${glassTheme.panelInputBg} ${(glass.shadow / 100) * 100}%)`,
+                background: filledTrack(glassTheme, (glass.shadow / 100)),
               }}
             />
           </div>
@@ -217,29 +198,24 @@ export function SettingsPanel({
 }
 
 function BackgroundPickerInline({
-  currentImage,
-  currentOpacity,
-  currentBlur = 0,
+  value,
   onChange,
-  onOpenPicker,
   glassTheme,
 }: {
-  currentImage: string | null;
-  currentOpacity: number;
-  currentBlur?: number;
-  onChange: (image: string | null, opacity: number, blur: number) => void;
-  onOpenPicker: () => void;
+  value: BgSettings;
+  onChange: (patch: Partial<BgSettings>) => void;
   glassTheme: GlassTheme;
 }) {
-  const [localPickerOpen, setLocalPickerOpen] = useState(false);
-  const originalRef = useState({ image: currentImage, opacity: currentOpacity, blur: currentBlur });
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [original, setOriginal] = useState(value);
+  const { backgroundImage, backgroundOverlayOpacity: overlay, backgroundBlur: blur, backgroundTintStrength: tint } = value;
 
   return (
     <>
       <button
         onClick={() => {
-          originalRef[1]({ image: currentImage, opacity: currentOpacity, blur: currentBlur });
-          setLocalPickerOpen(true);
+          setOriginal(value);
+          setPickerOpen(true);
         }}
         className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors"
         style={{
@@ -248,34 +224,36 @@ function BackgroundPickerInline({
         }}
       >
         <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0" style={{ background: glassTheme.panelInputBg }}>
-          {currentImage ? (
-            <img src={currentImage} alt="" className="w-full h-full object-cover" />
+          {backgroundImage ? (
+            <img src={backgroundImage} alt="" className="w-full h-full object-cover" />
           ) : (
-            <div className="w-full h-full flex items-center justify-center" style={{ color: glassTheme.panelTextMuted }}>
+            <div className="w-full h-full flex items-center justify-center" style={{ color: glassTheme.panelTextSecondary }}>
               <ImageIcon className="w-4 h-4" />
             </div>
           )}
         </div>
         <div className="flex-1 text-left">
           <span className="text-[12px] block" style={{ color: glassTheme.panelText }}>Change Background</span>
-          <span className="text-[10px]" style={{ color: glassTheme.panelTextMuted }}>
-            {currentOpacity === 0 ? "No tint" : currentOpacity > 0 ? `+${currentOpacity}% darken` : `${currentOpacity}% lighten`}
-            {currentBlur > 0 ? ` · ${currentBlur}px blur` : ""}
+          <span className="text-[10px]" style={{ color: glassTheme.panelTextSecondary }}>
+            {overlay === 0 ? "No darken/lighten" : overlay > 0 ? `+${overlay}% darken` : `${overlay}% lighten`}
+            {blur > 0 ? ` · ${blur}px blur` : ""}
+            {tint > 0 ? ` · ${tint}% tint` : ""}
           </span>
         </div>
       </button>
-      {localPickerOpen && (
-        <BackgroundPicker
-          currentImage={currentImage}
-          currentOpacity={currentOpacity}
-          currentBlur={currentBlur}
-          onChange={(image, opacity, blur) => onChange(image, opacity, blur)}
-          onCancel={() => {
-            onChange(originalRef[0].image, originalRef[0].opacity, originalRef[0].blur);
-            setLocalPickerOpen(false);
-          }}
-          onClose={() => setLocalPickerOpen(false)}
-        />
+      {pickerOpen && (
+        <div className="mt-4">
+          <BackgroundPicker
+            value={value}
+            original={original}
+            glassTheme={glassTheme}
+            onChange={onChange}
+            onCancel={() => {
+              onChange(original);
+              setPickerOpen(false);
+            }}
+          />
+        </div>
       )}
     </>
   );

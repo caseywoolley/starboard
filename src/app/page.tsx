@@ -179,7 +179,9 @@ export default function Home() {
   const [pendingBg, setPendingBg] = useState({ 
     backgroundImage: null as string | null, 
     backgroundOverlayOpacity: 0,    // signed: >0 = darken with black, <0 = lighten with white, 0 = no tint
-    backgroundBlur: 0               // px of blur applied to the background image
+    backgroundBlur: 0,              // px of blur applied to the background image
+    backgroundTintColor: null as string | null,
+    backgroundTintStrength: 0,      // 0-100 color wash over the image
   });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -343,6 +345,8 @@ export default function Home() {
       backgroundImage: settingsData.backgroundImage, 
       backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 0,
       backgroundBlur: settingsData.backgroundBlur ?? 0,
+      backgroundTintColor: settingsData.backgroundTintColor ?? null,
+      backgroundTintStrength: settingsData.backgroundTintStrength ?? 0,
     });
   }, [settingsData]);
 
@@ -502,6 +506,7 @@ export default function Home() {
       : 'transparent';
 
   const bgBlur = pendingBg.backgroundBlur ?? 0;
+  const tintStrength = pendingBg.backgroundTintStrength ?? 0;
   const glassOpacity = pendingGlass.opacity ?? 75;
   const glassBlur = pendingGlass.blur ?? 20;
   const glassShadow = (pendingGlass.shadow ?? 30) / 100;
@@ -534,6 +539,13 @@ export default function Home() {
         className="fixed inset-0 pointer-events-none z-0"
         style={{ background: overlayColor }}
       />
+      {tintStrength > 0 && pendingBg.backgroundTintColor && (
+        <div
+          data-testid="bg-tint-overlay"
+          className="fixed inset-0 pointer-events-none z-0"
+          style={{ background: pendingBg.backgroundTintColor, opacity: (tintStrength / 100) * 0.85 }}
+        />
+      )}
 
       {/* Content */}
       <div className="relative z-10 h-full flex flex-col">
@@ -776,6 +788,8 @@ export default function Home() {
                 backgroundImage: pendingBg.backgroundImage,
                 backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
                 backgroundBlur: pendingBg.backgroundBlur,
+                backgroundTintColor: pendingBg.backgroundTintColor,
+                backgroundTintStrength: pendingBg.backgroundTintStrength,
               } as any);
             }
           setShowSettings(false);

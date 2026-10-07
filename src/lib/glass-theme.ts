@@ -117,7 +117,7 @@ export function getGlassTheme(input: GlassThemeInput): GlassTheme {
     panelBorder: isLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.08)",
     panelText: isLight ? "#1a1a2e" : "#e2e8f0",
     panelTextSecondary: isLight ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.6)",
-    panelTextMuted: isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)",
+    panelTextMuted: isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.45)",
     panelInputBg: isLight ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.04)",
     panelInputBorder: isLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.08)",
   };
