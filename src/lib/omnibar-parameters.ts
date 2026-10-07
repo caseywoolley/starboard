@@ -97,12 +97,24 @@ export function findParamByKey(input: string): OmnibarParam | undefined {
 export function getKeySuggestions(prefix: string): OmnibarParam[] {
   const q = prefix.trim().toLowerCase();
   if (!q) return OMNIBAR_PARAMS;
-  return OMNIBAR_PARAMS.filter(
-    (p) =>
-      p.key.includes(q) ||
-      p.label.toLowerCase().includes(q) ||
-      p.aliases.some((a) => a.includes(q))
-  );
+  // 0 = name starts with the query, 1 = a word in the label does, 2 = contains it.
+  const rank = (p: OmnibarParam) => {
+    const names = [p.key, p.label.toLowerCase(), ...p.aliases];
+    if (names.some((n) => n.startsWith(q))) return 0;
+    if (names.some((n) => n.split(/\s+/).some((w) => w.startsWith(q)))) return 1;
+    if (names.some((n) => n.includes(q))) return 2;
+    return -1;
+  };
+  const ranked = OMNIBAR_PARAMS.map((p, i) => ({ p, i, r: rank(p) })).filter((x) => x.r >= 0);
+  // The dropdown groups by category, so order categories by their best match:
+  // index 0 is then both the best suggestion and the top row on screen.
+  const best: Record<string, number> = {};
+  for (const x of ranked) best[x.p.category] = Math.min(best[x.p.category] ?? 9, x.r);
+  const CAT = { display: 0, filter: 1, sort: 2 } as const;
+  return ranked
+    .sort((a, b) =>
+      best[a.p.category] - best[b.p.category] || CAT[a.p.category] - CAT[b.p.category] || a.r - b.r || a.i - b.i)
+    .map((x) => x.p);
 }
 
 // ---------------------------------------------------------------------------

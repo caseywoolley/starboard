@@ -161,6 +161,8 @@ function PillEditor({
   const [draft, setDraft] = useState(initialValue);
   const [valueSel, setValueSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const committedRef = useRef(false);
+  useEffect(() => { setValueSel(0); }, [draft]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -185,6 +187,8 @@ function PillEditor({
   const commit = (rawValue: string, onFail: "clear" | "remove" = "clear", allowTopFallback = true) => {
     const next = paramToToken(param, rawValue);
     if (next) {
+      // Committing moves focus back to the main input; the blur that follows must not undo this.
+      committedRef.current = true;
       onUpdate({ ...next, id: token.id });
       onCommitEdit();
       return;
@@ -204,6 +208,14 @@ function PillEditor({
     setDraft("");
     setValueSel(0);
     inputRef.current?.focus();
+  };
+
+  /** The draft with its last fragment replaced by `opt` (the whole value for single-value keys). */
+  const withOption = (opt: OmnibarParamOption) => {
+    if (!param.allowMultiple) return opt.value;
+    const parts = draft.split(",").map((s) => s.trim());
+    parts[parts.length - 1] = opt.value;
+    return parts.filter(Boolean).join(", ");
   };
 
   const applyOption = (opt: OmnibarParamOption) => {
@@ -237,22 +249,15 @@ function PillEditor({
       );
       return;
     }
-    if (e.key === "Tab") {
+    const highlighted = filteredOptions[Math.min(valueSel, filteredOptions.length - 1)];
+    if (e.key === "Tab" && !e.shiftKey) {
       e.preventDefault();
-      if (filteredOptions.length > 0) {
-        applyOption(filteredOptions[0]);
-        if (!param.allowMultiple) return;
-      }
-      commit(draft);
+      commit(highlighted ? withOption(highlighted) : draft);
       return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (filteredOptions.length > 0 && (param.restrict || lastFragment === "")) {
-        applyOption(filteredOptions[valueSel]);
-        if (!param.allowMultiple) return;
-      }
-      commit(draft);
+      commit(highlighted && (param.restrict || lastFragment === "") ? withOption(highlighted) : draft);
       return;
     }
     if (e.key === "Backspace" && draft === "") {
@@ -278,7 +283,10 @@ function PillEditor({
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setValueSel(0); }}
             onKeyDown={handleKeyDown}
-            onBlur={() => { if (draft.trim()) commit(draft, "remove"); else onRemove(token.id); }}
+            onBlur={() => {
+              if (committedRef.current) return;
+              if (draft.trim()) commit(draft, "remove"); else onRemove(token.id);
+            }}
             placeholder={param.placeholder}
             className="omnibar-pill-input bg-transparent outline-none border-none text-[12px] min-w-[60px] p-0 relative z-10"
             style={{ color: glassStyle?.text ?? "inherit", caretColor: glassStyle?.text ?? "inherit", width: `${Math.max(draft.length || param.placeholder.length, 6)}ch` }}

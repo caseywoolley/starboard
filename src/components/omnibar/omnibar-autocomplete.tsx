@@ -88,7 +88,7 @@ export function OmnibarKeyDropdown(props: KeyDropdownProps | ValueDropdownProps)
   return (
     <div className="absolute left-0 right-0 z-50 rounded-b-xl p-3 border border-t-0 space-y-2" style={panelStyle(glassStyle)}>
       <div className="max-h-[300px] overflow-y-auto -mx-3 -mb-3">
-        {(["display", "filter", "sort"] as const).map((cat) => {
+        {[...new Set(options.map((o) => o.category))].map((cat) => {
           const items = groups[cat];
           if (!items || items.length === 0) return null;
           const info = CATEGORY_INFO[cat];

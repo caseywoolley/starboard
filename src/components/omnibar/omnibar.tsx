@@ -5,6 +5,7 @@ import type { OmnibarToken } from "@/types/omnibar";
 import type { FilterRules, DisplaySettings } from "@/types/index";
 import { compileTokens } from "@/lib/omnibar-compiler";
 import { parseInput } from "@/lib/omnibar-parser";
+import { naturalTokens } from "@/lib/omnibar-natural";
 import {
   getKeySuggestions,
   type OmnibarParam,
@@ -61,14 +62,12 @@ export function Omnibar({
   useEffect(() => { onTokensChange?.(tokens); }, [tokens, onTokensChange]);
 
   // Live filtering: unparsed input text is a temp global query token
+  // Live filtering previews exactly what Enter will commit (natural-language pills + text).
   const compiled = useMemo(() => {
-    const tempTokens = inputValue.trim()
-      ? [...tokens, {
-          type: "text-search" as const, id: "__live__", field: "global" as const,
-          value: inputValue.trim(), exact: false, negated: false,
-        }]
-      : tokens;
-    return compileTokens(tempTokens);
+    const text = inputValue.trim();
+    return compileTokens(text && !text.includes(":") ? [...tokens, ...naturalTokens(text)] : text
+      ? [...tokens, { type: "text-search" as const, id: "__live__", field: "global" as const, value: text, exact: false, negated: false }]
+      : tokens);
   }, [tokens, inputValue]);
 
   useEffect(() => { onChange(compiled); }, [compiled, onChange]);
@@ -80,7 +79,9 @@ export function Omnibar({
     () => (isFocused && inputValue.trim() ? getKeySuggestions(inputValue) : []),
     [isFocused, inputValue]
   );
-  useEffect(() => { setKeySel(0); }, [keySuggestions.length]);
+  // The top suggestion is highlighted by default; arrowing marks an explicit choice.
+  const [keyNavigated, setKeyNavigated] = useState(false);
+  useEffect(() => { setKeySel(0); setKeyNavigated(false); }, [keySuggestions]);
 
   // Insert a new editing pill for a chosen key (empty value)
   const insertKey = useCallback((param: OmnibarParam) => {
@@ -123,18 +124,24 @@ export function Omnibar({
     }
     if (keySuggestions.length === 0) return false;
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); setKeySel((i) => (i + 1) % keySuggestions.length); return true;
-      case "ArrowUp": e.preventDefault(); setKeySel((i) => (i - 1 + keySuggestions.length) % keySuggestions.length); return true;
-      case "Tab": e.preventDefault(); insertKey(keySuggestions[keySel] ?? keySuggestions[0]); return true;
-      case "Enter":
-        // Enter selects a key ONLY if the input does not look like free text / shorthand.
-        if (!inputValue.includes(":") && inputValue.trim() && keySuggestions.length > 0) {
-          e.preventDefault(); insertKey(keySuggestions[keySel] ?? keySuggestions[0]); return true;
+      case "ArrowDown": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i + 1) % keySuggestions.length); return true;
+      case "ArrowUp": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i - 1 + keySuggestions.length) % keySuggestions.length); return true;
+      case "Tab":
+        if (e.shiftKey) return false;
+        e.preventDefault(); insertKey(keySuggestions[keySel] ?? keySuggestions[0]); return true;
+      case "Enter": {
+        // Tab accepts a suggestion; Enter commits what was typed (parsed as
+        // natural language) unless the user picked a suggestion or typed a key name.
+        const typed = inputValue.trim().toLowerCase();
+        const exact = keySuggestions.find((p) => p.key === typed || p.label.toLowerCase() === typed || p.aliases.includes(typed));
+        if (keyNavigated || exact) {
+          e.preventDefault(); insertKey(keyNavigated ? keySuggestions[keySel] : exact!); return true;
         }
         return false;
+      }
     }
     return false;
-  }, [keySuggestions, keySel, inputValue, tokens, insertKey]);
+  }, [keySuggestions, keySel, keyNavigated, inputValue, tokens, insertKey]);
 
   const clearPendingKey = useCallback((id: string) => {
     setPendingKey((prev) => {
