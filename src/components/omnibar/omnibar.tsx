@@ -15,6 +15,7 @@ import { SearchIcon } from "@/components/icons";
 import { OmnibarInput } from "./omnibar-input";
 import { OmnibarPillList } from "./omnibar-pill-list";
 import { OmnibarKeyDropdown } from "./omnibar-autocomplete";
+import { OmnibarDisplayControls } from "./omnibar-display-controls";
 import type { GlassTheme } from "@/lib/glass-theme";
 
 type OmnibarProps = {
@@ -72,6 +73,9 @@ export function Omnibar({
 
   useEffect(() => { onChange(compiled); }, [compiled, onChange]);
 
+  // View/size live in the display controls, not as pills.
+  const pillTokens = useMemo(() => tokens.filter((t) => t.type !== "view-setting"), [tokens]);
+
   // Key suggestions — only show when the user is actively typing a query.
   // An empty input (e.g. after all pills are completed) yields no live
   // suggestions, so the dropdown stays closed.
@@ -117,9 +121,9 @@ export function Omnibar({
   const handleKeyDropdownKeys = useCallback((e: React.KeyboardEvent): boolean => {
     // Backspace-to-edit must work whether or not the suggestion dropdown is
     // open: when the input is empty, focus the last pill for editing.
-    if (e.key === "Backspace" && inputValue === "" && tokens.length > 0) {
+    if (e.key === "Backspace" && inputValue === "" && pillTokens.length > 0) {
       e.preventDefault();
-      setEditingId(tokens[tokens.length - 1].id);
+      setEditingId(pillTokens[pillTokens.length - 1].id);
       return true;
     }
     if (keySuggestions.length === 0) return false;
@@ -141,7 +145,7 @@ export function Omnibar({
       }
     }
     return false;
-  }, [keySuggestions, keySel, keyNavigated, inputValue, tokens, insertKey]);
+  }, [keySuggestions, keySel, keyNavigated, inputValue, pillTokens, insertKey]);
 
   const clearPendingKey = useCallback((id: string) => {
     setPendingKey((prev) => {
@@ -168,6 +172,15 @@ export function Omnibar({
   const handleCommitEdit = useCallback(() => {
     setEditingId(null);
     inputRef.current?.focus();
+  }, []);
+
+  const handleSetDisplay = useCallback((setting: "viewMode" | "size", value: string) => {
+    const matches = (t: OmnibarToken) =>
+      t.type === "view-setting" && (setting === "size" ? t.setting !== "viewMode" : t.setting === "viewMode");
+    setTokens((prev) => [
+      ...prev.filter((t) => !matches(t)),
+      { type: "view-setting", id: crypto.randomUUID(), setting, value },
+    ]);
   }, []);
 
   const handleMoveToken = useCallback((activeId: string, overId: string) => {
@@ -235,7 +248,7 @@ export function Omnibar({
           <SearchIcon className="w-4 h-4 shrink-0" style={{ color: glassStyle?.textSecondary ?? "rgba(255,255,255,0.4)" }} />
 
           <OmnibarPillList
-            tokens={tokens}
+            tokens={pillTokens}
             editingId={editingId}
             pendingKeys={pendingKey}
             onMove={handleMoveToken}
@@ -265,6 +278,9 @@ export function Omnibar({
             <span className="text-[11px] shrink-0" style={{ color: glassStyle?.textMuted ?? "rgba(255,255,255,0.3)" }}>
               {totalCount} links
             </span>
+          )}
+          {active && (
+            <OmnibarDisplayControls display={compiled.display} onSet={handleSetDisplay} isLight={glassStyle?.isLight} />
           )}
         </div>
         <div ref={dropdownPortalRef} />

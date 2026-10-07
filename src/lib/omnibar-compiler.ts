@@ -79,8 +79,13 @@ export function compileTokens(
   const textQueries: string[] = [];
 
   const tagGroups: string[][] = [];
+  // View settings render as controls rather than pills, so they never sit
+  // "between" two pills for AND/OR purposes.
+  let prevPill: OmnibarToken | undefined;
 
-  for (const [index, token] of tokens.entries()) {
+  for (const token of tokens) {
+    const prev = prevPill;
+    if (token.type !== "view-setting") prevPill = token;
     switch (token.type) {
       case "text-search":
         if (token.field === "global") {
@@ -96,7 +101,7 @@ export function compileTokens(
           excludedTags.push(...token.tags);
         } else {
           includedTags.push(...token.tags);
-          if (canJoinOr(tokens[index - 1], token) && token.join === "or") {
+          if (canJoinOr(prev, token) && token.join === "or") {
             tagGroups[tagGroups.length - 1].push(...token.tags);
           } else {
             tagGroups.push([...token.tags]);
