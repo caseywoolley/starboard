@@ -140,13 +140,18 @@ export default function Home() {
   const handleCardDrag = useCallback((_id: string, point: DragPoint) => {
     setDraggingCard(true);
     const id = tabAt(point);
-    if (id !== dropTargetRef.current) { dropTargetRef.current = id; setDropTarget(id); }
+    if (id !== dropTargetRef.current) {
+      dropTargetRef.current = id;
+      setDropTarget(id);
+      document.documentElement.classList.toggle("sb-drop-armed", !!id);
+    }
   }, [tabAt]);
   const handleCardDrop = useCallback((cardId: string, point: DragPoint): boolean => {
     const target = tabAt(point);
     dropTargetRef.current = null;
     setDropTarget(null);
     setDraggingCard(false);
+    document.documentElement.classList.remove("sb-drop-armed");
     if (!target) return false;
     const card = queryCollections.find((c) => c.id === cardId);
     const size = card?.layoutPosition ? { w: card.layoutPosition.w, h: card.layoutPosition.h } : undefined;
@@ -720,7 +725,7 @@ export default function Home() {
         </header>
 
         {/* Spacer for fixed header — tracks wrapped/mobile height */}
-        <div className="shrink-0 flex items-end px-8 pb-3" style={{ height: headerHeight + 78 }}>
+        <div className={`shrink-0 flex items-end px-8 pb-3 ${draggingCard ? "relative z-30" : ""}`} style={{ height: headerHeight + 78 }}>
           {!searchMode && (
             <div className="sb-view-fade flex items-center gap-3 w-full min-w-0">
             <DashboardTabs

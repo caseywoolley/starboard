@@ -309,6 +309,11 @@ input, textarea, select {
 .sb-dragging [data-testid="dashboard-main"] {
   overflow: visible !important;
 }
+/* Over a dashboard tab the dragged card turns translucent so the drop target reads clearly. */
+.sb-drop-armed .collection-grid .react-grid-item.react-draggable-dragging {
+  opacity: 0.45 !important;
+  transition: opacity 120ms ease-out;
+}
 
 /* === Collection Card Resize === */
 /* Hide all resize handle visual indicators (never show on hover) */
