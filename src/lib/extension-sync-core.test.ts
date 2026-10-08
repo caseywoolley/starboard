@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull } from "../../extension/lib/sync-core.js";
+import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull, planReconcile, remainingQueue } from "../../extension/lib/sync-core.js";
 
 const link = (id: string, url: string, title = id, updatedAt = 100) => ({ id, url, title, updatedAt });
 
@@ -67,6 +67,79 @@ describe("extension sync core", () => {
       expect(matchVisit({ ...base, url: "https://github.com", transitionType: "link", previousUrl: "https://starboard.app/" })).toBeNull();
       expect(matchVisit({ ...base, url: "https://github.com", transitionType: "link", openerUrl: "https://starboard.app/" })).toBeNull();
       expect(matchVisit({ ...base, url: "https://github.com", transitionType: "typed", previousUrl: "https://starboard.app/" })).toBe("l1");
+    });
+
+    it("matches a bookmark visit by the URL it started at when the site redirects", () => {
+      const nav = { ...base, url: "https://github.com/login?return_to=%2Fstarred", transitionType: "auto_bookmark" };
+      expect(matchVisit(nav)).toBeNull();
+      expect(matchVisit({ ...nav, requestedUrl: "http://github.com" })).toBe("l1");
+    });
+  });
+
+  describe("remainingQueue", () => {
+    it("drops only the changes that were pushed, keeping edits made during the push", () => {
+      const created = { op: "upsert", browserId: "1", url: "https://a.com", title: "", changedAt: 1, cid: "c1" };
+      const other = { op: "upsert", browserId: "2", url: "https://b.com", title: "B", changedAt: 2, cid: "c2" };
+      const renamed = { op: "upsert", browserId: "1", url: "https://a.com", title: "A", changedAt: 3, cid: "c3" };
+      const legacy = { op: "delete", browserId: "3", changedAt: 4 };
+      expect(remainingQueue([created, other, legacy, renamed], [created, other, legacy], new Set(["1", "3"]))).toEqual([other, renamed]);
+    });
+  });
+
+  describe("planReconcile", () => {
+    const node = (id: string, url: string, title = id, dateAdded = 50) => ({ id, url, title, dateAdded });
+    const entry = (linkId: string, url: string, title: string, bookmark = true) => ({
+      linkId, url, title, syncedAt: 100, ...(bookmark ? { bookmarkUrl: url, bookmarkTitle: title } : null),
+    });
+
+    it("queues bookmarks Starboard has never seen, skipping queued and non-web ones", () => {
+      const { changes, unmap } = planReconcile({
+        nodes: [node("1", "https://a.com"), node("2", "https://b.com"), node("3", "javascript:void(0)")],
+        map: {},
+        queue: [{ op: "upsert", browserId: "2", url: "https://b.com", title: "2", changedAt: 1 }],
+        now: 999,
+      });
+      expect(changes).toEqual([{ op: "upsert", browserId: "1", url: "https://a.com", title: "1", changedAt: 50 }]);
+      expect(unmap).toEqual([]);
+    });
+
+    it("pushes bookmarks edited since their last sync, but never a Starboard title the bookmark didn't change", () => {
+      const { changes } = planReconcile({
+        nodes: [node("1", "https://a.com", "Renamed"), node("2", "https://b.com", "Browser title"), node("3", "https://c.com", "Mine")],
+        map: {
+          "1": entry("l1", "https://a.com", "A"),
+          "2": { linkId: "l2", url: "https://b.com", title: "Curated", syncedAt: 1, bookmarkUrl: "https://b.com", bookmarkTitle: "Browser title" },
+          "3": entry("l3", "https://c.com", "Curated", false),
+        },
+        queue: [],
+        now: 999,
+      });
+      expect(changes).toEqual([{ op: "upsert", browserId: "1", url: "https://a.com", title: "Renamed", changedAt: 999 }]);
+    });
+
+    it("deletes links whose bookmark vanished, unless another bookmark still holds the link or URL", () => {
+      const { changes, unmap } = planReconcile({
+        nodes: [node("4", "https://b.com"), node("9", "https://www.c.com/")],
+        map: {
+          "1": entry("l1", "https://a.com", "A"),
+          "2": entry("l2", "https://b.com", "B"),
+          "4": entry("l2", "https://b.com", "4"),
+          "3": entry("l3", "https://c.com", "C"),
+        },
+        queue: [],
+        now: 999,
+      });
+      expect(changes).toEqual([
+        { op: "upsert", browserId: "9", url: "https://www.c.com/", title: "9", changedAt: 50 },
+        { op: "delete", browserId: "1", changedAt: 999 },
+      ]);
+      expect(unmap.sort()).toEqual(["2", "3"]);
+    });
+
+    it("only unmaps when the Starboard folder itself disappeared", () => {
+      const { changes, unmap } = planReconcile({ nodes: [], map: { "1": entry("l1", "https://a.com", "A") }, queue: [], now: 1, keepMissing: true });
+      expect(changes).toEqual([]);
+      expect(unmap).toEqual(["1"]);
     });
   });
 });

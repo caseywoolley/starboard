@@ -25,7 +25,7 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 
 ## Privacy
 
-- **Visits:** the extension downloads the list of your Starboard links and builds a local index keyed by normalized URL. When a top-level navigation commits, it looks the URL up in that index. Only a match is queued, and only as `{ linkId, visitedAt }`. URLs are never uploaded and history is never read: the extension doesn't request the `history` permission.
+- **Visits:** the extension downloads the list of your Starboard links and builds a local index keyed by normalized URL. When a top-level navigation commits, or a single-page app changes its URL with the History API, it looks up both the URL you asked for and the URL you landed on after redirects. That way a saved link counts however you reach it: a bookmark, the address bar, a link on another site, or a redirecting short link. Only a match is queued, and only as `{ linkId, visitedAt }`. URLs are never uploaded and history is never read: the extension doesn't request the `history` permission.
   - Reloads, back/forward navigations, and repeat visits to the same link within 60 seconds are ignored.
   - Clicks that start on the Starboard dashboard are skipped too, because the dashboard already counts those itself.
 - **Toggles:** the popup has separate switches for **Track visits**, **Sync bookmarks** and **Mirror Starboard links**.
@@ -34,7 +34,8 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 
 - **Mapping table.** `bookmark_mappings` stores one row per device per bookmark, linking a browser bookmark id to a Starboard link id. The extension keeps the same map locally, along with each entry's last synced URL, title and version.
 - **Initial import.** On the first sync, every http(s) bookmark is pushed. The server dedupes each one against your existing links by normalized URL (lowercased host, no `www.`, no fragment, no `utm_*` or other tracking params, no trailing slash). Bookmarks you already brought in with the Starmarks import, or from another device, are mapped onto the existing link instead of being duplicated, and their Starboard title is kept. New ones are created with `source = "extension"`.
-- **Browser to Starboard.** Bookmark create, rename and URL-change events become `upsert` changes, and removals become `delete` changes. They're queued in storage, compacted to the latest change per bookmark, and pushed in batches.
+- **Browser to Starboard.** Bookmark create, rename and URL-change events become `upsert` changes, and removals become `delete` changes. They're queued in storage, compacted to the latest change per bookmark, and pushed in batches. Every storage update goes through one lock, so a visit or bookmark event that arrives during a sync isn't lost, and an edit made while a push is in flight stays queued for the next push. Bulk bookmark imports are skipped event by event and picked up in one pass when the import ends.
+- **Reconciliation.** Every sync starts by walking the whole bookmark tree. It queues bookmarks Starboard has never seen, edits whose URL or title no longer match the last synced value, and deletes for mapped bookmarks that are gone. This catches changes made while the service worker was asleep, the browser was closed, or the extension was disabled. The periodic sync alarm is re-created whenever the worker starts.
 - **Starboard to browser.** Each sync pulls a snapshot of your links (`GET /api/ext/sync`):
   - Mapped links that changed on the server update their bookmark.
   - Mapped links that were deleted in Starboard remove their bookmark.
