@@ -15,7 +15,7 @@ export type SchemaObject =
 
 export const DDL_LOCK_TIMEOUT = "3s";
 export const DDL_STATEMENT_TIMEOUT = "20s";
-export const CATALOG_STATEMENT_TIMEOUT = "5s";
+export const DDL_IDLE_IN_TRANSACTION_TIMEOUT = "5s";
 /** Transaction-scoped advisory lock key ("sbschema"), safe behind a transaction pooler. */
 export const SCHEMA_LOCK_KEY = "8314334732869791073";
 
@@ -74,18 +74,17 @@ const isTimeout = (err: unknown) => {
 
 /**
  * Brings the schema up to date without ever hanging the caller:
- * - read-only catalog check first; nothing is locked when the schema is current
- * - missing DDL runs in one transaction with `lock_timeout` / `statement_timeout`
+ * - read-only catalog check first, in autocommit: a serverless instance frozen
+ *   mid-check can't leave a session idle in transaction
+ * - only when something is missing, DDL runs in one transaction with
+ *   `lock_timeout`, `statement_timeout` and `idle_in_transaction_session_timeout`
  * - concurrent cold starts serialize on a transaction advisory lock; losers skip
  * - a timeout rolls back, is reported, and is retried on a later process start
  * `optional` statements (e.g. a unique index old data may violate) run in their
  * own guarded transaction so their failure can't roll back the required DDL.
  */
 export async function ensureSchema(runner: SqlRunner, statements: string[], optional: string[] = []): Promise<EnsureSchemaResult> {
-  const missing = await runner.transaction(async (tx) => {
-    await tx.query(`SET LOCAL statement_timeout = '${CATALOG_STATEMENT_TIMEOUT}'`);
-    return missingStatements(tx, [...statements, ...optional]);
-  });
+  const missing = await missingStatements(runner, [...statements, ...optional]);
   if (missing.length === 0) return { status: "present" };
 
   const required = missing.filter((s) => !optional.includes(s));
@@ -96,6 +95,7 @@ export async function ensureSchema(runner: SqlRunner, statements: string[], opti
     runner.transaction(async (tx) => {
       await tx.query(`SET LOCAL lock_timeout = '${DDL_LOCK_TIMEOUT}'`);
       await tx.query(`SET LOCAL statement_timeout = '${DDL_STATEMENT_TIMEOUT}'`);
+      await tx.query(`SET LOCAL idle_in_transaction_session_timeout = '${DDL_IDLE_IN_TRANSACTION_TIMEOUT}'`);
       const [{ locked }] = await tx.query<{ locked: boolean }>(`SELECT pg_try_advisory_xact_lock(${SCHEMA_LOCK_KEY}) AS locked`);
       if (!locked) return false;
       // Another process may have finished between the first check and the lock.
