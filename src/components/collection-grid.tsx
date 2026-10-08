@@ -71,9 +71,7 @@ export const CollectionGrid = memo(function CollectionGrid({
   onCardDrag,
   onCardDrop,
   onDisplayChange,
-  editMode = true,
 }: {
-  editMode?: boolean;
   /** Pointer position while a card is dragged (for dashboard-tab drop targets). */
   onCardDrag?: (id: string, point: DragPoint) => void;
   /** Return true when the drop was handled elsewhere (e.g. moved to another dashboard). */
@@ -208,7 +206,6 @@ export const CollectionGrid = memo(function CollectionGrid({
               onEditLink={onEditLink}
               onLinkContextMenu={onLinkContextMenu}
               onDisplayChange={onDisplayChange}
-              editMode={editMode}
             />
         </div>
       ))}

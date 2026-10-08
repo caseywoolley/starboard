@@ -2,7 +2,7 @@
 
 import { useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect } from "react";
 import type { DisplayElement, OmnibarToken } from "@/types/omnibar";
-import { isDisplayControlToken, withShownElements, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
+import { currentSort, isDisplayControlToken, withShownElements, withSort, withViewSetting, type SortChoice, type ViewSettingKey } from "@/lib/display-tokens";
 import type { FilterRules, DisplaySettings } from "@/types/index";
 import { compileTokens } from "@/lib/omnibar-compiler";
 import { parseInput } from "@/lib/omnibar-parser";
@@ -80,7 +80,7 @@ export function Omnibar({
 
   useEffect(() => { onChange(compiled); }, [compiled, onChange]);
 
-  // View/size/show live in the display controls, not as pills.
+  // View/size/show/sort live in the display controls, not as pills.
   const pillTokens = useMemo(() => tokens.filter((t) => !isDisplayControlToken(t)), [tokens]);
 
   // Key suggestions — only show when the user is actively typing a query.
@@ -216,6 +216,10 @@ export function Omnibar({
   const handleSetShown = useCallback((elements: DisplayElement[]) => {
     setTokens((prev) => withShownElements(prev, elements));
   }, []);
+  const handleSetSort = useCallback((sort: SortChoice) => {
+    setTokens((prev) => withSort(prev, sort));
+  }, []);
+  const sort = useMemo(() => currentSort(tokens), [tokens]);
 
   const handleMoveToken = useCallback((activeId: string, overId: string) => {
     setTokens((prev) => {
@@ -314,7 +318,7 @@ export function Omnibar({
             </span>
           )}
           {active && (
-            <OmnibarDisplayControls display={compiled.display} onSet={handleSetDisplay} onSetShown={handleSetShown} isLight={glassStyle?.isLight} />
+            <OmnibarDisplayControls display={compiled.display} onSet={handleSetDisplay} onSetShown={handleSetShown} sort={sort} onSetSort={handleSetSort} isLight={glassStyle?.isLight} />
           )}
         </div>
         <div ref={dropdownPortalRef} />

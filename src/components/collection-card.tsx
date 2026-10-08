@@ -33,11 +33,8 @@ export const CollectionCard = memo(function CollectionCard({
   onEditLink,
   onLinkContextMenu,
   onDisplayChange,
-  editMode = true,
 }: {
   onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
-  /** Edit/delete buttons only show in dashboard edit mode. */
-  editMode?: boolean;
   collection: CollectionData;
   onEdit: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -156,7 +153,7 @@ export const CollectionCard = memo(function CollectionCard({
             onDoubleClick={(e) => e.stopPropagation()}
             data-testid="card-display-controls"
           >
-            <div className={`${editMode ? "@max-[360px]:hidden" : "@max-[280px]:hidden"}`}>
+            <div className="@max-[360px]:hidden">
               <OmnibarDisplayControls
                 display={ds}
                 onSet={(setting, value) => onDisplayChange(collection.id, setting, value)}
@@ -169,11 +166,11 @@ export const CollectionCard = memo(function CollectionCard({
               onSet={(setting, value) => onDisplayChange(collection.id, setting, value)}
               isLight={isLight}
               testIdPrefix="card-"
-              className={`hidden ${editMode ? "@max-[360px]:block" : "@max-[280px]:block"}`}
+              className="hidden @max-[360px]:block"
             />
           </div>
         )}
-        {editMode && <button
+        <button
           type="button"
           title="Edit collection filters"
           aria-label={`Edit collection ${collection.name}`}
@@ -191,8 +188,8 @@ export const CollectionCard = memo(function CollectionCard({
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l-.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l-.22.38a2 2 0 0 0 2.73.73l-.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l-.15.08a2 2 0 0 0 2.73-.73l-.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
             <circle cx="12" cy="12" r="3" />
           </svg>
-        </button>}
-        {editMode && onDelete && (
+        </button>
+        {onDelete && (
           <button
             type="button"
             title="Delete collection"

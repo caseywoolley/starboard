@@ -5,7 +5,8 @@ import { normalizeUrl } from "./normalize-url.js";
 
 /**
  * @typedef {{ id: string, url: string, title: string, updatedAt: number }} SyncLink
- * @typedef {{ linkId: string, url: string, title: string, syncedAt: number }} MapEntry
+ * @typedef {{ linkId: string, url: string, title: string, syncedAt: number, bookmarkUrl?: string, bookmarkTitle?: string }} MapEntry
+ *   `url`/`title` are Starboard's; `bookmarkUrl`/`bookmarkTitle` are the bookmark's own at the last sync.
  * @typedef {{ op: "upsert", browserId: string, url: string, title: string, changedAt: number }
  *         | { op: "delete", browserId: string, changedAt: number }} Change
  */
@@ -36,6 +37,67 @@ export function compactQueue(/** @type {Change[]} */ queue) {
   const latest = new Map();
   for (const c of queue) latest.set(c.browserId, c);
   return [...latest.values()];
+}
+
+/** Changes queued before ids were assigned fall back to their contents. */
+const changeKey = (/** @type {Change & { cid?: string }} */ c) => c.cid ?? `${c.browserId}|${c.op}|${c.changedAt}`;
+
+/**
+ * The queue left after a push. Only changes that were in the queue when the
+ * batch was built (and belong to a bookmark in the batch) are dropped, so an
+ * edit made while the push was in flight is kept for the next one.
+ *
+ * @param {Change[]} queueNow @param {Change[]} snapshot @param {Set<string>} sentBrowserIds
+ */
+export function remainingQueue(queueNow, snapshot, sentBrowserIds) {
+  const sent = new Set(snapshot.filter((c) => sentBrowserIds.has(c.browserId)).map(changeKey));
+  return queueNow.filter((c) => !sent.has(changeKey(c)));
+}
+
+/**
+ * Compares the live bookmark tree with what has been synced, so changes made
+ * while the extension wasn't listening (worker asleep, sync paused, bulk
+ * imports, dropped events) still reach Starboard.
+ *
+ * - URL bookmarks Starboard has never seen → upsert
+ * - mapped bookmarks edited since their last sync (URL or title differ from
+ *   the bookmark's own synced values; entries without them are left alone) → upsert
+ * - mapped bookmarks that are gone → delete, or just unmap when another
+ *   bookmark still points at the same link or URL. When `keepMissing` is set
+ *   (the Starboard folder itself vanished) nothing is deleted, only unmapped.
+ *
+ * @param {{ nodes: Array<{ id: string, url: string, title: string, dateAdded?: number }>, map: Record<string, MapEntry>,
+ *           queue: Change[], now: number, keepMissing?: boolean }} input
+ * @returns {{ changes: Change[], unmap: string[] }}
+ */
+export function planReconcile({ nodes, map, queue, now, keepMissing = false }) {
+  const queued = new Set(queue.map((c) => c.browserId));
+  const live = new Map(nodes.map((n) => [n.id, n]));
+  /** @type {Change[]} */
+  const changes = [];
+  /** @type {string[]} */
+  const unmap = [];
+
+  for (const n of nodes) {
+    if (queued.has(n.id) || !normalizeUrl(n.url)) continue;
+    const entry = map[n.id];
+    if (!entry) changes.push({ op: "upsert", browserId: n.id, url: n.url, title: n.title, changedAt: n.dateAdded ?? now });
+    else if (entry.bookmarkUrl !== undefined && (entry.bookmarkUrl !== n.url || entry.bookmarkTitle !== n.title)) {
+      changes.push({ op: "upsert", browserId: n.id, url: n.url, title: n.title, changedAt: now });
+    }
+  }
+
+  const missing = Object.keys(map).filter((id) => !live.has(id) && !queued.has(id));
+  const gone = new Set(missing);
+  const liveUrls = new Set(nodes.map((n) => normalizeUrl(n.url)).filter(Boolean));
+  for (const id of missing) {
+    const shared = Object.entries(map).some(([bid, e]) => bid !== id && !gone.has(bid) && e.linkId === map[id].linkId);
+    // The same page is still bookmarked (e.g. restored under a new id): keep the link.
+    const stillBookmarked = liveUrls.has(normalizeUrl(map[id].url));
+    if (keepMissing || shared || stillBookmarked) unmap.push(id);
+    else changes.push({ op: "delete", browserId: id, changedAt: now });
+  }
+  return { changes, unmap };
 }
 
 /**
@@ -74,19 +136,25 @@ export function planPull({ links, map, pending, mirror }) {
 /**
  * Whether a top-frame navigation should be reported as a Starboard visit.
  * Navigations that start from the Starboard app itself are skipped because the
- * dashboard already records those clicks.
+ * dashboard already records those clicks. `requestedUrl` is where the
+ * navigation started, so a saved link that redirects (http → https, short
+ * links, login walls) still matches; in-page (history API) navigations pass
+ * the new URL as `url`.
  *
- * @param {{ url: string, transitionType?: string, transitionQualifiers?: string[], previousUrl?: string | null,
- *           openerUrl?: string | null, appOrigin: string, index: Record<string, string>,
+ * @param {{ url: string, requestedUrl?: string | null, transitionType?: string, transitionQualifiers?: string[],
+ *           previousUrl?: string | null, openerUrl?: string | null, appOrigin: string, index: Record<string, string>,
  *           recent: Record<string, number>, now: number, dedupeMs?: number }} nav
  * @returns {string | null} the matching link id
  */
-export function matchVisit({ url, transitionType, transitionQualifiers = [], previousUrl, openerUrl, appOrigin, index, recent, now, dedupeMs = 60_000 }) {
+export function matchVisit({ url, requestedUrl, transitionType, transitionQualifiers = [], previousUrl, openerUrl, appOrigin, index, recent, now, dedupeMs = 60_000 }) {
   if (transitionType === "reload" || transitionQualifiers.includes("forward_back")) return null;
   const fromApp = (u) => !!u && u.startsWith(appOrigin);
   if (fromApp(url) || fromApp(openerUrl) || (transitionType === "link" && fromApp(previousUrl))) return null;
-  const n = normalizeUrl(url);
-  const linkId = n ? index[n] : undefined;
+  let linkId;
+  for (const candidate of [url, requestedUrl]) {
+    const n = candidate ? normalizeUrl(candidate) : null;
+    if (n && index[n]) { linkId = index[n]; break; }
+  }
   if (!linkId) return null;
   if (recent[linkId] && now - recent[linkId] < dedupeMs) return null;
   return linkId;

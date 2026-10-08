@@ -94,7 +94,7 @@ export function OmnibarPill({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onUpdate({ ...token, negated: !token.negated }); }}
-          className="font-bold text-[11px] leading-none hover:opacity-80"
+          className="font-bold text-[11px] leading-none hover:opacity-80 cursor-pointer"
           aria-label={token.negated ? "Show elements" : "Hide elements"}
         >
           {token.negated ? "+" : "\u2212"}
@@ -104,7 +104,7 @@ export function OmnibarPill({
         <button
           type="button"
           onClick={(e) => { e.stopPropagation(); onUpdate({ ...token, direction: token.direction === "asc" ? "desc" : "asc" }); }}
-          className="font-bold text-[15px] leading-none hover:opacity-80"
+          className="font-bold text-[15px] leading-none hover:opacity-80 cursor-pointer"
           aria-label="Toggle sort direction"
         >
           {token.direction === "asc" ? "^" : "\u25BE"}
@@ -113,7 +113,7 @@ export function OmnibarPill({
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onStartEdit(token.id); }}
-        className="truncate max-w-[200px] hover:opacity-80"
+        className="truncate max-w-[200px] hover:opacity-80 cursor-[inherit]"
       >
         {labelText}
       </button>

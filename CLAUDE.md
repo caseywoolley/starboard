@@ -43,6 +43,8 @@ UI foundation — link management interface, facet rating components, infinite s
 - [x] Chrome MV3 companion extension (`extension/`): device-code pairing, visit tracking for known links, two-way bookmark sync
 - [x] Bulk Starmarks import (chunked inserts, unique link+facet index, summary response; 4.7k items in ~27 queries)
 - [x] Dashboard polish: drag collections onto tabs, free placement, per-collection view toggles, Show menu, in-app confirms
+- [x] UI fixes: favicon inline with the title on every card size, content-sized cards, reserved favicon slot, Show all/none, Sort menu, grab cursor on pills, Edit mode scoped to dashboard pages
+- [x] Extension: visits matched via redirects and SPA navigations; every bookmark add/change/remove caught by per-sync tree reconciliation
 - [x] Background color tint, live filter-value suggestions, smooth boot reveal + dashboard/search fade
 - [x] Favicon route hardened: public in `src/proxy.ts`, no filesystem writes, `sharp` declared, always 200 image/png with generated fallback + cache headers (tests in `route.test.ts`)
 - [x] Perf pass: parallel preload + IndexedDB boot, JSON-string IDB snapshot, shared subscriptions, memoized cards, lazy dnd-kit/overlays

@@ -745,7 +745,7 @@ export default function Home() {
               type="button"
               data-testid="toggle-edit-mode"
               aria-pressed={editMode}
-              title={editMode ? "Done editing" : "Edit dashboards and collections"}
+              title={editMode ? "Done editing" : "Edit dashboard pages"}
               onClick={() => setEditMode((v) => !v)}
               className="sb-hover-btn ml-auto shrink-0 h-7 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors"
               style={{
@@ -830,7 +830,6 @@ export default function Home() {
               onCardDrag={handleCardDrag}
               onCardDrop={handleCardDrop}
               onDisplayChange={handleCardDisplayChange}
-              editMode={editMode}
             />
            </div>
           </main>

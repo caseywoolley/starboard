@@ -138,9 +138,9 @@ describe("link layout rules — full matrix (1024 field combos × 3 views × 3 s
     expect(resolveLinkLayout(["title", "added"], "card", "sm").meta!.lines).toBe(1);
   });
 
-  it("only masonry text tiles size to content; cards reserve their line budget (R7)", () => {
+  it("text tiles keep the favicon on the title line at every size (R5); only masonry chips wrap (R7)", () => {
     eachLayout((l) => {
-      for (const t of l.text) expect(t.reserve).toBe(l.flow === "grid");
+      if (l.flow !== "rows" && l.kind === "text" && l.lead) expect(l.lead.placement).toBe("inline");
       if (l.chips) expect(l.chips.wrap).toBe(l.flow === "columns");
     });
   });

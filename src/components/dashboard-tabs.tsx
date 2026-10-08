@@ -59,6 +59,7 @@ export function DashboardTabs({ dashboards, activeId, glass, cardCounts, onSelec
         const active = d.id === activeId;
         const candidate = dragging && !active;
         const drop = dropTarget === d.id;
+        const showDelete = editMode && !single && renaming !== d.id && !dragging;
         return (
           <div
             key={d.id}
@@ -69,7 +70,7 @@ export function DashboardTabs({ dashboards, activeId, glass, cardCounts, onSelec
             title={`${d.name} · ${cardCounts[d.id] ?? 0} collections${i < 9 ? ` (Alt+${i + 1})` : ""} · double-click to rename`}
             onClick={() => onSelect(d.id)}
             onDoubleClick={() => { setRenaming(d.id); setDraft(d.name); }}
-            className={`group flex items-center gap-1 rounded-full text-[12px] font-medium cursor-pointer select-none shrink-0 ${candidate ? "h-9 pl-4 pr-4" : "h-7 pl-3 pr-2"}`}
+            className={`group flex items-center justify-center gap-1 rounded-full text-[12px] font-medium cursor-pointer select-none shrink-0 ${candidate ? "h-9 px-4" : showDelete ? "h-7 pl-3 pr-2" : "h-7 px-3"}`}
             style={tabStyle(glass, active, drop, candidate)}
           >
             {renaming === d.id ? (
@@ -92,7 +93,7 @@ export function DashboardTabs({ dashboards, activeId, glass, cardCounts, onSelec
             ) : (
               <span className="truncate max-w-[160px]">{drop ? `Move to ${d.name}` : d.name}</span>
             )}
-            {editMode && !single && renaming !== d.id && !dragging && (
+            {showDelete && (
               <button
                 type="button"
                 aria-label={`Delete ${d.name}`}

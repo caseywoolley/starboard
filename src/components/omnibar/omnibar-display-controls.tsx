@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DisplaySettings } from "@/types/index";
 import type { DisplayElement } from "@/types/omnibar";
-import { SHOW_FIELDS, shownElements } from "@/lib/display-tokens";
+import { SHOW_FIELDS, SORT_OPTIONS, shownElements, type SortChoice } from "@/lib/display-tokens";
 
 const VIEWS: Array<{ value: DisplaySettings["viewMode"]; label: string; icon: React.ReactNode }> = [
   {
@@ -29,20 +29,27 @@ const SIZES: Array<{ value: NonNullable<DisplaySettings["size"]>; label: string;
   { value: "lg", label: "L", name: "Large" },
 ];
 
+const ACCENT = "#3b82f6";
+
 function palette(isLight?: boolean) {
   return {
     on: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)",
     fgOn: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.95)",
-    fgOff: isLight ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.5)",
+    fgOff: isLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.62)",
     track: isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.06)",
+    item: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.9)",
+    divider: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)",
   };
 }
 
-export function OmnibarDisplayControls({ display, onSet, onSetShown, isLight, testIdPrefix = "", sizeClassName = "" }: {
+export function OmnibarDisplayControls({ display, onSet, onSetShown, sort, onSetSort, isLight, testIdPrefix = "", sizeClassName = "" }: {
   display: DisplaySettings;
   onSet: (setting: "viewMode" | "size", value: string) => void;
   /** When set, a "Show" menu toggles which link details are displayed. */
   onSetShown?: (elements: DisplayElement[]) => void;
+  /** When set (with `onSetSort`), a "Sort by" menu picks the result order. */
+  sort?: SortChoice;
+  onSetSort?: (sort: SortChoice) => void;
   isLight?: boolean;
   /** Distinguishes test ids when several control sets are on screen. */
   testIdPrefix?: string;
@@ -91,6 +98,7 @@ export function OmnibarDisplayControls({ display, onSet, onSetShown, isLight, te
           </button>
         ))}
       </div>
+      {sort && onSetSort && <SortMenu sort={sort} onSetSort={onSetSort} isLight={isLight} />}
       {onSetShown && <ShowMenu display={display} onSetShown={onSetShown} isLight={isLight} />}
     </div>
   );
@@ -136,17 +144,13 @@ export function CompactDisplayMenu({ display, onSet, isLight, testIdPrefix = "",
       >
         <svg viewBox="0 0 14 14" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.4">{current.icon}</svg>
         {size.toUpperCase()}
+        <Chevron />
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1.5 z-50 rounded-lg p-1.5 border flex flex-col gap-1.5"
-          style={{
-            background: isLight ? "#ffffff" : "#111620",
-            borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-            textShadow: "none",
-          }}
+          className="absolute right-0 top-full mt-2 z-50 rounded-xl p-1.5 border flex flex-col gap-1.5"
+          style={menuSurface(isLight)}
         >
           <div role="radiogroup" aria-label="View" className="flex rounded-md p-0.5" style={{ background: track }}>
             {VIEWS.map((v) => (
@@ -174,6 +178,116 @@ export function CompactDisplayMenu({ display, onSet, isLight, testIdPrefix = "",
   );
 }
 
+/** Closes a popover on outside mousedown or Escape (Escape doesn't also leave search). */
+function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey, true); };
+  }, [open, ref, close]);
+}
+
+function menuSurface(isLight?: boolean): React.CSSProperties {
+  return {
+    background: isLight ? "#ffffff" : "#111620",
+    borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
+    boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+    textShadow: "none",
+  };
+}
+
+function MenuHeading({ color, children }: { color: string; children: React.ReactNode }) {
+  return <div className="px-2 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wide" style={{ color }}>{children}</div>;
+}
+
+function Chevron() {
+  return <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 3.5 5 6.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+function SortMenu({ sort, onSetSort, isLight }: {
+  sort: SortChoice;
+  onSetSort: (sort: SortChoice) => void;
+  isLight?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, ref, close);
+  const { on, fgOn, fgOff, track, item, divider } = palette(isLight);
+  const current = SORT_OPTIONS.find((o) => o.field === sort.field) ?? SORT_OPTIONS[0];
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="sort-by"
+        title={`Sort by ${current.label.toLowerCase()} · ${current[sort.direction].toLowerCase()}`}
+        onClick={() => setOpen((o) => !o)}
+        className="h-6 pl-2 pr-1.5 flex items-center gap-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap"
+        style={{ background: open ? on : track, color: open ? fgOn : fgOff }}
+      >
+        <svg viewBox="0 0 12 12" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+          {sort.direction === "desc" ? <path d="M2 3h8M2 6h5.5M2 9h3" /> : <path d="M2 3h3M2 6h5.5M2 9h8" />}
+        </svg>
+        Sort
+        <Chevron />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Sort by" data-testid="sort-menu" className="absolute right-0 top-full mt-2 z-50 w-52 rounded-xl p-1.5 border" style={menuSurface(isLight)}>
+          <MenuHeading color={fgOff}>Sort by</MenuHeading>
+          {SORT_OPTIONS.map((o) => {
+            const checked = o.field === sort.field;
+            return (
+              <button
+                key={o.field}
+                type="button"
+                role="menuitemradio"
+                aria-checked={checked}
+                data-testid={`sort-${o.field}`}
+                onClick={() => onSetSort({ field: o.field, direction: checked ? sort.direction : o.initial })}
+                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--menu-hover)]"
+                style={{ color: item, ["--menu-hover" as string]: track }}
+              >
+                <span aria-hidden className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
+                  {checked && <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke={ACCENT} strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                </span>
+                {o.label}
+              </button>
+            );
+          })}
+          <div className="h-px my-1" style={{ background: divider }} />
+          <div role="radiogroup" aria-label="Sort direction" className="flex rounded-md p-0.5" style={{ background: track }}>
+            {(["desc", "asc"] as const).map((dir) => (
+              <button
+                key={dir}
+                type="button"
+                role="radio"
+                aria-checked={sort.direction === dir}
+                data-testid={`sort-dir-${dir}`}
+                onClick={() => onSetSort({ field: sort.field, direction: dir })}
+                className="flex-1 h-6 px-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap"
+                style={{ background: sort.direction === dir ? on : "transparent", color: sort.direction === dir ? fgOn : fgOff }}
+              >
+                {current[dir]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ShowMenu({ display, onSetShown, isLight }: {
   display: DisplaySettings;
   onSetShown: (elements: DisplayElement[]) => void;
@@ -181,22 +295,11 @@ function ShowMenu({ display, onSetShown, isLight }: {
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { on, fgOn, fgOff, track } = palette(isLight);
+  const { on, fgOn, fgOff, track, item, divider } = palette(isLight);
   const shown = shownElements(display);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      e.preventDefault();
-      setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey, true);
-    return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey, true); };
-  }, [open]);
+  const allShown = shown.length === SHOW_FIELDS.length;
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, ref, close);
 
   const toggle = (el: (typeof SHOW_FIELDS)[number]["element"]) =>
     onSetShown(shown.includes(el) ? shown.filter((e) => e !== el) : [...shown, el]);
@@ -214,21 +317,17 @@ function ShowMenu({ display, onSetShown, isLight }: {
         style={{ background: open ? on : track, color: open ? fgOn : fgOff }}
       >
         Show
-        <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 3.5 5 6.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <Chevron />
       </button>
       {open && (
         <div
           role="menu"
           aria-label="Show link details"
           data-testid="show-menu"
-          className="absolute right-0 top-full mt-2 z-50 w-48 rounded-xl p-1.5 border"
-          style={{
-            background: isLight ? "#ffffff" : "#111620",
-            borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-            textShadow: "none",
-          }}
+          className="absolute right-0 top-full mt-2 z-50 w-52 rounded-xl p-1.5 border"
+          style={menuSurface(isLight)}
         >
+          <MenuHeading color={fgOff}>Show</MenuHeading>
           {SHOW_FIELDS.map((f) => {
             const checked = shown.includes(f.element);
             return (
@@ -240,14 +339,14 @@ function ShowMenu({ display, onSetShown, isLight }: {
                 data-testid={`show-${f.element}`}
                 onClick={() => toggle(f.element)}
                 className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
-                style={{ color: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.9)", ["--show-hover" as string]: track }}
+                style={{ color: item, ["--show-hover" as string]: track }}
               >
                 <span
                   aria-hidden
                   className="w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border"
                   style={{
-                    background: checked ? "#3b82f6" : "transparent",
-                    borderColor: checked ? "#3b82f6" : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
+                    background: checked ? ACCENT : "transparent",
+                    borderColor: checked ? ACCENT : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
                   }}
                 >
                   {checked && (
@@ -258,14 +357,15 @@ function ShowMenu({ display, onSetShown, isLight }: {
               </button>
             );
           })}
-          <div className="h-px my-1" style={{ background: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)" }} />
+          <div className="h-px my-1" style={{ background: divider }} />
           <button
             type="button"
-            onClick={() => onSetShown(SHOW_FIELDS.map((f) => f.element))}
-            className="w-full px-2 py-1 rounded-lg text-left text-[11px] cursor-pointer"
-            style={{ color: fgOff }}
+            data-testid="show-all-toggle"
+            onClick={() => onSetShown(allShown ? [] : SHOW_FIELDS.map((f) => f.element))}
+            className="w-full px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
+            style={{ color: fgOff, ["--show-hover" as string]: track }}
           >
-            Show all
+            {allShown ? "Show none" : "Show all"}
           </button>
         </div>
       )}

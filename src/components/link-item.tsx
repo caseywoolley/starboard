@@ -48,12 +48,6 @@ const SOURCE_LABELS: Record<string, string> = {
   import_twitter: "Twitter", import_reddit: "Reddit", import_starmarks: "Starmarks",
 };
 
-function hue(text: string): number {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
-  return h % 360;
-}
-
 const FACT_LABEL: Record<Exclude<MetaField, "rating">, string> = {
   added: "Added", visited: "Last visited", visits: "Visits", source: "Source",
 };
@@ -87,7 +81,7 @@ function textValue(slot: TextSlot, link: EnrichedLink): string {
 
 function TextSlotView({ slot, link, glass, align }: { slot: TextSlot; link: EnrichedLink; glass: GlassTheme; align: "start" | "center" }) {
   const value = textValue(slot, link);
-  if (!value && !slot.reserve) return null;
+  if (!value) return null;
   const color = slot.tone === "primary" ? glass.titleColor : slot.tone === "secondary" ? glass.descColor : glass.metaColor;
   const clamp: React.CSSProperties = slot.lines === 1
     ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
@@ -104,7 +98,6 @@ function TextSlotView({ slot, link, glass, align }: { slot: TextSlot; link: Enri
         color,
         minWidth: 0,
         textAlign: align === "center" ? "center" : "left",
-        ...(slot.reserve ? { height: slot.lineHeight * slot.lines, flexShrink: 0 } : null),
       }}
     >
       {value}
@@ -289,13 +282,12 @@ function RowItem({ link, layout, glass, onRatingChange, onEdit }: InnerProps) {
 }
 
 function TileItem({ link, layout, glass, onRatingChange, onEdit }: InnerProps) {
-  const { lead, text, meta, chips, metrics, kind, align, flow } = layout;
+  const { lead, text, meta, chips, metrics, kind, align } = layout;
   const facts = meta?.fields.filter((f): f is Exclude<MetaField, "rating"> => f !== "rating") ?? [];
   const factNodes = facts.map((f) => <Fact key={f} field={f} layout={layout} link={link} glass={glass} />);
   const hasRating = !!meta?.fields.includes("rating");
   const centered = align === "center";
   const leadNode = lead && <FaviconImage url={link.url} size={lead.size} className="shrink-0" />;
-  const band = flow === "columns" && lead?.placement === "top";
 
   const textSlots = text.map((t, i) => {
     const node = <TextSlotView key={t.field} slot={t} link={link} glass={glass} align={align} />;
@@ -320,23 +312,10 @@ function TileItem({ link, layout, glass, onRatingChange, onEdit }: InnerProps) {
       }}
     >
       {lead && lead.placement !== "inline" && (
-        band ? (
-          <div
-            data-slot="band"
-            style={{
-              margin: `-${metrics.padV}px -${metrics.padH}px 0`, padding: `${metrics.padV + 4}px ${metrics.padH}px`,
-              background: `linear-gradient(135deg, hsla(${hue(prettyUrl(link.url).split("/")[0])},70%,55%,0.28), hsla(${hue(prettyUrl(link.url).split("/")[0]) + 40},70%,45%,0.08))`,
-              display: "flex", alignItems: "center",
-            }}
-          >
-            {leadNode}
-          </div>
-        ) : (
-          <div style={{ display: "flex", justifyContent: centered ? "center" : "flex-start", lineHeight: 0 }}>{leadNode}</div>
-        )
+        <div style={{ display: "flex", justifyContent: centered ? "center" : "flex-start", lineHeight: 0 }}>{leadNode}</div>
       )}
       {textSlots}
-      {kind === "text" && (meta || chips) && (
+      {kind === "text" && (meta || (chips && link.tags.length > 0)) && (
         chips?.wrap ? (
           <>
             {meta && (
@@ -408,7 +387,8 @@ export const LinkItem = memo(function LinkItem(props: LinkItemProps) {
       onAuxClick={props.preEnriched ? undefined : (e) => { if (e.button === 1) recordVisit(link.id); }}
       className={`group block min-w-0 relative transition-colors ${isRow ? "" : "sb-card-item rounded-lg"}`}
       style={{
-        height: layout.height ?? undefined,
+        // Grid tiles stretch to their row, which the flow sizes to the tallest tile.
+        height: layout.flow === "grid" ? "100%" : layout.height ?? undefined,
         boxSizing: "border-box",
         overflow: "hidden",
         textDecoration: "none",
