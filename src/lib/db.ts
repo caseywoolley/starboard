@@ -51,7 +51,7 @@ function getDb(): StarboardDb {
   if (!g.__starboard_db) {
     // Close idle sockets so a frozen/recycled serverless instance doesn't keep a
     // session parked on the server indefinitely.
-    const client = postgres(databaseUrl(), { max: 1, idle_timeout: 20, max_lifetime: 60 * 30, connect_timeout: 10 });
+    const client = postgres(databaseUrl(), { max: 2, idle_timeout: 20, max_lifetime: 60 * 30, connect_timeout: 10 });
     g.__starboard_db = drizzle(client, { schema });
     g.__starboard_pg = client;
   }
