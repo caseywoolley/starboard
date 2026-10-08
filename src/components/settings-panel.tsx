@@ -238,6 +238,15 @@ export function SettingsPanel({
               Cancel All Changes
             </button>
           )}
+
+          <a
+            href="/extension/connect"
+            data-testid="manage-extension"
+            className="block w-full py-2.5 rounded-xl text-[12px] font-medium text-center"
+            style={{ color: glassTheme.panelTextSecondary, border: `1px solid ${glassTheme.panelInputBorder}` }}
+          >
+            Browser extension · connected browsers
+          </a>
         </div>
       </div>
     </>

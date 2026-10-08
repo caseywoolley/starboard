@@ -202,6 +202,16 @@ describe("proxy public routes", () => {
     expect(isPublicApiRequest("GET", "/api/preload")).toBe(false);
   });
 
+  it("lets extension token routes through but keeps pairing approval and device management behind Clerk", () => {
+    expect(isPublicApiRequest("POST", "/api/ext/pair/start")).toBe(true);
+    expect(isPublicApiRequest("POST", "/api/ext/pair/claim")).toBe(true);
+    expect(isPublicApiRequest("GET", "/api/ext/sync")).toBe(true);
+    expect(isPublicApiRequest("POST", "/api/ext/visits")).toBe(true);
+    expect(isPublicApiRequest("POST", "/api/ext/pair/approve")).toBe(false);
+    expect(isPublicApiRequest("GET", "/api/ext/devices")).toBe(false);
+    expect(isPublicApiRequest("DELETE", "/api/ext/devices/abc")).toBe(false);
+  });
+
   it("treats only the Clerk auth pages as public pages", () => {
     expect(isPublicPage("/sign-in")).toBe(true);
     expect(isPublicPage("/sign-up/verify")).toBe(true);

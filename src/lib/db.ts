@@ -197,6 +197,39 @@ export const bootstrapStatements: string[] = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   // Safe column additions for schema drift (idempotent).
+  `CREATE TABLE IF NOT EXISTS extension_pairings (
+    id TEXT PRIMARY KEY,
+    device_code_hash TEXT NOT NULL,
+    user_code TEXT NOT NULL,
+    device_name TEXT NOT NULL,
+    user_id TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    approved_at TIMESTAMPTZ,
+    consumed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS extension_devices (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at TIMESTAMPTZ,
+    revoked_at TIMESTAMPTZ
+  )`,
+  `CREATE TABLE IF NOT EXISTS bookmark_mappings (
+    device_id TEXT NOT NULL,
+    browser_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    link_id TEXT NOT NULL,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`,
+  'CREATE UNIQUE INDEX IF NOT EXISTS extension_pairings_device_code_idx ON extension_pairings (device_code_hash)',
+  'CREATE INDEX IF NOT EXISTS extension_pairings_user_code_idx ON extension_pairings (user_code)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS extension_devices_token_idx ON extension_devices (token_hash)',
+  'CREATE INDEX IF NOT EXISTS extension_devices_user_idx ON extension_devices (user_id)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS bookmark_mappings_pk ON bookmark_mappings (device_id, browser_id)',
+  'CREATE INDEX IF NOT EXISTS bookmark_mappings_link_idx ON bookmark_mappings (link_id)',
   'ALTER TABLE links ADD COLUMN IF NOT EXISTS original_title TEXT',
   'ALTER TABLE links ADD COLUMN IF NOT EXISTS description TEXT',
   'ALTER TABLE links ADD COLUMN IF NOT EXISTS favicon_url TEXT',
