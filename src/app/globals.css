@@ -414,7 +414,7 @@ input, textarea, select {
 .sb-bg-layer { transition: opacity 400ms ease-out; }
 .sb-boot { opacity: 0; }
 .sb-boot.sb-boot-in { opacity: 1; transition: opacity 280ms ease-out; }
-.sb-boot-in .collection-grid-item { animation: sb-boot-item 320ms ease-out both; }
+.sb-boot-in:not(.sb-boot-settled) .collection-grid-item { animation: sb-boot-item 320ms ease-out both; }
 .sb-boot-in .collection-grid-item:nth-child(2) { animation-delay: 40ms; }
 .sb-boot-in .collection-grid-item:nth-child(3) { animation-delay: 80ms; }
 .sb-boot-in .collection-grid-item:nth-child(4) { animation-delay: 120ms; }
@@ -430,7 +430,33 @@ input, textarea, select {
 @keyframes sb-view-in {
   from { opacity: 0; }
 }
+/* Favicon placeholder: a domain-tinted tile with a soft shimmer while the icon
+   loads; the image then fades in over it at the same size (no layout shift). */
+.sb-favicon-skeleton {
+  color: hsla(var(--fav-hue), 70%, 92%, 0.85);
+  background-color: hsl(var(--fav-hue), 38%, 38%);
+  background-image: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.22) 50%, transparent 80%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.sb-favicon-img { opacity: 0; transition: opacity 220ms ease-out; }
+.sb-favicon-img[data-loaded] { opacity: 1; }
+
+/* Modals and dialogs: fade + lift in, fade out (see useModalPresence). */
+.sb-modal-backdrop { animation: sb-backdrop-in 180ms ease-out both; }
+.sb-modal-backdrop[data-state="closing"] { animation: sb-backdrop-out 160ms ease-in both; pointer-events: none; }
+.sb-modal-panel { animation: sb-modal-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sb-modal-panel[data-state="closing"] { animation: sb-modal-out 160ms ease-in both; }
+@keyframes sb-backdrop-in { from { opacity: 0; } }
+@keyframes sb-backdrop-out { to { opacity: 0; } }
+@keyframes sb-modal-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@keyframes sb-modal-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+
 @media (prefers-reduced-motion: reduce) {
+  .sb-favicon-skeleton { animation: none; }
+  .sb-favicon-img { transition: none; }
+  .sb-modal-backdrop, .sb-modal-panel,
+  .sb-modal-backdrop[data-state="closing"], .sb-modal-panel[data-state="closing"] { animation: none; }
   .sb-bg-layer, .sb-boot.sb-boot-in { transition: none; }
   .sb-boot-in .collection-grid-item, .sb-view-fade { animation: none; }
 }

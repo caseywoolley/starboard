@@ -20,6 +20,14 @@ const PRESETS = [
 const TINT_SWATCHES = ["#3b82f6", "#8b5cf6", "#ec4899", "#ef4444", "#f59e0b", "#10b981", "#14b8a6", "#64748b"];
 export const DEFAULT_TINT = "#3b82f6";
 
+/** Values this close to 0 snap to 0 so "no darken/lighten" is easy to hit by dragging. */
+export const OVERLAY_SNAP = 3;
+export function snapOverlay(v: number): number {
+  return Math.abs(v) <= OVERLAY_SNAP ? 0 : v;
+}
+
+export const isSwatch = (color: string | null | undefined) => !!color && TINT_SWATCHES.includes(color.toLowerCase());
+
 export type BackgroundValue = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
@@ -56,6 +64,7 @@ export function BackgroundPicker({
   const blur = value.backgroundBlur;
   const tint = value.backgroundTintColor ?? DEFAULT_TINT;
   const strength = value.backgroundTintStrength;
+  const customTint = !!value.backgroundTintColor && !isSwatch(value.backgroundTintColor);
 
   const hasChanges = (Object.keys(value) as Array<keyof BackgroundValue>).some((k) => value[k] !== original[k]);
 
@@ -89,16 +98,26 @@ export function BackgroundPicker({
           step={1}
           value={opacity}
           aria-label="Darkness / Lightness"
-          onChange={(e) => onChange({ backgroundOverlayOpacity: Number(e.target.value) })}
+          onChange={(e) => onChange({ backgroundOverlayOpacity: snapOverlay(Number(e.target.value)) })}
           className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
           style={{
             background: `linear-gradient(to right, #ffffff 0%, ${sliderTrack(t)} 50%, ${darkenEnd} 100%)`,
             boxShadow: `inset 0 0 0 1px ${t.panelInputBorder}`,
           }}
         />
-        <div className="flex justify-between text-[10px] mt-1" style={hintStyle}>
+        <div className="relative flex justify-between text-[10px] mt-1" style={hintStyle}>
           <span>Lighten</span>
-          <span>0</span>
+          <button
+            type="button"
+            data-testid="overlay-zero"
+            title="Reset to 0 (no darken or lighten)"
+            aria-label="Reset darkness / lightness to 0"
+            onClick={() => onChange({ backgroundOverlayOpacity: 0 })}
+            className="absolute left-1/2 -translate-x-1/2 -top-0.5 px-1.5 rounded cursor-pointer transition-colors hover:bg-[var(--zero-hover)]"
+            style={{ ["--zero-hover" as string]: t.panelInputBg, color: opacity === 0 ? t.panelText : t.panelTextMuted, fontWeight: opacity === 0 ? 600 : 400 }}
+          >
+            0
+          </button>
           <span>Darken</span>
         </div>
       </div>
@@ -127,20 +146,6 @@ export function BackgroundPicker({
           <span className="text-[11px] tabular-nums" style={labelStyle}>{strength}%</span>
         </div>
         <div className="flex items-center gap-1.5 mb-2.5">
-          <label
-            className="relative w-6 h-6 rounded-full overflow-hidden cursor-pointer shrink-0"
-            style={{ boxShadow: `0 0 0 1px ${t.panelInputBorder}`, background: tint }}
-            title="Pick any color"
-          >
-            <input
-              data-testid="bg-tint-color"
-              type="color"
-              value={tint}
-              aria-label="Tint color"
-              onChange={(e) => onChange({ backgroundTintColor: e.target.value, ...(strength === 0 ? { backgroundTintStrength: 35 } : {}) })}
-              className="absolute inset-0 opacity-0 cursor-pointer"
-            />
-          </label>
           {TINT_SWATCHES.map((c) => (
             <button
               key={c}
@@ -154,6 +159,26 @@ export function BackgroundPicker({
               }}
             />
           ))}
+          <label
+            className="relative w-5 h-5 rounded-full overflow-hidden cursor-pointer shrink-0 transition-transform hover:scale-110 ml-0.5"
+            style={{
+              background: customTint ? tint : "conic-gradient(from 0deg, #ef4444, #f59e0b, #eab308, #10b981, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444)",
+              boxShadow: customTint ? `0 0 0 2px ${t.panelBg}, 0 0 0 3.5px ${tint}` : `0 0 0 1px ${t.panelInputBorder}`,
+            }}
+            title="Custom color"
+          >
+            {!customTint && (
+              <span aria-hidden className="absolute inset-0 flex items-center justify-center text-[12px] font-bold leading-none text-white" style={{ textShadow: "0 1px 2px rgba(0,0,0,0.6)" }}>+</span>
+            )}
+            <input
+              data-testid="bg-tint-color"
+              type="color"
+              value={tint}
+              aria-label="Custom tint color"
+              onChange={(e) => onChange({ backgroundTintColor: e.target.value, ...(strength === 0 ? { backgroundTintStrength: 35 } : {}) })}
+              className="absolute inset-0 opacity-0 cursor-pointer"
+            />
+          </label>
         </div>
         <input
           type="range"

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ImageIcon, XIcon, SunIcon, MoonIcon } from "@/components/icons";
 import { BackgroundPicker, filledTrack, type BackgroundValue } from "@/components/background-picker";
 import type { GlassTheme } from "@/lib/glass-theme";
+import type { AppearanceScope } from "@/lib/dashboards";
 
 type GlassSettings = {
   theme: "glass-dark" | "glass-light";
@@ -24,6 +25,11 @@ type SettingsPanelProps = {
   original: { glass: GlassSettings; bg: BgSettings } | null;
   bg: BgSettings;
   onChangeBg: (b: Partial<BgSettings>) => void;
+  /** Edits apply to every dashboard or only the active one. */
+  scope?: AppearanceScope;
+  originalScope?: AppearanceScope;
+  onScopeChange?: (scope: AppearanceScope) => void;
+  dashboardName?: string;
 };
 
 export function SettingsPanel({
@@ -36,9 +42,14 @@ export function SettingsPanel({
   original,
   bg,
   onChangeBg,
+  scope = "global",
+  originalScope = "global",
+  onScopeChange,
+  dashboardName = "this dashboard",
 }: SettingsPanelProps) {
   const hasChanges = original
-    ? glass.theme !== original.glass.theme ||
+    ? scope !== originalScope ||
+      glass.theme !== original.glass.theme ||
       glass.opacity !== original.glass.opacity ||
       glass.blur !== original.glass.blur ||
       glass.shadow !== original.glass.shadow ||
@@ -47,6 +58,7 @@ export function SettingsPanel({
 
   function handleReset() {
     if (original) {
+      if (scope !== originalScope) onScopeChange?.(originalScope);
       onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur, shadow: original.glass.shadow });
       onChangeBg({ ...original.bg });
     }
@@ -61,7 +73,7 @@ export function SettingsPanel({
         />
       )}
       <div
-        className="fixed top-0 right-0 h-full z-40 w-80 max-w-full flex flex-col transition-transform duration-300 ease-out"
+        className="fixed top-0 right-0 h-full z-40 w-80 max-w-full flex flex-col transition-transform duration-300 ease-out motion-reduce:transition-none"
         style={{
           transform: open ? "translateX(0)" : "translateX(100%)",
           background: glassTheme.panelBg,
@@ -83,6 +95,37 @@ export function SettingsPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6 custom-scrollbar">
+          {onScopeChange && (
+            <div>
+              <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Apply to</h3>
+              <div role="radiogroup" aria-label="Apply appearance to" className="flex gap-1 p-1 rounded-xl" style={{ background: glassTheme.panelInputBg, border: `1px solid ${glassTheme.panelInputBorder}` }}>
+                {([["global", "All dashboards"], ["dashboard", dashboardName]] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={scope === value}
+                    data-testid={`appearance-scope-${value}`}
+                    onClick={() => onScopeChange(value)}
+                    className="flex-1 min-w-0 px-2 py-1.5 rounded-lg text-[12px] font-medium truncate cursor-pointer transition-colors"
+                    style={{
+                      background: scope === value ? "rgba(59,130,246,0.18)" : "transparent",
+                      color: scope === value ? (glassTheme.isLight ? "#1d4ed8" : "#93bbfd") : glassTheme.panelTextSecondary,
+                    }}
+                    title={value === "dashboard" ? `Only "${dashboardName}" uses these settings` : "Every dashboard without its own appearance"}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] mt-1.5" style={{ color: glassTheme.panelTextMuted }}>
+                {scope === "dashboard"
+                  ? `"${dashboardName}" has its own look. Choose All dashboards to go back to the shared one.`
+                  : "Dashboards without their own look use these settings."}
+              </p>
+            </div>
+          )}
+
           {/* Background Section */}
           <div>
             <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Background</h3>
@@ -142,7 +185,7 @@ export function SettingsPanel({
           {/* Blur */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Blur</h3>
+              <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }} title="Frost behind cards, buttons and the search bar">Glass blur</h3>
               <span className="text-[11px] tabular-nums" style={{ color: glassTheme.panelTextSecondary }}>{glass.blur}px</span>
             </div>
             <input
@@ -150,12 +193,16 @@ export function SettingsPanel({
               min={0}
               max={40}
               value={glass.blur}
+              aria-label="Glass blur"
               onChange={(e) => onChangeGlass({ blur: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
                 background: filledTrack(glassTheme, (glass.blur / 40)),
               }}
             />
+            <p className="text-[10px] mt-1.5" style={{ color: glassTheme.panelTextMuted }}>
+              Frosts the background behind cards and the search bar. To blur the whole image, use Background Blur above.
+            </p>
           </div>
 
           {/* Shadow */}
@@ -213,11 +260,14 @@ function BackgroundPickerInline({
   return (
     <>
       <button
+        type="button"
+        aria-expanded={pickerOpen}
+        data-testid="toggle-background-picker"
         onClick={() => {
-          setOriginal(value);
-          setPickerOpen(true);
+          if (!pickerOpen) setOriginal(value);
+          setPickerOpen((o) => !o);
         }}
-        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors"
+        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer"
         style={{
           borderColor: glassTheme.panelInputBorder,
           background: glassTheme.panelInputBg,
@@ -233,16 +283,19 @@ function BackgroundPickerInline({
           )}
         </div>
         <div className="flex-1 text-left">
-          <span className="text-[12px] block" style={{ color: glassTheme.panelText }}>Change Background</span>
+          <span className="text-[12px] block" style={{ color: glassTheme.panelText }}>{pickerOpen ? "Hide background options" : "Change Background"}</span>
           <span className="text-[10px]" style={{ color: glassTheme.panelTextSecondary }}>
             {overlay === 0 ? "No darken/lighten" : overlay > 0 ? `+${overlay}% darken` : `${overlay}% lighten`}
             {blur > 0 ? ` · ${blur}px blur` : ""}
             {tint > 0 ? ` · ${tint}% tint` : ""}
           </span>
         </div>
+        <svg viewBox="0 0 16 16" className="w-4 h-4 shrink-0 transition-transform duration-200" style={{ color: glassTheme.panelTextSecondary, transform: pickerOpen ? "rotate(180deg)" : undefined }} fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+          <path d="M4 6l4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
       {pickerOpen && (
-        <div className="mt-4">
+        <div className="mt-4 animate-fade-in" data-testid="background-picker">
           <BackgroundPicker
             value={value}
             original={original}
