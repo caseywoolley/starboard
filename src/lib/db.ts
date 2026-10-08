@@ -3,6 +3,7 @@ import postgres, { type Sql } from "postgres";
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { valueInterfaces, valueInterfaceOptions } from "@/db/schema";
+import { ensureSchema, type SqlRunner } from "@/lib/db-schema";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DURABLE POSTGRES SOURCE OF TRUTH
@@ -48,7 +49,9 @@ function databaseUrl(): string {
 
 function getDb(): StarboardDb {
   if (!g.__starboard_db) {
-    const client = postgres(databaseUrl(), { max: 1 });
+    // Close idle sockets so a frozen/recycled serverless instance doesn't keep a
+    // session parked on the server indefinitely.
+    const client = postgres(databaseUrl(), { max: 1, idle_timeout: 20, max_lifetime: 60 * 30, connect_timeout: 10 });
     g.__starboard_db = drizzle(client, { schema });
     g.__starboard_pg = client;
   }
@@ -71,10 +74,11 @@ export const db: StarboardDb = new Proxy({} as StarboardDb, {
 // ─────────────────────────────────────────────────────────────────────────────
 // RESILIENT DATABASE INITIALIZATION
 //
-// Runs once per process, idempotently (CREATE ... IF NOT EXISTS / ADD COLUMN IF
-// NOT EXISTS), so a freshly-created Neon database boots the app without a
-// separate migration step. Committed Drizzle migrations under src/db/migrations
-// remain the canonical schema record and can be applied with `npm run db:migrate`.
+// Runs once per process. The catalog is checked first and DDL only runs for
+// objects that are missing (see db-schema.ts), so a freshly-created Neon
+// database boots the app without a separate migration step, while an
+// up-to-date one takes no table locks. Committed Drizzle migrations under
+// src/db/migrations remain the canonical schema record (`npm run db:migrate`).
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const bootstrapStatements: string[] = [
@@ -357,24 +361,30 @@ async function seedSystemInterfaces(driver: StarboardDb) {
   }
 }
 
+function postgresRunner(pg: Sql): SqlRunner {
+  return {
+    query: (text) => pg.unsafe(text) as never,
+    transaction: (fn) => pg.begin((tx) => fn({ query: (text) => tx.unsafe(text) as never })) as never,
+  };
+}
+
 export async function initializeDatabase(): Promise<void> {
   if (g.__starboard_db_ready) return g.__starboard_db_ready;
 
   g.__starboard_db_ready = (async () => {
     const driver = getDb();
-    const pg = getPg();
-    for (const stmt of bootstrapStatements) {
-      // multi-statement is not allowed over postgres-js prepared execution,
-      // so run each statement individually.
-      await pg.unsafe(stmt);
+    const result = await ensureSchema(postgresRunner(getPg()), bootstrapStatements, [uniqueFacetIndexStatement]);
+    if (result.status === "applied") console.log(`[db] applied ${result.applied.length} schema statement(s)`);
+    else if (result.status === "busy") console.warn("[db] another instance holds the schema lock; serving without waiting");
+    else if (result.status !== "present") {
+      // Keep serving: existing tables work, and the next process start retries.
+      console.error(`[db] schema update ${result.status === "timeout" ? "timed out waiting for a lock" : "failed"}; will retry on next start:`, result.error);
     }
     try {
-      await pg.unsafe(uniqueFacetIndexStatement);
+      await seedSystemInterfaces(driver);
     } catch (err) {
-      console.warn("[db] link_facets unique index not created (existing duplicates?):", err);
+      console.warn("[db] system value interfaces not seeded yet:", err);
     }
-    await seedSystemInterfaces(driver);
-    console.log("[db] Postgres schema + system interfaces ready");
   })().catch((err) => {
     g.__starboard_db_ready = undefined;
     console.error("[db] initializeDatabase failed (is DATABASE_URL set and reachable?):", err);
