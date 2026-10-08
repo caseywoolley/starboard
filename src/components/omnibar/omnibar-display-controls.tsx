@@ -29,12 +29,16 @@ const SIZES: Array<{ value: NonNullable<DisplaySettings["size"]>; label: string;
   { value: "lg", label: "L", name: "Large" },
 ];
 
+const ACCENT = "#3b82f6";
+
 function palette(isLight?: boolean) {
   return {
     on: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)",
     fgOn: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.95)",
-    fgOff: isLight ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.5)",
+    fgOff: isLight ? "rgba(0,0,0,0.55)" : "rgba(255,255,255,0.62)",
     track: isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.06)",
+    item: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.9)",
+    divider: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)",
   };
 }
 
@@ -140,17 +144,13 @@ export function CompactDisplayMenu({ display, onSet, isLight, testIdPrefix = "",
       >
         <svg viewBox="0 0 14 14" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.4">{current.icon}</svg>
         {size.toUpperCase()}
+        <Chevron />
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1.5 z-50 rounded-lg p-1.5 border flex flex-col gap-1.5"
-          style={{
-            background: isLight ? "#ffffff" : "#111620",
-            borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-            textShadow: "none",
-          }}
+          className="absolute right-0 top-full mt-2 z-50 rounded-xl p-1.5 border flex flex-col gap-1.5"
+          style={menuSurface(isLight)}
         >
           <div role="radiogroup" aria-label="View" className="flex rounded-md p-0.5" style={{ background: track }}>
             {VIEWS.map((v) => (
@@ -204,6 +204,10 @@ function menuSurface(isLight?: boolean): React.CSSProperties {
   };
 }
 
+function MenuHeading({ color, children }: { color: string; children: React.ReactNode }) {
+  return <div className="px-2 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wide" style={{ color }}>{children}</div>;
+}
+
 function Chevron() {
   return <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 3.5 5 6.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
@@ -217,9 +221,8 @@ function SortMenu({ sort, onSetSort, isLight }: {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, ref, close);
-  const { on, fgOn, fgOff, track } = palette(isLight);
+  const { on, fgOn, fgOff, track, item, divider } = palette(isLight);
   const current = SORT_OPTIONS.find((o) => o.field === sort.field) ?? SORT_OPTIONS[0];
-  const itemColor = isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.9)";
 
   return (
     <div ref={ref} className="relative">
@@ -241,7 +244,7 @@ function SortMenu({ sort, onSetSort, isLight }: {
       </button>
       {open && (
         <div role="menu" aria-label="Sort by" data-testid="sort-menu" className="absolute right-0 top-full mt-2 z-50 w-52 rounded-xl p-1.5 border" style={menuSurface(isLight)}>
-          <div className="px-2 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wide" style={{ color: fgOff }}>Sort by</div>
+          <MenuHeading color={fgOff}>Sort by</MenuHeading>
           {SORT_OPTIONS.map((o) => {
             const checked = o.field === sort.field;
             return (
@@ -253,16 +256,16 @@ function SortMenu({ sort, onSetSort, isLight }: {
                 data-testid={`sort-${o.field}`}
                 onClick={() => onSetSort({ field: o.field, direction: checked ? sort.direction : o.initial })}
                 className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--menu-hover)]"
-                style={{ color: itemColor, ["--menu-hover" as string]: track }}
+                style={{ color: item, ["--menu-hover" as string]: track }}
               >
                 <span aria-hidden className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
-                  {checked && <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="#3b82f6" strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                  {checked && <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke={ACCENT} strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>}
                 </span>
                 {o.label}
               </button>
             );
           })}
-          <div className="h-px my-1" style={{ background: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)" }} />
+          <div className="h-px my-1" style={{ background: divider }} />
           <div role="radiogroup" aria-label="Sort direction" className="flex rounded-md p-0.5" style={{ background: track }}>
             {(["desc", "asc"] as const).map((dir) => (
               <button
@@ -292,7 +295,7 @@ function ShowMenu({ display, onSetShown, isLight }: {
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { on, fgOn, fgOff, track } = palette(isLight);
+  const { on, fgOn, fgOff, track, item, divider } = palette(isLight);
   const shown = shownElements(display);
   const allShown = shown.length === SHOW_FIELDS.length;
   const close = useCallback(() => setOpen(false), []);
@@ -314,21 +317,17 @@ function ShowMenu({ display, onSetShown, isLight }: {
         style={{ background: open ? on : track, color: open ? fgOn : fgOff }}
       >
         Show
-        <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 3.5 5 6.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <Chevron />
       </button>
       {open && (
         <div
           role="menu"
           aria-label="Show link details"
           data-testid="show-menu"
-          className="absolute right-0 top-full mt-2 z-50 w-48 rounded-xl p-1.5 border"
-          style={{
-            background: isLight ? "#ffffff" : "#111620",
-            borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
-            textShadow: "none",
-          }}
+          className="absolute right-0 top-full mt-2 z-50 w-52 rounded-xl p-1.5 border"
+          style={menuSurface(isLight)}
         >
+          <MenuHeading color={fgOff}>Show</MenuHeading>
           {SHOW_FIELDS.map((f) => {
             const checked = shown.includes(f.element);
             return (
@@ -340,14 +339,14 @@ function ShowMenu({ display, onSetShown, isLight }: {
                 data-testid={`show-${f.element}`}
                 onClick={() => toggle(f.element)}
                 className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
-                style={{ color: isLight ? "rgba(0,0,0,0.85)" : "rgba(255,255,255,0.9)", ["--show-hover" as string]: track }}
+                style={{ color: item, ["--show-hover" as string]: track }}
               >
                 <span
                   aria-hidden
                   className="w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border"
                   style={{
-                    background: checked ? "#3b82f6" : "transparent",
-                    borderColor: checked ? "#3b82f6" : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
+                    background: checked ? ACCENT : "transparent",
+                    borderColor: checked ? ACCENT : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
                   }}
                 >
                   {checked && (
@@ -358,13 +357,13 @@ function ShowMenu({ display, onSetShown, isLight }: {
               </button>
             );
           })}
-          <div className="h-px my-1" style={{ background: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)" }} />
+          <div className="h-px my-1" style={{ background: divider }} />
           <button
             type="button"
             data-testid="show-all-toggle"
             onClick={() => onSetShown(allShown ? [] : SHOW_FIELDS.map((f) => f.element))}
-            className="w-full px-2 py-1 rounded-lg text-left text-[11px] cursor-pointer"
-            style={{ color: fgOff }}
+            className="w-full px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
+            style={{ color: fgOff, ["--show-hover" as string]: track }}
           >
             {allShown ? "Show none" : "Show all"}
           </button>

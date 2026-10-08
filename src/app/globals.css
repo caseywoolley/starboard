@@ -14,10 +14,12 @@
   --sb-text-primary: #e2e8f0;
   --sb-text-secondary: #8494a7;
   --sb-text-tertiary: #576170;
+  --sb-text-muted: #94a3b8;
   --sb-text-inverse: #0b0e14;
 
   --sb-accent: #3b82f6;
   --sb-accent-muted: #2563eb;
+  --sb-accent-blue: var(--sb-accent-muted);
   --sb-accent-subtle: rgba(59, 130, 246, 0.12);
 
   --sb-teal: #2dd4bf;
@@ -247,13 +249,13 @@ input, textarea, select {
 
 .toggle-chip-off {
   background: rgba(255, 255, 255, 0.04);
-  color: var(--sb-text-tertiary);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--sb-text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .toggle-chip-off:hover {
   background: rgba(255, 255, 255, 0.08);
-  color: var(--sb-text-secondary);
+  color: var(--sb-text-primary);
 }
 
 /* Filter bar pointer cursors */
@@ -440,7 +442,7 @@ input, textarea, select {
    same size (no layout shift). */
 .sb-favicon-skeleton,
 .sb-favicon-placeholder {
-  background-color: color-mix(in srgb, currentColor 10%, transparent);
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
 }
 .sb-favicon-skeleton { animation: sb-favicon-skeleton-in 300ms ease-out 250ms both; }
 @keyframes sb-favicon-skeleton-in { from { opacity: 0; } }
