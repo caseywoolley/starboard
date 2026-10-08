@@ -121,6 +121,9 @@ const suppress = (key) => {
   setTimeout(() => suppressed.delete(key), 10_000);
 };
 const consume = (key) => suppressed.delete(key);
+// Chrome canonicalizes bookmark URLs (e.g. adds a trailing slash), so creates
+// are keyed by normalized URL rather than the string we passed in.
+const createKey = (parentId, url) => `new:${parentId}|${normalizeUrl(url) ?? url}`;
 
 async function ensureFolder() {
   const s = await store.get();
@@ -152,7 +155,7 @@ async function enqueue(changes) {
 }
 
 chrome.bookmarks.onCreated.addListener(async (id, node) => {
-  if (consume(`new:${node.parentId}|${node.url ?? ""}`) || !node.url) return;
+  if (!node.url || consume(createKey(node.parentId, node.url))) return;
   await enqueue([{ op: "upsert", browserId: id, url: node.url, title: node.title ?? "", changedAt: Date.now() }]);
 });
 
@@ -285,7 +288,7 @@ async function pull() {
   if (plan.create.length) {
     const parentId = await ensureFolder();
     for (const link of plan.create) {
-      suppress(`new:${parentId}|${link.url}`);
+      suppress(createKey(parentId, link.url));
       const node = await chrome.bookmarks.create({ parentId, url: link.url, title: link.title }).catch(() => null);
       if (!node) continue;
       map[node.id] = { linkId: link.id, url: link.url, title: link.title, syncedAt: link.updatedAt };

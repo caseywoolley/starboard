@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { bookmarkMappings, extensionDevices, extensionPairings, links } from "@/db/schema";
 import type { StarboardDb } from "@/lib/db";
 import { normalizeUrl } from "@/lib/normalize-url";
@@ -90,7 +90,8 @@ export async function listDevices(database: StarboardDb, userId: string) {
   return database
     .select({ id: extensionDevices.id, name: extensionDevices.name, createdAt: extensionDevices.createdAt, lastUsedAt: extensionDevices.lastUsedAt })
     .from(extensionDevices)
-    .where(and(eq(extensionDevices.userId, userId), isNull(extensionDevices.revokedAt)));
+    .where(and(eq(extensionDevices.userId, userId), isNull(extensionDevices.revokedAt)))
+    .orderBy(desc(extensionDevices.createdAt));
 }
 
 export async function revokeDevice(database: StarboardDb, userId: string, deviceId: string, now = new Date()) {

@@ -42,7 +42,7 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 - **Conflicts: last writer wins.** Each change carries the time it happened. The server applies it only if that time is at or after the link's `last_modified_at` (or `captured_at`). Otherwise it answers `stale` along with the server version, and the extension writes that version back to the bookmark.
   - During a pull, bookmarks with unsent local changes are left alone, because the local edit is newer.
   - A delete that loses to a newer Starboard edit unmaps the bookmark, and the link comes back in the Starboard folder.
-- **Loop prevention.** Before the sync engine creates, updates or removes a bookmark, it registers that operation's key (`id:<bookmarkId>`, or `new:<parentId>|<url>` for creates). The bookmark listeners swallow events whose key is registered, so the engine's own edits are never echoed back to the server.
+- **Loop prevention.** Before the sync engine creates, updates or removes a bookmark, it registers that operation's key (`id:<bookmarkId>`, or `new:<parentId>|<normalized url>` for creates). The bookmark listeners swallow events whose key is registered, so the engine's own edits are never echoed back to the server.
 - **Folders.**
   - Your existing folder layout is never changed. Imported bookmarks stay where they are, and moving bookmarks between folders isn't synced.
   - Only links that come from Starboard go into a **Starboard** folder under *Other bookmarks*. The extension reuses that folder if it already exists, so a reinstall doesn't create a second one.

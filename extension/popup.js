@@ -20,7 +20,7 @@ function render(res) {
     for (const k of ["trackVisits", "sync", "mirror"]) $(k).checked = !!st.settings[k];
     $("mirror").disabled = !st.settings.sync;
     const s = st.stats ?? {};
-    $("sync-line").textContent = `${st.syncing ? "Syncing…" : `Last sync ${ago(st.lastSyncAt)}`} · ${st.mapped} bookmarks linked · ${st.known} Starboard links${s.visits ? ` · ${s.visits} visits sent` : ""}${st.pending ? ` · ${st.pending} pending` : ""}`;
+    $("sync-line").textContent = `${st.syncing ? "Syncing…" : `Last sync ${ago(st.lastSyncAt)}`} · ${st.mapped} bookmarks linked · ${st.known} Starboard links${s.visits ? ` · ${s.visits} visit${s.visits === 1 ? "" : "s"} sent` : ""}${st.pending ? ` · ${st.pending} pending` : ""}`;
   }
   const err = res.error ?? st.lastError;
   $("error").hidden = !err;
