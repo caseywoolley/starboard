@@ -2,12 +2,12 @@
 
 import { memo, useMemo, useSyncExternalStore } from "react";
 import type { EnrichedLink, LinkRecord } from "@/lib/starboard-db";
-import { enrichLink, getLinkVersion, subscribeLinkFacetChanges } from "@/lib/starboard-db";
+import { enrichLink, getLinkVersion, recordVisit, subscribeLinkFacetChanges } from "@/lib/starboard-db";
 import type { DisplaySettings } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
 import { StarRating } from "@/components/star-rating";
 import { FaviconImage } from "@/components/favicon";
-import { CHIP_GAP, chipWidth, layoutFromDisplay, type LinkLayout, type MetaField, type TextSlot } from "@/lib/link-layout";
+import { CHIP_GAP, chipWidth, layoutFromDisplay, rowColumns, type LinkLayout, type MetaField, type TextSlot } from "@/lib/link-layout";
 
 type LinkItemProps = {
   /** Raw record — enrichment (rating/tags) happens per rendered item, so list
@@ -216,51 +216,73 @@ function EditButton({ link, glass, onEdit, floating }: { link: EnrichedLink; gla
 type InnerProps = Omit<LinkItemProps, "link"> & { link: EnrichedLink };
 
 function RowItem({ link, layout, glass, onRatingChange, onEdit }: InnerProps) {
-  const { lead, text, meta, chips, metrics } = layout;
-  const trailing = meta?.placement === "trailing";
-  const cols: string[] = [];
-  if (lead) cols.push(`${lead.size}px`);
-  cols.push("minmax(0,1fr)");
-  if (trailing && chips) cols.push("auto");
-  if (trailing) for (const f of meta!.fields) cols.push(`${metrics.columns[f]}px`);
-  cols.push("18px");
+  const { lead, text, meta, chips, metrics, kind } = layout;
+  const { template, trailing } = rowColumns(layout);
+  const colGap = metrics.gap + 4;
+  const below = !trailing && kind === "text" && !!(meta || chips);
+  const ratingW = metrics.columns.rating;
+  const factFields = meta?.fields.filter((f): f is Exclude<MetaField, "rating"> => f !== "rating") ?? [];
+  const hasRating = !!meta?.fields.includes("rating");
+  const cell: React.CSSProperties = { display: "flex", alignItems: "center", minWidth: 0, overflow: "hidden" };
 
-  const inlineFacts = (meta && !trailing) || (chips && chips.placement === "inline");
-  const below = (meta ?? chips)?.placement === "below";
-  const lineStyle: React.CSSProperties = { minWidth: 0, display: "flex", alignItems: "center", gap: metrics.gap + 4, overflow: "hidden" };
-  const rating = meta?.fields.includes("rating") && <Rating layout={layout} link={link} onRatingChange={onRatingChange} />;
-  const facts = meta?.fields.filter((f): f is Exclude<MetaField, "rating"> => f !== "rating")
-    .map((f) => <Fact key={f} field={f} layout={layout} link={link} glass={glass} />);
-  const chipsNode = chips && <Chips layout={layout} link={link} glass={glass} justify="start" />;
-  const factsLine = meta?.lines === 2 ? (
-    <div style={{ display: "flex", flexDirection: "column", gap: Math.round(metrics.gap / 2), minWidth: 0 }}>
-      <div style={lineStyle}>{rating}{chipsNode}</div>
-      <FactsLine height={metrics.metaLine} gap={metrics.gap + 4}>{facts}</FactsLine>
+  const fieldCell = (f: MetaField, justify: "flex-start" | "flex-end") => (
+    <div key={f} data-col={f} style={{ ...cell, justifyContent: justify }}>
+      {f === "rating"
+        ? <Rating layout={layout} link={link} onRatingChange={onRatingChange} />
+        : <Fact field={f} layout={layout} link={link} glass={glass} />}
     </div>
-  ) : (
-    <div style={lineStyle}>{rating}{!!facts?.length && <FactsLine height={metrics.metaLine} gap={metrics.gap + 4}>{facts}</FactsLine>}{chipsNode}</div>
   );
+  const chipsCell = chips && (
+    <div data-col="tags" style={cell}><Chips layout={layout} link={link} glass={glass} justify="start" /></div>
+  );
+
+  // Narrow rows put facts under the text, still on fixed columns so they align down the list.
+  let belowLine: React.ReactNode = null;
+  if (below) {
+    const factCols = factFields.map((f) => `${metrics.columns[f]}px`);
+    if (meta?.lines === 2) {
+      belowLine = (
+        <div style={{ display: "flex", flexDirection: "column", gap: Math.round(metrics.gap / 2), minWidth: 0 }}>
+          <div style={{ display: "grid", gridTemplateColumns: [hasRating ? `${ratingW}px` : null, chips ? "minmax(0,1fr)" : null].filter(Boolean).join(" "), columnGap: colGap, alignItems: "center" }}>
+            {hasRating && fieldCell("rating", "flex-start")}
+            {chipsCell}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: factCols.join(" "), columnGap: colGap, alignItems: "center", height: metrics.metaLine, overflow: "hidden" }}>
+            {factFields.map((f) => fieldCell(f, "flex-start"))}
+          </div>
+        </div>
+      );
+    } else {
+      const cols = [hasRating ? `${ratingW}px` : null, ...factCols, chips ? "minmax(0,1fr)" : null].filter(Boolean);
+      belowLine = (
+        <div style={{ display: "grid", gridTemplateColumns: cols.join(" "), columnGap: colGap, alignItems: "center", minWidth: 0, overflow: "hidden" }}>
+          {hasRating && fieldCell("rating", "flex-start")}
+          {factFields.map((f) => fieldCell(f, "flex-start"))}
+          {chipsCell}
+        </div>
+      );
+    }
+  }
+
   return (
-    <div style={{ display: "grid", gridTemplateColumns: cols.join(" "), alignItems: "center", columnGap: metrics.gap + 4, height: "100%", padding: `0 ${metrics.padH}px`, boxSizing: "border-box" }}>
+    <div data-row-template={template.join(" ")} style={{ display: "grid", gridTemplateColumns: template.join(" "), alignItems: "center", columnGap: colGap, height: "100%", padding: `0 ${metrics.padH}px`, boxSizing: "border-box" }}>
       {lead && <FaviconImage url={link.url} size={lead.size} className="shrink-0" />}
-      {text.length > 0 ? (
+      {kind === "text" ? (
         <div style={{ minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: below ? Math.round(metrics.gap / 2) : 0 }}>
           <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
             {text.map((t) => <TextSlotView key={t.field} slot={t} link={link} glass={glass} align="start" />)}
           </div>
-          {below && factsLine}
+          {belowLine}
         </div>
       ) : (
-        inlineFacts ? factsLine : <div />
+        <>
+          {meta?.fields.map((f) => fieldCell(f, "flex-start"))}
+          {chipsCell}
+          <div />
+        </>
       )}
-      {trailing && chips && <Chips layout={layout} link={link} glass={glass} justify="start" />}
-      {trailing && meta!.fields.map((f) => (
-        <div key={f} style={{ display: "flex", justifyContent: "flex-end", minWidth: 0 }}>
-          {f === "rating"
-            ? <Rating layout={layout} link={link} onRatingChange={onRatingChange} />
-            : <Fact field={f} layout={layout} link={link} glass={glass} />}
-        </div>
-      ))}
+      {trailing && chipsCell}
+      {trailing && meta?.fields.map((f) => fieldCell(f, "flex-end"))}
       <EditButton link={link} glass={glass} onEdit={onEdit} floating={false} />
     </div>
   );
@@ -382,6 +404,8 @@ export const LinkItem = memo(function LinkItem(props: LinkItemProps) {
       data-flow={layout.flow}
       data-align={layout.align}
       onContextMenu={onContextMenu ? (e) => { e.preventDefault(); onContextMenu(e, link.id, link.url); } : undefined}
+      onClick={props.preEnriched ? undefined : () => recordVisit(link.id)}
+      onAuxClick={props.preEnriched ? undefined : (e) => { if (e.button === 1) recordVisit(link.id); }}
       className={`group block min-w-0 relative transition-colors ${isRow ? "" : "sb-card-item rounded-lg"}`}
       style={{
         height: layout.height ?? undefined,

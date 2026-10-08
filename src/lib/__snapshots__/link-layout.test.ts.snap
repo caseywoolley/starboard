@@ -2,15 +2,15 @@
 
 exports[`named combinations > everything: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "text:grid:start:top:footer:241",
-  "card/md": "text:grid:start:inline:footer:151",
+  "card/lg": "text:grid:start:top:footer:247",
+  "card/md": "text:grid:start:inline:footer:154",
   "card/sm": "text:grid:start:inline:footer:116",
   "masonry/lg": "text:columns:start:top:footer:auto",
   "masonry/md": "text:columns:start:top:footer:auto",
   "masonry/sm": "text:columns:start:inline:footer:auto",
-  "row/lg": "text:rows:start:inline:below:110",
-  "row/md": "text:rows:start:inline:below:81",
-  "row/sm": "text:rows:start:inline:trailing:56",
+  "row/lg": "text:rows:start:inline:below:116",
+  "row/md": "text:rows:start:inline:below:84",
+  "row/sm": "text:rows:start:inline:below:73",
 }
 `;
 
@@ -30,12 +30,12 @@ exports[`named combinations > favicon + name: stable shape across views and size
 
 exports[`named combinations > favicon + visited + rating: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "meta:grid:center:stack:stack:116",
-  "card/md": "meta:grid:center:stack:stack:93",
-  "card/sm": "meta:grid:center:stack:stack:74",
-  "masonry/lg": "meta:grid:center:stack:stack:116",
-  "masonry/md": "meta:grid:center:stack:stack:93",
-  "masonry/sm": "meta:grid:center:stack:stack:74",
+  "card/lg": "meta:grid:center:stack:stack:123",
+  "card/md": "meta:grid:center:stack:stack:98",
+  "card/sm": "meta:grid:center:stack:stack:78",
+  "masonry/lg": "meta:grid:center:stack:stack:123",
+  "masonry/md": "meta:grid:center:stack:stack:98",
+  "masonry/sm": "meta:grid:center:stack:stack:78",
   "row/lg": "meta:rows:start:inline:inline:48",
   "row/md": "meta:rows:start:inline:inline:36",
   "row/sm": "meta:rows:start:inline:inline:28",
