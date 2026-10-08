@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { LinkRecord } from "@/lib/starboard-db";
 import { getLinkTagCount } from "@/lib/starboard-db";
@@ -52,18 +52,30 @@ function Item({ link, props }: { link: LinkRecord; props: LinkFlowProps }) {
 function VirtualFlow(props: LinkFlowProps) {
   const { links, layout, width, gap, padding, rowGap = 0, getScrollElement } = props;
   const isRows = layout.flow === "rows";
+  // Text cards size to content: each grid row is measured, so it is only as tall as its tallest card.
+  const contentSized = layout.flow === "grid" && layout.kind === "text";
   const columns = isRows ? 1 : columnsFor(layout, width, gap);
-  const itemH = (layout.height ?? 0) + (props.itemStyle ? props.itemChrome ?? 0 : 0);
+  const chrome = props.itemStyle ? props.itemChrome ?? 0 : 0;
+  const itemH = (layout.height ?? 0) + chrome;
   const step = isRows ? itemH + rowGap : itemH + gap;
+  const columnWidth = columns > 0 ? (width - gap * (columns - 1)) / columns : layout.minWidth;
+
+  const estimateRow = useCallback((index: number) => {
+    if (!contentSized) return step;
+    let h = 0;
+    for (const l of links.slice(index * columns, index * columns + columns)) {
+      h = Math.max(h, estimateTileHeight(layout, { title: l.title, url: l.url, description: l.description, tagCount: getLinkTagCount(l.id) }, columnWidth));
+    }
+    return h + chrome + gap;
+  }, [contentSized, step, links, columns, layout, columnWidth, chrome, gap]);
 
   const virtualizer = useVirtualizer({
     count: Math.ceil(links.length / columns),
     getScrollElement,
-    estimateSize: () => step,
+    estimateSize: estimateRow,
     overscan: Math.max(2, Math.ceil(24 / columns)),
   });
-  // Row height is a pure function of the layout — remeasure when it changes.
-  useEffect(() => { virtualizer.measure(); }, [step, columns, virtualizer]);
+  useEffect(() => { virtualizer.measure(); }, [estimateRow, columns, virtualizer]);
 
   return (
     <div style={{ height: virtualizer.getTotalSize() + (isRows ? 0 : padding), position: "relative" }}>
@@ -73,8 +85,10 @@ function VirtualFlow(props: LinkFlowProps) {
         return (
           <div
             key={row.index}
+            data-index={row.index}
+            ref={contentSized ? virtualizer.measureElement : undefined}
             style={{
-              position: "absolute", top: 0, left: 0, width: "100%", height: step,
+              position: "absolute", top: 0, left: 0, width: "100%", height: contentSized ? undefined : step,
               transform: `translateY(${row.start + (isRows ? 0 : padding)}px)`, boxSizing: "border-box",
               padding: isRows ? `0 ${padding}px ${rowGap}px` : `0 ${padding}px ${gap}px`,
               ...(isRows ? null : { display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0,1fr))`, gap }),

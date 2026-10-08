@@ -25,16 +25,16 @@ import { getSize } from "@/types";
  *   R4  Alignment: text reads from the start edge. Meta and glyph tiles have no
  *       reading edge, so they center — except meta rows, which read as a line.
  *   R5  Lead placement: rows → inline column. Text tiles → inline beside the
- *       first text slot, or on top at large sizes (card lg, masonry md/lg).
- *       Meta/glyph tiles → stacked above, centered.
+ *       first text slot at every size. Meta/glyph tiles → stacked above, centered.
  *   R6  Meta placement, decided by the width the item really gets: text rows →
  *       fixed trailing columns (align across rows) while the title keeps its
  *       minimum width, otherwise one facts line below the text; meta rows →
  *       inline after the lead; text tiles → one footer line (rating + chips
  *       start, facts end), split in two when it doesn't fit; meta tiles →
  *       centered stack, with tiles at least as wide as their content.
- *   R7  Cards reserve their line budget so a grid row is even; masonry tiles
- *       size to content (bounded clamps), which is what makes masonry masonry.
+ *   R7  Text tiles size to their content (bounded clamps). A card grid row is
+ *       as tall as its tallest card, so cards in a row stay even without
+ *       reserving empty lines; masonry columns stack tiles at their own height.
  *   R8  Sizes scale every metric together (type, lead, padding, gaps, stars).
  */
 
@@ -67,8 +67,6 @@ export type TextSlot = {
   field: TextField;
   /** Max lines (clamp). */
   lines: number;
-  /** Cards reserve `lines` worth of height; masonry/rows size to content. */
-  reserve: boolean;
   fontSize: number;
   lineHeight: number;
   weight: 400 | 500 | 600;
@@ -82,7 +80,7 @@ export type LinkLayout = {
   kind: LayoutKind;
   flow: LayoutFlow;
   align: "start" | "center";
-  lead: { size: number; placement: "inline" | "top" | "stack" } | null;
+  lead: { size: number; placement: "inline" | "stack" } | null;
   text: TextSlot[];
   /** `below` = a facts line under the text stack (rows too narrow for columns).
    *  `lines` = facts in a footer split onto two lines when one doesn't fit. */
@@ -117,9 +115,9 @@ export type LayoutOptions = {
 };
 
 const SCALE = {
-  sm: { title: 12, body: 10, meta: 9, chip: 9, star: 15, starGap: 1.5, padV: 6, padH: 10, gap: 4, rowLead: 16, inlineLead: 16, topLead: 24, stackLead: 28, glyphLead: 24 },
-  md: { title: 13, body: 11, meta: 10, chip: 9, star: 18, starGap: 2, padV: 8, padH: 12, gap: 6, rowLead: 20, inlineLead: 20, topLead: 32, stackLead: 36, glyphLead: 36 },
-  lg: { title: 15, body: 12, meta: 11, chip: 10, star: 22, starGap: 2.5, padV: 10, padH: 14, gap: 8, rowLead: 28, inlineLead: 24, topLead: 40, stackLead: 48, glyphLead: 56 },
+  sm: { title: 12, body: 10, meta: 9, chip: 9, star: 15, starGap: 1.5, padV: 6, padH: 10, gap: 4, rowLead: 16, inlineLead: 16, stackLead: 28, glyphLead: 24 },
+  md: { title: 13, body: 11, meta: 10, chip: 9, star: 18, starGap: 2, padV: 8, padH: 12, gap: 6, rowLead: 20, inlineLead: 20, stackLead: 36, glyphLead: 36 },
+  lg: { title: 15, body: 12, meta: 11, chip: 10, star: 22, starGap: 2.5, padV: 10, padH: 14, gap: 8, rowLead: 28, inlineLead: 24, stackLead: 48, glyphLead: 56 },
 } as const;
 
 /** Line budget per text slot: [row, card, masonry]. */
@@ -235,10 +233,7 @@ export function resolveLinkLayout(input: Iterable<LinkField>, view: LinkView, si
     if (kind === "glyph") lead = { size: s.glyphLead, placement: "stack" };
     else if (flow === "rows") lead = { size: s.rowLead, placement: "inline" };
     else if (kind === "meta") lead = { size: s.stackLead, placement: "stack" };
-    else {
-      const top = (view === "card" && size === "lg") || (view === "masonry" && size !== "sm");
-      lead = top ? { size: s.topLead, placement: "top" } : { size: s.inlineLead, placement: "inline" };
-    }
+    else lead = { size: s.inlineLead, placement: "inline" };
   }
 
   const col = flow === "rows" ? 0 : flow === "columns" ? 2 : 1;
@@ -247,7 +242,6 @@ export function resolveLinkLayout(input: Iterable<LinkField>, view: LinkView, si
     return {
       field,
       lines: LINES[field][size][col],
-      reserve: flow === "grid",
       fontSize,
       lineHeight: lineHeightOf(fontSize),
       weight: field === "title" ? (size === "lg" && flow !== "rows" ? 600 : 500) : 400,
@@ -450,7 +444,7 @@ export function estimateTileHeight(
   if (layout.chips?.wrap && content.tagCount) {
     const perRow = Math.max(1, Math.floor(inner / (layout.metrics.chipFont * 6)));
     h += (Math.ceil(Math.min(content.tagCount, layout.chips.max) / perRow) - 1) * (layout.metrics.chipLine + 4);
-  } else if (layout.chips?.wrap && !content.tagCount) {
+  } else if (layout.chips && !content.tagCount && (layout.chips.wrap || !layout.meta)) {
     h -= layout.metrics.chipLine + layout.metrics.gap;
   }
   return Math.max(layout.metrics.padV * 2 + 12, h);

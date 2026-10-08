@@ -2,11 +2,11 @@
 
 exports[`named combinations > everything: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "text:grid:start:top:footer:247",
+  "card/lg": "text:grid:start:inline:footer:199",
   "card/md": "text:grid:start:inline:footer:154",
   "card/sm": "text:grid:start:inline:footer:116",
-  "masonry/lg": "text:columns:start:top:footer:auto",
-  "masonry/md": "text:columns:start:top:footer:auto",
+  "masonry/lg": "text:columns:start:inline:footer:auto",
+  "masonry/md": "text:columns:start:inline:footer:auto",
   "masonry/sm": "text:columns:start:inline:footer:auto",
   "row/lg": "text:rows:start:inline:below:116",
   "row/md": "text:rows:start:inline:below:84",
@@ -16,11 +16,11 @@ exports[`named combinations > everything: stable shape across views and sizes 1`
 
 exports[`named combinations > favicon + name: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "text:grid:start:top:-:112",
+  "card/lg": "text:grid:start:inline:-:64",
   "card/md": "text:grid:start:inline:-:54",
   "card/sm": "text:grid:start:inline:-:31",
-  "masonry/lg": "text:columns:start:top:-:auto",
-  "masonry/md": "text:columns:start:top:-:auto",
+  "masonry/lg": "text:columns:start:inline:-:auto",
+  "masonry/md": "text:columns:start:inline:-:auto",
   "masonry/sm": "text:columns:start:inline:-:auto",
   "row/lg": "text:rows:start:inline:-:48",
   "row/md": "text:rows:start:inline:-:36",
