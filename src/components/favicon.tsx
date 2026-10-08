@@ -135,9 +135,19 @@ export const FaviconImage = memo(function FaviconImage({
     setErrored(true);
   }, [domain, triedGoogle]);
 
-  if (!domain) return null;
-
   const sizeStyle = { width: size, height: size, minWidth: size };
+  // Links without a hostname (file:, javascript: bookmarklets) still hold the slot so rows never shift.
+  if (!domain) {
+    return (
+      <div
+        aria-hidden
+        data-testid="favicon-placeholder"
+        className={`${className ?? "rounded-sm shrink-0"} sb-favicon-placeholder inline-flex shrink-0`}
+        style={{ ...sizeStyle, borderRadius: className?.includes("rounded") ? undefined : 2 }}
+      />
+    );
+  }
+
   const src = localFaviconData
     ? `data:image/png;base64,${localFaviconData}`
     : `/api/favicon/${domain}${version > 0 ? `?v=${version}` : ""}`;
@@ -168,16 +178,9 @@ export const FaviconImage = memo(function FaviconImage({
             <div
               aria-hidden
               data-testid="favicon-skeleton"
-              className={`${className ?? "rounded-sm shrink-0"} sb-favicon-skeleton absolute inset-0 flex items-center justify-center font-semibold overflow-hidden`}
-              style={{
-                borderRadius: radius,
-                ["--fav-hue" as string]: domainHue(domain),
-                fontSize: Math.max(8, Math.round(size * 0.44)),
-                lineHeight: 1,
-              }}
-            >
-              {size >= 20 ? domain.replace(/^www\./, "").charAt(0).toUpperCase() : null}
-            </div>
+              className={`${className ?? "rounded-sm shrink-0"} sb-favicon-skeleton absolute inset-0`}
+              style={{ borderRadius: radius }}
+            />
           )}
           <img
             ref={(el) => { if (el?.complete && el.naturalWidth > 0 && !loaded) markLoaded(); }}
