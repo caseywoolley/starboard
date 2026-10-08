@@ -1,0 +1,26 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { width: 320px; margin: 0; padding: 14px 16px 12px; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0d1117; color: #e6e8ee; }
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+h1 { font-size: 15px; margin: 0; flex: 1; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+.dot.on { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+.dot.wait { background: #fbbf24; }
+.muted { color: #9aa3b2; margin: 0 0 10px; }
+.small { font-size: 11px; }
+a { color: #8ab4ff; }
+.code { font: 600 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 0.18em; text-align: center; margin: 6px 0 10px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); }
+button { font: inherit; border-radius: 8px; padding: 7px 12px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: inherit; cursor: pointer; }
+button:hover { background: rgba(255,255,255,0.1); }
+button.primary { width: 100%; background: #6366f1; border-color: #6366f1; color: white; padding: 9px; }
+button.danger { color: #fca5a5; }
+.status-line { margin: 0 0 2px; }
+.toggle { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.06); cursor: pointer; }
+.toggle input { margin-top: 3px; accent-color: #6366f1; }
+.toggle small { color: #9aa3b2; }
+.row { display: flex; gap: 8px; justify-content: space-between; margin-top: 8px; }
+.error { color: #fca5a5; background: rgba(239,68,68,0.1); border-radius: 8px; padding: 6px 8px; margin: 10px 0 0; }
+details { margin-top: 12px; color: #9aa3b2; }
+summary { cursor: pointer; font-size: 11px; }
+form { display: flex; gap: 6px; margin: 8px 0 6px; }
+form input { flex: 1; min-width: 0; font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(0,0,0,0.3); color: inherit; }
