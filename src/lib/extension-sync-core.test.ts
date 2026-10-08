@@ -78,10 +78,10 @@ describe("extension sync core", () => {
 
   describe("remainingQueue", () => {
     it("drops only the changes that were pushed, keeping edits made during the push", () => {
-      const created = { op: "upsert", browserId: "1", url: "https://a.com", title: "", changedAt: 1, cid: "c1" };
-      const other = { op: "upsert", browserId: "2", url: "https://b.com", title: "B", changedAt: 2, cid: "c2" };
-      const renamed = { op: "upsert", browserId: "1", url: "https://a.com", title: "A", changedAt: 3, cid: "c3" };
-      const legacy = { op: "delete", browserId: "3", changedAt: 4 };
+      const created = { op: "upsert", browserId: "1", url: "https://a.com", title: "", changedAt: 1, cid: "c1" } as const;
+      const other = { op: "upsert", browserId: "2", url: "https://b.com", title: "B", changedAt: 2, cid: "c2" } as const;
+      const renamed = { op: "upsert", browserId: "1", url: "https://a.com", title: "A", changedAt: 3, cid: "c3" } as const;
+      const legacy = { op: "delete", browserId: "3", changedAt: 4 } as const;
       expect(remainingQueue([created, other, legacy, renamed], [created, other, legacy], new Set(["1", "3"]))).toEqual([other, renamed]);
     });
   });
