@@ -10,8 +10,100 @@
  * the viewport, so a board looks the same on every screen and never scrolls.
  */
 
-export type Dashboard = { id: string; name: string };
+/**
+ * A page's own look. Absent → the page inherits the global appearance from the
+ * settings row. Stored inline on the `dashboards` JSONB, so no schema change.
+ */
+export type DashboardAppearance = {
+  backgroundImage: string | null;
+  backgroundOverlayOpacity: number;
+  backgroundBlur: number;
+  backgroundTintColor: string | null;
+  backgroundTintStrength: number;
+  theme: "glass-dark" | "glass-light";
+  glassOpacity: number;
+  glassBlur: number;
+  glassShadow: number;
+};
+export type Dashboard = { id: string; name: string; appearance?: DashboardAppearance };
 export type GridBox = { x: number; y: number; w: number; h: number };
+
+export const APPEARANCE_KEYS = [
+  "backgroundImage", "backgroundOverlayOpacity", "backgroundBlur", "backgroundTintColor", "backgroundTintStrength",
+  "theme", "glassOpacity", "glassBlur", "glassShadow",
+] as const satisfies readonly (keyof DashboardAppearance)[];
+
+const clampInt = (v: unknown, min: number, max: number, fallback: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fallback;
+
+/** Validates an untrusted appearance blob; returns undefined when it isn't an object. */
+export function sanitizeAppearance(raw: unknown): DashboardAppearance | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const a = raw as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const tint = str(a.backgroundTintColor, 16);
+  return {
+    backgroundImage: str(a.backgroundImage, 2048),
+    backgroundOverlayOpacity: clampInt(a.backgroundOverlayOpacity, -100, 100, 0),
+    backgroundBlur: clampInt(a.backgroundBlur, 0, 40, 0),
+    backgroundTintColor: tint && /^#[0-9a-f]{3,8}$/i.test(tint) ? tint : null,
+    backgroundTintStrength: clampInt(a.backgroundTintStrength, 0, 100, 0),
+    theme: a.theme === "glass-light" ? "glass-light" : "glass-dark",
+    glassOpacity: clampInt(a.glassOpacity, 20, 95, 75),
+    glassBlur: clampInt(a.glassBlur, 0, 40, 20),
+    glassShadow: clampInt(a.glassShadow, 0, 100, 30),
+  };
+}
+
+/** The appearance a page actually shows: its own override, else the global settings. */
+export function effectiveAppearance(
+  global: Partial<Record<keyof DashboardAppearance, unknown>> | null | undefined,
+  dashboard: Dashboard | undefined,
+): DashboardAppearance {
+  return dashboard?.appearance ?? sanitizeAppearance(global ?? {})!;
+}
+
+export type AppearanceScope = "global" | "dashboard";
+
+/**
+ * Settings PATCH for an appearance edit. "dashboard" stores the look on the
+ * active page only; "global" updates the shared look and drops the active
+ * page's override so it inherits again.
+ */
+export function appearanceSavePayload(
+  scope: AppearanceScope,
+  appearance: DashboardAppearance,
+  dashboards: Dashboard[],
+  activeId: string,
+): Record<string, unknown> {
+  if (scope === "dashboard") {
+    return { dashboards: dashboards.map((d) => (d.id === activeId ? { ...d, appearance: { ...appearance } } : d)) };
+  }
+  const payload: Record<string, unknown> = { ...appearance };
+  if (dashboards.some((d) => d.id === activeId && d.appearance)) {
+    payload.dashboards = dashboards.map((d) => {
+      if (d.id !== activeId) return d;
+      const { appearance: _drop, ...rest } = d;
+      void _drop;
+      return rest;
+    });
+  }
+  return payload;
+}
+
+/** Sanitizes a client-supplied page list (ids, names, optional appearance). */
+export function sanitizeDashboards(raw: unknown): Dashboard[] {
+  const pages = Array.isArray(raw) ? raw : [];
+  return pages
+    .filter((d: unknown): d is { id: string; name: string; appearance?: unknown } =>
+      !!d && typeof (d as { id?: unknown }).id === "string" && typeof (d as { name?: unknown }).name === "string")
+    .map((d) => {
+      const page: Dashboard = { id: d.id.slice(0, 64), name: d.name.trim().slice(0, 60) || "Untitled" };
+      const appearance = sanitizeAppearance(d.appearance);
+      if (appearance) page.appearance = appearance;
+      return page;
+    });
+}
 
 export const PAGE_COLS = 24;
 export const PAGE_ROWS = 12;
@@ -23,7 +115,7 @@ const NEW_CARD = { w: 6, h: 5 };
 export function getDashboards(settings: { dashboards?: unknown } | null | undefined): Dashboard[] {
   const list = settings?.dashboards;
   if (Array.isArray(list)) {
-    const valid = list.filter((d): d is Dashboard => !!d && typeof d.id === "string" && typeof d.name === "string");
+    const valid = sanitizeDashboards(list);
     if (valid.length > 0) return valid;
   }
   return [DEFAULT_DASHBOARD];
