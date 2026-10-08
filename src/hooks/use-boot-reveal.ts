@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 /** Never hold the first paint hostage to a slow image or network. */
 const BG_WAIT_MS = 700;
 const MAX_WAIT_MS = 1200;
+/** Longest card entrance (delay + duration) in globals.css, with margin. */
+const SETTLE_MS = 700;
 
 /** The background the boot script put on `--sb-bg` (stored setting or default). */
 function bootBackgroundUrl(): string | null {
@@ -23,6 +25,7 @@ export function useBootReveal(dataReady: boolean) {
   const [bgReady, setBgReady] = useState(false);
   const [timedOut, setTimedOut] = useState({ bg: false, all: false });
   const [revealed, setRevealed] = useState(false);
+  const [settled, setSettled] = useState(false);
 
   useEffect(() => {
     const url = bootBackgroundUrl();
@@ -48,5 +51,14 @@ export function useBootReveal(dataReady: boolean) {
     return () => cancelAnimationFrame(raf);
   }, [ready, revealed]);
 
-  return { revealed, bgReady };
+  // Once the entrance stagger is over its animation is dropped (see globals.css):
+  // Chrome keeps an element with a finished opacity animation as a backdrop
+  // root, which leaves the cards' glass blur with nothing behind it to blur.
+  useEffect(() => {
+    if (!revealed || settled) return;
+    const t = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [revealed, settled]);
+
+  return { revealed, bgReady, settled };
 }

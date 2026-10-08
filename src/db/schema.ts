@@ -298,3 +298,69 @@ export const userFollowing = pgTable(
     index("user_following_following_idx").on(table.followingId),
   ]
 );
+// ─── Browser Extension ───────────────────────────────────────────────────────
+// Device-code pairing: the extension holds the secret device code, the user
+// approves the short user code in a signed-in tab, then the extension claims a
+// per-device bearer token. Only SHA-256 hashes of secrets are stored.
+
+export const extensionPairings = pgTable(
+  "extension_pairings",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    deviceCodeHash: text("device_code_hash").notNull(),
+    userCode: text("user_code").notNull(),
+    deviceName: text("device_name").notNull(),
+    userId: text("user_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true, mode: "date" }),
+    consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    uniqueIndex("extension_pairings_device_code_idx").on(table.deviceCodeHash),
+    index("extension_pairings_user_code_idx").on(table.userCode),
+  ]
+);
+
+export const extensionDevices = pgTable(
+  "extension_devices",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("extension_devices_token_idx").on(table.tokenHash),
+    index("extension_devices_user_idx").on(table.userId),
+  ]
+);
+
+/** Per-device map between a browser bookmark id and a Starboard link. */
+export const bookmarkMappings = pgTable(
+  "bookmark_mappings",
+  {
+    deviceId: text("device_id").notNull(),
+    browserId: text("browser_id").notNull(),
+    userId: text("user_id").notNull(),
+    linkId: text("link_id").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    uniqueIndex("bookmark_mappings_pk").on(table.deviceId, table.browserId),
+    index("bookmark_mappings_link_idx").on(table.linkId),
+  ]
+);

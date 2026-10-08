@@ -96,6 +96,84 @@ export function OmnibarDisplayControls({ display, onSet, onSetShown, isLight, te
   );
 }
 
+/** View + size in one popover, for headers too narrow for the segmented controls. */
+export function CompactDisplayMenu({ display, onSet, isLight, testIdPrefix = "", className = "" }: {
+  display: DisplaySettings;
+  onSet: (setting: "viewMode" | "size", value: string) => void;
+  isLight?: boolean;
+  testIdPrefix?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { on, fgOn, fgOff, track } = palette(isLight);
+  const size = display.size ?? display.faviconSize ?? "sm";
+  const current = VIEWS.find((v) => v.value === display.viewMode) ?? VIEWS[1];
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey, true); };
+  }, [open]);
+
+  const segment = (active: boolean): React.CSSProperties => ({ background: active ? on : "transparent", color: active ? fgOn : fgOff });
+
+  return (
+    <div ref={ref} className={`relative ${className}`} onMouseDown={(e) => e.preventDefault()}>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`View: ${current.label}, size ${size.toUpperCase()}`}
+        title="View and size"
+        data-testid={`${testIdPrefix}display-menu`}
+        onClick={() => setOpen((o) => !o)}
+        className="h-6 px-1.5 flex items-center gap-1 rounded-md text-[10px] font-semibold cursor-pointer transition-colors"
+        style={{ background: open ? on : track, color: open ? fgOn : fgOff }}
+      >
+        <svg viewBox="0 0 14 14" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.4">{current.icon}</svg>
+        {size.toUpperCase()}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-1.5 z-50 rounded-lg p-1.5 border flex flex-col gap-1.5"
+          style={{
+            background: isLight ? "#ffffff" : "#111620",
+            borderColor: isLight ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.12)",
+            boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+            textShadow: "none",
+          }}
+        >
+          <div role="radiogroup" aria-label="View" className="flex rounded-md p-0.5" style={{ background: track }}>
+            {VIEWS.map((v) => (
+              <button key={v.value} type="button" role="radio" aria-checked={display.viewMode === v.value} aria-label={v.label} title={v.label}
+                data-testid={`${testIdPrefix}menu-view-${v.value}`}
+                onClick={() => onSet("viewMode", v.value)}
+                className="w-7 h-6 flex items-center justify-center rounded cursor-pointer transition-colors" style={segment(display.viewMode === v.value)}>
+                <svg viewBox="0 0 14 14" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.4">{v.icon}</svg>
+              </button>
+            ))}
+          </div>
+          <div role="radiogroup" aria-label="Size" className="flex rounded-md p-0.5" style={{ background: track }}>
+            {SIZES.map((s) => (
+              <button key={s.value} type="button" role="radio" aria-checked={size === s.value} aria-label={s.name} title={s.name}
+                data-testid={`${testIdPrefix}menu-size-${s.value}`}
+                onClick={() => onSet("size", s.value)}
+                className="w-7 h-6 flex items-center justify-center rounded text-[10px] font-semibold cursor-pointer transition-colors" style={segment(size === s.value)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ShowMenu({ display, onSetShown, isLight }: {
   display: DisplaySettings;
   onSetShown: (elements: DisplayElement[]) => void;

@@ -117,9 +117,9 @@ export type LayoutOptions = {
 };
 
 const SCALE = {
-  sm: { title: 12, body: 10, meta: 9, chip: 9, star: 11, starGap: 1, padV: 6, padH: 10, gap: 4, rowLead: 16, inlineLead: 16, topLead: 24, stackLead: 28, glyphLead: 24 },
-  md: { title: 13, body: 11, meta: 10, chip: 9, star: 13, starGap: 1, padV: 8, padH: 12, gap: 6, rowLead: 20, inlineLead: 20, topLead: 32, stackLead: 36, glyphLead: 36 },
-  lg: { title: 15, body: 12, meta: 11, chip: 10, star: 15, starGap: 1.5, padV: 10, padH: 14, gap: 8, rowLead: 28, inlineLead: 24, topLead: 40, stackLead: 48, glyphLead: 56 },
+  sm: { title: 12, body: 10, meta: 9, chip: 9, star: 15, starGap: 1.5, padV: 6, padH: 10, gap: 4, rowLead: 16, inlineLead: 16, topLead: 24, stackLead: 28, glyphLead: 24 },
+  md: { title: 13, body: 11, meta: 10, chip: 9, star: 18, starGap: 2, padV: 8, padH: 12, gap: 6, rowLead: 20, inlineLead: 20, topLead: 32, stackLead: 36, glyphLead: 36 },
+  lg: { title: 15, body: 12, meta: 11, chip: 10, star: 22, starGap: 2.5, padV: 10, padH: 14, gap: 8, rowLead: 28, inlineLead: 24, topLead: 40, stackLead: 48, glyphLead: 56 },
 } as const;
 
 /** Line budget per text slot: [row, card, masonry]. */
@@ -140,6 +140,33 @@ export function factWidth(field: Exclude<MetaField, "rating">, metaFont: number)
 export const chipWidth = (chipFont: number) => Math.ceil(chipFont * 6 + 14);
 export const CHIP_GAP = 4;
 export const plusChipWidth = (chipFont: number) => Math.ceil(chipFont * 2 + 12);
+/** Fixed width of a row-view tags column holding `max` chips plus a "+N" chip. */
+export const chipsColumnWidth = (chipFont: number, max: number) =>
+  max * (chipWidth(chipFont) + CHIP_GAP) + plusChipWidth(chipFont);
+
+/**
+ * Row view lays every row on the same grid template, so each field sits in a
+ * fixed-width column that lines up down the list for any set of shown fields.
+ * Returns the template plus which column each slot lands in.
+ */
+export function rowColumns(layout: LinkLayout): { template: string[]; trailing: boolean } {
+  const { lead, meta, chips, metrics, kind } = layout;
+  const trailing = meta?.placement === "trailing" || chips?.placement === "trailing";
+  const inline = kind !== "text";
+  const cols: string[] = [];
+  if (lead) cols.push(`${lead.size}px`);
+  if (inline) {
+    for (const f of meta?.fields ?? []) cols.push(`${metrics.columns[f]}px`);
+    if (chips) cols.push(`${chipsColumnWidth(metrics.chipFont, chips.max)}px`);
+    cols.push("minmax(0,1fr)");
+  } else {
+    cols.push("minmax(0,1fr)");
+    if (trailing && chips) cols.push(`${chipsColumnWidth(metrics.chipFont, chips.max)}px`);
+    if (trailing) for (const f of meta?.fields ?? []) cols.push(`${metrics.columns[f]}px`);
+  }
+  cols.push("18px");
+  return { template: cols, trailing };
+}
 
 const MIN_WIDTH = {
   card: { sm: 150, md: 180, lg: 220 },
@@ -287,9 +314,10 @@ export function resolveLinkLayout(input: Iterable<LinkField>, view: LinkView, si
     const avail = layout.itemWidth - s.padH * 2 - (lead ? lead.size + colGap : 0) - 18 - colGap;
     if (kind !== "text") {
       placement = "inline";
-      chipMax = fit(avail - ratingW - factsW, 4);
+      const colsW = metaFields.reduce((w, f) => w + metrics.columns[f] + colGap, 0);
+      chipMax = Math.max(1, Math.min(4, Math.floor((avail - colsW - plusW) / (chipW + CHIP_GAP))));
     } else {
-      const trailingW = metaFields.reduce((w, f) => w + metrics.columns[f] + colGap, 0) + (hasChips ? chipW * 2 + colGap : 0);
+      const trailingW = metaFields.reduce((w, f) => w + metrics.columns[f] + colGap, 0) + (hasChips ? chipsColumnWidth(s.chip, 2) + colGap : 0);
       placement = avail - trailingW >= ROW_TEXT_MIN[size] ? "trailing" : "below";
       if (placement === "trailing") {
         chipMax = 2;

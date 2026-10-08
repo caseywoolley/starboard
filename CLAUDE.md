@@ -39,6 +39,8 @@ UI foundation — link management interface, facet rating components, infinite s
 - [x] Local-first data layer (`src/lib/data.ts`) — synchronous DB access, zero loading spinners
 - [x] Starboard Context (`src/lib/starboard-context.tsx`) — global state, optimistic mutations with rollback, global skeleton on cold boot
 - [x] Dead code removal (TanStack Query, unused components, next-auth, motion)
+- [x] Polish pass 3: per-dashboard appearance (inherits global), edit mode, favicon skeletons, modal exit animations, aligned row columns, larger stars
+- [x] Chrome MV3 companion extension (`extension/`): device-code pairing, visit tracking for known links, two-way bookmark sync
 - [x] Bulk Starmarks import (chunked inserts, unique link+facet index, summary response; 4.7k items in ~27 queries)
 - [x] Dashboard polish: drag collections onto tabs, free placement, per-collection view toggles, Show menu, in-app confirms
 - [x] Background color tint, live filter-value suggestions, smooth boot reveal + dashboard/search fade
@@ -60,6 +62,9 @@ UI foundation — link management interface, facet rating components, infinite s
 | 2026-04-29 | Curated collections (manual ordering) alongside smart collections | Playlists, listicles, top-10 lists need explicit user-controlled ordering |
 | 2026-05-08 | Direct SQLite access layer (no TanStack Query) | Zero abstraction overhead, sub-50ms filters, native-app feel |
 | 2026-05-08 | Optimistic mutations with rollback in Starboard Context | Local state always in sync with SQLite; errors surface gracefully |
+| 2026-10-08 | Per-dashboard appearance lives in `user_settings.dashboards` JSONB | No migration; missing override = inherit global |
+| 2026-10-08 | Extension auth = device-code pairing + hashed per-device bearer tokens | No Clerk session in the extension; revocable per device; `/api/ext/*` token routes bypass the Clerk proxy check |
+| 2026-10-08 | Bookmark sync = full snapshot pull + LWW push, per-device `bookmark_mappings` | Additive tables (migration 0004); dedupe by normalized URL; visits sent as link ids only |
 | 2026-10-07 | Staging host is `starboard-staging.vercel.app` | Replaces `starboard-smoky.vercel.app`; dashboard redirect URLs updated separately |
 | 2026-10-07 | `/api/favicon/<domain>` never fails | Neon cache → Google → generated PNG fallback; custom icons served privately |
 | 2026-10-07 | Dashboards are fixed pages, not a scrolling board | 24 cols × 12 rows stretched to the viewport; page list in settings (local-first LWW), card→page via `dashboard_id` |

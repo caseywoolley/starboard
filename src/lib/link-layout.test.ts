@@ -6,6 +6,7 @@ import {
   distributeMasonry,
   estimateTileHeight,
   layoutFromDisplay,
+  rowColumns,
   type LinkField,
   type LinkLayout,
   type LinkSize,
@@ -191,5 +192,38 @@ describe("masonry", () => {
     const cols = distributeMasonry(["a", "b", "c", "d", "e"], [100, 20, 20, 20, 20], 2, 0);
     expect(cols).toEqual([["a"], ["b", "c", "d", "e"]]);
     expect(distributeMasonry(["a", "b", "c"], [10, 10, 10], 3, 4)).toEqual([["a"], ["b"], ["c"]]);
+  });
+});
+
+describe("row view columns", () => {
+  const combos: LinkField[][] = [
+    ["favicon", "title", "rating", "added", "visited", "visits"],
+    ["favicon", "title", "tags", "rating", "added"],
+    ["favicon", "rating", "added", "visits", "tags"],
+    ["title", "url", "description", "tags", "rating", "added", "visited", "visits", "source"],
+  ];
+  for (const fields of combos) {
+    for (const size of ["sm", "md", "lg"] as const) {
+      it(`${fields.join("+")} @${size}: every column but the text column has a fixed width`, () => {
+        for (const width of [360, 640, 1000]) {
+          const layout = resolveLinkLayout(fields, "row", size, { width });
+          const { template } = rowColumns(layout);
+          const flexible = template.filter((c) => !/^\d+(\.\d+)?px$/.test(c));
+          expect(flexible).toEqual(["minmax(0,1fr)"]);
+          if (layout.meta?.placement === "trailing") {
+            for (const f of layout.meta.fields) expect(template).toContain(`${layout.metrics.columns[f]}px`);
+          }
+        }
+      });
+    }
+  }
+});
+
+describe("star sizes", () => {
+  it("today's large is the new small, and sizes grow from there", () => {
+    const star = (size: "sm" | "md" | "lg") => resolveLinkLayout(["rating"], "row", size).metrics.star;
+    expect(star("sm")).toBe(15);
+    expect(star("md")).toBeGreaterThan(star("sm"));
+    expect(star("lg")).toBeGreaterThan(star("md"));
   });
 });

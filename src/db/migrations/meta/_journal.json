@@ -29,6 +29,13 @@
       "when": 1791547200000,
       "tag": "0003_background_tint",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791633600000,
+      "tag": "0004_extension_sync",
+      "breakpoints": true
     }
   ]
 }

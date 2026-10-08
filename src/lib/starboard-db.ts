@@ -7,6 +7,7 @@ import type {
   LinkSource,
 } from "@/types";
 import type { OmnibarToken } from "@/types/omnibar";
+import type { Dashboard } from "@/lib/dashboards";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -64,7 +65,7 @@ export type SettingsRecord = {
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
-  dashboards?: Array<{ id: string; name: string }> | null;
+  dashboards?: Dashboard[] | null;
   /** Present on server rows; local synthetic rows may omit it. */
   updatedAt?: string;
 };
@@ -712,4 +713,21 @@ export function getCollectionLinks(
   const col = collectionsCollection.get(collectionId);
   if (!col) return { links: [], total: 0 };
   return searchLinks(col.filterRules, limit, offset);
+}
+
+/**
+ * Counts a click on a bookmark: bumps visit count / last visited locally right
+ * away, then persists. `keepalive` lets the request outlive the click that
+ * navigates away (or opens a tab), so the count isn't lost.
+ */
+export function recordVisit(linkId: string): void {
+  const link = linksCollection.get(linkId);
+  if (!link) return;
+  const now = new Date().toISOString();
+  linksCollection.update(linkId, (draft) => {
+    draft.visitCount = (draft.visitCount ?? 0) + 1;
+    draft.lastVisitedAt = now;
+  });
+  if (typeof fetch !== "function") return;
+  fetch(`/api/links/${encodeURIComponent(linkId)}/visit`, { method: "POST", keepalive: true }).catch(() => {});
 }

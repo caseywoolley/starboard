@@ -14,6 +14,9 @@ export async function ensureDashboards(
 ): Promise<{ dashboards: Dashboard[]; placements: Record<string, { dashboardId: string; layoutPosition: GridBox }> } | null> {
   const plan = migrateBoard(cards.map((c) => ({ id: c.id, layoutPosition: (c.layoutPosition as GridBox | null) ?? null })));
   return db.transaction(async (tx) => {
+    // Bound how long this can hold row locks if the instance stalls mid-transaction.
+    await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
+    await tx.execute(sql`SET LOCAL idle_in_transaction_session_timeout = '10s'`);
     await tx.insert(userSettings).values({ userId }).onConflictDoNothing().execute();
     const claimed = await tx
       .update(userSettings)

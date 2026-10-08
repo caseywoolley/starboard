@@ -198,7 +198,9 @@ describe("card create / save / edit flow", () => {
     fireEvent.click(screen.getByText("New collection"));
     fireEvent.click(screen.getByText("Save"));
     fireEvent.keyDown(nameInput(), { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // The dialog fades out before it unmounts.
+    expect(screen.getByRole("dialog").getAttribute("data-state")).toBe("closing");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByTestId("mode").textContent).toBe("new");
     expect(api.calls.some((c) => c.method === "POST")).toBe(false);
   });
