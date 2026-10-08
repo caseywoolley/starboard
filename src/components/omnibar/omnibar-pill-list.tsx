@@ -35,7 +35,7 @@ export function JoinToggle({ tokens, index, onUpdate, glassStyle }: {
       data-testid="omnibar-join-toggle"
       onClick={() => onUpdate({ ...token, join: isOr ? undefined : "or" })}
       title={isOr ? "Match either tag — click for both" : "Match both tags — click for either"}
-      className="self-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide transition-colors"
+      className="self-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide transition-colors cursor-pointer"
       style={{
         color: isOr ? "#fbbf24" : glassStyle?.textSecondary ?? "rgba(255,255,255,0.45)",
         background: isOr ? "rgba(251,191,36,0.12)" : "transparent",
@@ -51,7 +51,7 @@ function StaticPills(props: PillListProps) {
   return (
     <>
       {tokens.map((token, index) => (
-        <div key={token.id} className="inline-flex gap-1.5" style={{ opacity: editingId === token.id ? 0.5 : 1 }}>
+        <div key={token.id} className="inline-flex gap-1.5" style={{ opacity: editingId === token.id ? 0.5 : 1, cursor: editingId === token.id ? "text" : "grab" }}>
           <JoinToggle tokens={tokens} index={index} onUpdate={props.onUpdate} glassStyle={props.glassStyle} />
           <OmnibarPill
             token={token}
