@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { GlassTheme } from "@/lib/glass-theme";
+import { useModalPresence } from "@/hooks/use-modal-presence";
 
 /** In-app replacement for window.confirm, styled like the other Starboard dialogs. */
 export function ConfirmDialog({
@@ -42,20 +43,24 @@ export function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onCancel]);
 
-  if (!open || typeof document === "undefined") return null;
+  const presence = useModalPresence(open, { title, message });
+  if (!presence.mounted || typeof document === "undefined") return null;
+  const shown = presence.content;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center"
+      className="sb-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center"
+      data-state={presence.state}
       style={{ background: "rgba(0,0,0,0.5)" }}
-      onPointerDown={onCancel}
+      onPointerDown={open ? onCancel : undefined}
     >
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="confirm-dialog"
-        className="rounded-2xl p-6 w-full max-w-sm mx-4"
+        data-state={presence.state}
+        className="sb-modal-panel rounded-2xl p-6 w-full max-w-sm mx-4"
         onPointerDown={(e) => e.stopPropagation()}
         style={{
           background: glass.panelBg,
@@ -64,8 +69,8 @@ export function ConfirmDialog({
           textShadow: "none",
         }}
       >
-        <h3 id={titleId} className="text-[15px] font-semibold mb-2" style={{ color: glass.panelText }}>{title}</h3>
-        {message && <p className="text-[13px] mb-5" style={{ color: glass.panelTextSecondary }}>{message}</p>}
+        <h3 id={titleId} className="text-[15px] font-semibold mb-2" style={{ color: glass.panelText }}>{shown.title}</h3>
+        {shown.message && <p className="text-[13px] mb-5" style={{ color: glass.panelTextSecondary }}>{shown.message}</p>}
         <div className="flex gap-2">
           <button
             ref={cancelRef}

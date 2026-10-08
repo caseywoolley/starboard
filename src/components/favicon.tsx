@@ -41,14 +41,20 @@ export function extractDomain(url: string): string | null {
   }
 }
 
-function hashColor(domain: string): string {
+export function domainHue(domain: string): number {
   let hash = 0;
   for (let i = 0; i < domain.length; i++) {
     hash = domain.charCodeAt(i) + ((hash << 5) - hash);
   }
-  const h = Math.abs(hash) % 360;
-  return `hsl(${h}, 30%, 35%)`;
+  return Math.abs(hash) % 360;
 }
+
+function hashColor(domain: string): string {
+  return `hsl(${domainHue(domain)}, 30%, 35%)`;
+}
+
+/** Image URLs that have finished loading once: remounts (virtualized rows) paint them without a fade. */
+const loadedSrcs = new Set<string>();
 
 // ─── Cache-bust version store ────────────────────────────────────────────────
 // Favicons are plain <img src="/api/favicon/[domain]"> with immutable browser
@@ -108,6 +114,7 @@ export const FaviconImage = memo(function FaviconImage({
   const [showManager_, setShowManager] = useState(false);
   const [errored, setErrored] = useState(() => (domain ? failedDomains.has(domain) : false));
   const [triedGoogle, setTriedGoogle] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // A version bump (manual favicon change) should retry even previously failed domains.
@@ -135,6 +142,10 @@ export const FaviconImage = memo(function FaviconImage({
     ? `data:image/png;base64,${localFaviconData}`
     : `/api/favicon/${domain}${version > 0 ? `?v=${version}` : ""}`;
   const googleSrc = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+  const imgSrc = triedGoogle ? googleSrc : src;
+  const loaded = loadedSrc === imgSrc || loadedSrcs.has(imgSrc);
+  const markLoaded = () => { loadedSrcs.add(imgSrc); setLoadedSrc(imgSrc); };
+  const radius = className?.includes("rounded") ? undefined : 2;
 
   return (
     <div ref={containerRef} className="relative inline-flex shrink-0" style={sizeStyle}>
@@ -152,17 +163,37 @@ export const FaviconImage = memo(function FaviconImage({
           {domain.charAt(0).toUpperCase()}
         </div>
       ) : (
-        <img
-          src={triedGoogle ? googleSrc : src}
-          alt=""
-          width={size}
-          height={size}
-          loading="lazy"
-          decoding="async"
-          className={className ?? "rounded-sm shrink-0"}
-          style={sizeStyle}
-          onError={handleError}
-        />
+        <>
+          {!loaded && (
+            <div
+              aria-hidden
+              data-testid="favicon-skeleton"
+              className={`${className ?? "rounded-sm shrink-0"} sb-favicon-skeleton absolute inset-0 flex items-center justify-center font-semibold overflow-hidden`}
+              style={{
+                borderRadius: radius,
+                ["--fav-hue" as string]: domainHue(domain),
+                fontSize: Math.max(8, Math.round(size * 0.44)),
+                lineHeight: 1,
+              }}
+            >
+              {size >= 20 ? domain.replace(/^www\./, "").charAt(0).toUpperCase() : null}
+            </div>
+          )}
+          <img
+            ref={(el) => { if (el?.complete && el.naturalWidth > 0 && !loaded) markLoaded(); }}
+            src={imgSrc}
+            alt=""
+            width={size}
+            height={size}
+            loading="lazy"
+            decoding="async"
+            className={`${className ?? "rounded-sm shrink-0"} sb-favicon-img`}
+            data-loaded={loaded || undefined}
+            style={sizeStyle}
+            onLoad={markLoaded}
+            onError={handleError}
+          />
+        </>
       )}
       {showManager && (
         <>

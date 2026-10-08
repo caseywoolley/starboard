@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useLayoutEffect, useId } from "react";
+import { useModalPresence } from "@/hooks/use-modal-presence";
 
 type SaveCollectionModalProps = {
   open: boolean;
@@ -59,7 +60,8 @@ export function SaveCollectionModal({
     inputRef.current?.select();
   }, [open, initialName]);
 
-  if (!open) return null;
+  const presence = useModalPresence(open);
+  if (!presence.mounted) return null;
 
   const trimmed = name.trim();
 
@@ -93,9 +95,10 @@ export function SaveCollectionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
+      className="sb-modal-backdrop fixed inset-0 z-50 flex items-center justify-center"
+      data-state={presence.state}
       style={{ background: "rgba(0,0,0,0.5)" }}
-      onPointerDown={onClose}
+      onPointerDown={open ? onClose : undefined}
     >
       <form
         role="dialog"
@@ -103,7 +106,8 @@ export function SaveCollectionModal({
         aria-labelledby={titleId}
         aria-describedby={hintId}
         data-testid="save-card-dialog"
-        className="rounded-2xl p-6 w-full max-w-sm mx-4"
+        data-state={presence.state}
+        className="sb-modal-panel rounded-2xl p-6 w-full max-w-sm mx-4"
         style={{
           background: glassStyle?.panelBg ?? (isLight ? "#f8f9fa" : "#111620"),
           border: `1px solid ${border}`,

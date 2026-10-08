@@ -24,10 +24,12 @@ import { DashboardTabs } from "@/components/dashboard-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
   PAGE_COLS, PAGE_ROWS, dashboardOf, findFreeSpot, fitToPage, getDashboards, nextDashboardName, type Dashboard,
+  effectiveAppearance, appearanceSavePayload, type AppearanceScope, type DashboardAppearance,
 } from "@/lib/dashboards";
 import type { CreateCollectionPayload } from "@/lib/starboard-context";
 import { isDisplayControlToken, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
 import { useBootReveal } from "@/hooks/use-boot-reveal";
+import { useModalPresence } from "@/hooks/use-modal-presence";
 
 const ACTIVE_DASHBOARD_KEY = "sb-active-dashboard";
 
@@ -121,11 +123,14 @@ export default function Home() {
   // Dragging a collection onto another dashboard's tab moves it to that dashboard.
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const dropTargetRef = useRef<string | null>(null);
+  const [draggingCard, setDraggingCard] = useState(false);
+  const [editMode, setEditMode] = useState(false);
   const tabAt = useCallback((point: DragPoint): string | null => {
     if (!point) return null;
     for (const el of document.querySelectorAll<HTMLElement>('[data-testid="dashboard-tabs"] [data-dashboard-id]')) {
       const r = el.getBoundingClientRect();
-      if (point.x >= r.left - 4 && point.x <= r.right + 4 && point.y >= r.top - 6 && point.y <= r.bottom + 6) {
+      // Generous hit area: the pointer is usually under the dragged card's header, not exactly on the tab.
+      if (point.x >= r.left - 12 && point.x <= r.right + 12 && point.y >= r.top - 20 && point.y <= r.bottom + 20) {
         const id = el.dataset.dashboardId!;
         return id === activeDashboardId ? null : id;
       }
@@ -133,6 +138,7 @@ export default function Home() {
     return null;
   }, [activeDashboardId]);
   const handleCardDrag = useCallback((_id: string, point: DragPoint) => {
+    setDraggingCard(true);
     const id = tabAt(point);
     if (id !== dropTargetRef.current) { dropTargetRef.current = id; setDropTarget(id); }
   }, [tabAt]);
@@ -140,6 +146,7 @@ export default function Home() {
     const target = tabAt(point);
     dropTargetRef.current = null;
     setDropTarget(null);
+    setDraggingCard(false);
     if (!target) return false;
     const card = queryCollections.find((c) => c.id === cardId);
     const size = card?.layoutPosition ? { w: card.layoutPosition.w, h: card.layoutPosition.h } : undefined;
@@ -185,6 +192,31 @@ export default function Home() {
     backgroundTintStrength: 0,      // 0-100 color wash over the image
   });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
+  // Appearance edits apply to every dashboard ("global") or only the active one.
+  const activeDashboard = useMemo(() => dashboards.find((d) => d.id === activeDashboardId), [dashboards, activeDashboardId]);
+  const [appearanceScope, setAppearanceScope] = useState<AppearanceScope>("global");
+  const [originalScope, setOriginalScope] = useState<AppearanceScope>("global");
+  const applyAppearance = useCallback((a: DashboardAppearance) => {
+    setPendingGlass({ theme: a.theme, opacity: a.glassOpacity, blur: a.glassBlur, shadow: a.glassShadow });
+    setPendingBg({
+      backgroundImage: a.backgroundImage,
+      backgroundOverlayOpacity: a.backgroundOverlayOpacity,
+      backgroundBlur: a.backgroundBlur,
+      backgroundTintColor: a.backgroundTintColor,
+      backgroundTintStrength: a.backgroundTintStrength,
+    });
+  }, []);
+  const openSettings = useCallback(() => {
+    const scope: AppearanceScope = activeDashboard?.appearance ? "dashboard" : "global";
+    setAppearanceScope(scope);
+    setOriginalScope(scope);
+    setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
+  }, [activeDashboard, pendingGlass, pendingBg]);
+  const changeAppearanceScope = useCallback((scope: AppearanceScope) => {
+    setAppearanceScope(scope);
+    // Switching to "all dashboards" previews the global look; a new page override starts from the current look.
+    if (scope === "global") applyAppearance(effectiveAppearance(settingsData, undefined));
+  }, [applyAppearance, settingsData]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
   const gridWidthRef = useRef(width);
@@ -230,6 +262,7 @@ export default function Home() {
   const saveSearchRef = useRef(saveSearch);
   useLayoutEffect(() => { saveSearchRef.current = saveSearch; });
 
+  const exitPresence = useModalPresence(session.exitModalOpen);
   const searchMode = session.searchMode;
   const editingId = session.editingId;
   const collectionName = session.collectionName;
@@ -333,7 +366,6 @@ export default function Home() {
   useEffect(() => {
     if (!settingsData) return;
     const themeStr = settingsData.theme ?? "glass-dark";
-    const themeVal = (themeStr === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light";
     setSettings({
       backgroundImage: settingsData.backgroundImage,
       backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
@@ -341,15 +373,8 @@ export default function Home() {
       glassOpacity: settingsData.glassOpacity ?? 75,
       glassBlur: settingsData.glassBlur ?? 20,
     });
-    setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: settingsData.glassShadow ?? 30 });
-    setPendingBg({ 
-      backgroundImage: settingsData.backgroundImage, 
-      backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 0,
-      backgroundBlur: settingsData.backgroundBlur ?? 0,
-      backgroundTintColor: settingsData.backgroundTintColor ?? null,
-      backgroundTintStrength: settingsData.backgroundTintStrength ?? 0,
-    });
-  }, [settingsData]);
+    applyAppearance(effectiveAppearance(settingsData, activeDashboard));
+  }, [settingsData, activeDashboard, applyAppearance]);
 
   // Deep link ?edit=<id>
   useEffect(() => {
@@ -506,7 +531,7 @@ export default function Home() {
       ? `rgba(255, 255, 255, ${overlayAmount})` 
       : 'transparent';
 
-  const { revealed, bgReady } = useBootReveal(collections.length > 0 || linksReady);
+  const { revealed, bgReady, settled } = useBootReveal(collections.length > 0 || linksReady);
   const bgBlur = pendingBg.backgroundBlur ?? 0;
   const tintStrength = pendingBg.backgroundTintStrength ?? 0;
   const glassOpacity = pendingGlass.opacity ?? 75;
@@ -552,7 +577,7 @@ export default function Home() {
       </div>
 
       {/* Content */}
-      <div className={`sb-boot relative z-10 h-full flex flex-col ${revealed ? "sb-boot-in" : ""}`} data-revealed={revealed || undefined}>
+      <div className={`sb-boot relative z-10 h-full flex flex-col ${revealed ? "sb-boot-in" : ""} ${settled ? "sb-boot-settled" : ""}`} data-revealed={revealed || undefined}>
         {/* Header — fixed, always visible */}
         <header
           ref={headerRef}
@@ -671,9 +696,7 @@ export default function Home() {
             </button>
             <button
               onClick={() => {
-                if (!showSettings) {
-                  setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
-                }
+                if (!showSettings) openSettings();
                 setShowSettings(!showSettings);
               }}
             className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
@@ -699,7 +722,7 @@ export default function Home() {
         {/* Spacer for fixed header — tracks wrapped/mobile height */}
         <div className="shrink-0 flex items-end px-8 pb-3" style={{ height: headerHeight + 78 }}>
           {!searchMode && (
-            <div className="sb-view-fade">
+            <div className="sb-view-fade flex items-center gap-3 w-full min-w-0">
             <DashboardTabs
               dashboards={dashboards}
               activeId={activeDashboardId}
@@ -710,7 +733,34 @@ export default function Home() {
               onRename={renameDashboard}
               onDelete={requestDeleteDashboard}
               dropTarget={dropTarget}
+              dragging={draggingCard}
+              editMode={editMode}
             />
+            <button
+              type="button"
+              data-testid="toggle-edit-mode"
+              aria-pressed={editMode}
+              title={editMode ? "Done editing" : "Edit dashboards and collections"}
+              onClick={() => setEditMode((v) => !v)}
+              className="sb-hover-btn ml-auto shrink-0 h-7 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors"
+              style={{
+                "--hbg": editMode ? "rgba(59,130,246,0.85)" : glass.btnBg,
+                "--htext": editMode ? "#fff" : glass.btnText,
+                "--hbg-hover": editMode ? "rgba(59,130,246,1)" : glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                "--htext-hover": editMode ? "#fff" : glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                border: `1px solid ${editMode ? "rgba(147,197,253,0.8)" : glass.btnBorder}`,
+                backdropFilter: `blur(${glass.blur}px)`,
+                WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                textShadow: "none",
+              } as React.CSSProperties}
+            >
+              {editMode ? (
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 8.5 6.5 12 13 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              ) : (
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" strokeLinejoin="round" /></svg>
+              )}
+              {editMode ? "Done" : "Edit"}
+            </button>
             </div>
           )}
         </div>
@@ -775,6 +825,7 @@ export default function Home() {
               onCardDrag={handleCardDrag}
               onCardDrop={handleCardDrop}
               onDisplayChange={handleCardDisplayChange}
+              editMode={editMode}
             />
            </div>
           </main>
@@ -786,7 +837,7 @@ export default function Home() {
         open={showSettings}
         onClose={(save) => {
             if (save) {
-              saveSettings({
+              const appearance: DashboardAppearance = {
                 theme: pendingGlass.theme,
                 glassOpacity: pendingGlass.opacity,
                 glassBlur: pendingGlass.blur,
@@ -796,12 +847,17 @@ export default function Home() {
                 backgroundBlur: pendingBg.backgroundBlur,
                 backgroundTintColor: pendingBg.backgroundTintColor,
                 backgroundTintStrength: pendingBg.backgroundTintStrength,
-              } as any);
+              };
+              saveSettings(appearanceSavePayload(appearanceScope, appearance, dashboards, activeDashboardId));
             }
           setShowSettings(false);
           setOriginalSettings(null);
         }}
-        onOpen={() => setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } })}
+        onOpen={openSettings}
+        scope={appearanceScope}
+        originalScope={originalScope}
+        onScopeChange={changeAppearanceScope}
+        dashboardName={activeDashboard?.name ?? "this dashboard"}
         glass={pendingGlass}
         glassTheme={glass}
         onChangeGlass={(partial) => setPendingGlass((p) => ({ ...p, ...partial }))}
@@ -843,14 +899,15 @@ export default function Home() {
       )}
 
       {/* Unsaved changes modal */}
-      {session.exitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }} onPointerDown={() => session.cancelExit()}>
+      {exitPresence.mounted && (
+        <div className="sb-modal-backdrop fixed inset-0 z-50 flex items-center justify-center" data-state={exitPresence.state} style={{ background: "rgba(0,0,0,0.5)" }} onPointerDown={() => session.exitModalOpen && session.cancelExit()}>
           <div
+            data-state={exitPresence.state}
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="unsaved-title"
             data-testid="unsaved-dialog"
-            className="rounded-2xl p-6 w-full max-w-sm mx-4"
+            className="sb-modal-panel rounded-2xl p-6 w-full max-w-sm mx-4"
             onPointerDown={(e) => e.stopPropagation()}
             style={{ background: glass.glassBg, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)`, borderColor: glass.glassBorder, borderWidth: "1px", boxShadow: `0 20px 60px rgba(0,0,0,${glass.shadowValue * 0.5})` }}
           >
