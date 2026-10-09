@@ -157,4 +157,20 @@ describe("bookmark sync", () => {
     expect((await syncSnapshot(db, b.device)).mappings).toEqual([]);
     expect((await syncSnapshot(db, b.device)).links).toHaveLength(1);
   });
+
+  it("skips an oversize URL while the rest of the batch is still created/mapped", async () => {
+    const { device } = await pairDevice();
+    const now = Date.now();
+    const huge = `https://draw.io/#${"R".repeat(2800)}`;
+    const results = await applyBookmarkChanges(db, device, [
+      { op: "upsert", browserId: "30", url: "https://a.com", title: "A", changedAt: now },
+      { op: "upsert", browserId: "31", url: huge, title: "Huge", changedAt: now },
+      { op: "upsert", browserId: "32", url: "https://b.com", title: "B", changedAt: now },
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["created", "skipped", "created"]);
+    const snap = await syncSnapshot(db, device);
+    expect(snap.mappings.map((m) => m.browserId).sort()).toEqual(["30", "32"]);
+    expect(snap.links).toHaveLength(2);
+    expect(snap.links.some((l) => l.url === huge)).toBe(false);
+  });
 });

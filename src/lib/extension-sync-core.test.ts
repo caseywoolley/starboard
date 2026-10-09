@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull, planReconcile, remainingQueue } from "../../extension/lib/sync-core.js";
+import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, MAX_URL_LENGTH, planPull, planReconcile, remainingQueue, syncableUrl } from "../../extension/lib/sync-core.js";
 
 const link = (id: string, url: string, title = id, updatedAt = 100) => ({ id, url, title, updatedAt });
 
@@ -86,6 +86,17 @@ describe("extension sync core", () => {
     });
   });
 
+  describe("syncableUrl", () => {
+    it("accepts normal web URLs and rejects oversize or non-web ones", () => {
+      expect(syncableUrl("https://a.com/x")).toBe(true);
+      expect(syncableUrl("http://a.com/")).toBe(true);
+      expect(syncableUrl("javascript:void(0)")).toBe(false);
+      expect(syncableUrl("not a url")).toBe(false);
+      expect(syncableUrl("https://a.com/".padEnd(MAX_URL_LENGTH + 1, "x"))).toBe(false);
+      expect(syncableUrl("https://a.com/".padEnd(MAX_URL_LENGTH, "x"))).toBe(true);
+    });
+  });
+
   describe("planReconcile", () => {
     const node = (id: string, url: string, title = id, dateAdded = 50) => ({ id, url, title, dateAdded });
     const entry = (linkId: string, url: string, title: string, bookmark = true) => ({
@@ -140,6 +151,24 @@ describe("extension sync core", () => {
       const { changes, unmap } = planReconcile({ nodes: [], map: { "1": entry("l1", "https://a.com", "A") }, queue: [], now: 1, keepMissing: true });
       expect(changes).toEqual([]);
       expect(unmap).toEqual(["1"]);
+    });
+
+    it("skips a 2,800-char URL without queueing it or deleting its mapping", () => {
+      const huge = `https://draw.io/#${"R".repeat(2800)}`;
+      const { changes, unmap } = planReconcile({
+        nodes: [node("1", huge), node("2", "https://ok.com")],
+        map: { "1": entry("l1", "https://draw.io/", "Draw") },
+        queue: [],
+        now: 999,
+      });
+      expect(changes).toEqual([{ op: "upsert", browserId: "2", url: "https://ok.com", title: "2", changedAt: 50 }]);
+      expect(unmap).toEqual([]);
+    });
+
+    it("never queues an oversize URL Starboard hasn't seen", () => {
+      const huge = `https://draw.io/#${"R".repeat(2800)}`;
+      const { changes } = planReconcile({ nodes: [node("1", huge)], map: {}, queue: [], now: 999 });
+      expect(changes).toEqual([]);
     });
   });
 });
