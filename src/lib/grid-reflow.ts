@@ -30,8 +30,13 @@ const overlaps = (a: LayoutItem, b: LayoutItem): boolean =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 export function reflowLayout({ start, id, x, y, w, h, cols, maxRows }: ReflowArgs): LayoutItem[] {
+  // Never return `start` itself or its item objects: the caller (RGL's
+  // compactor) mutates the items it receives in place on every drag tick, so a
+  // shared reference would corrupt the drag-start snapshot we reflow from.
+  const copy = (layout: LayoutItem[]) => layout.map((l) => ({ ...l }));
+
   const anchor = start.find((l) => l.i === id);
-  if (!anchor) return start;
+  if (!anchor) return copy(start);
 
   const maxY = Number.isFinite(maxRows) ? Math.floor(maxRows) : Infinity;
   const ax = Math.min(Math.max(x, 0), Math.max(cols - w, 0));
@@ -42,7 +47,7 @@ export function reflowLayout({ start, id, x, y, w, h, cols, maxRows }: ReflowArg
     l.x >= 0 && l.x + l.w <= cols && l.y >= 0 && l.y + l.h <= maxY;
 
   const overlapped = start.filter((l) => l.i !== id && overlaps(anchorNew, l));
-  if (overlapped.some((l) => l.static)) return start;
+  if (overlapped.some((l) => l.static)) return copy(start);
 
   // Everything already placed: the anchor in its new spot plus every card the
   // anchor doesn't overlap (they stay where they are).
@@ -86,10 +91,10 @@ export function reflowLayout({ start, id, x, y, w, h, cols, maxRows }: ReflowArg
       }
     }
     if (!chosen) chosen = nearestFreeCell(item);
-    if (!chosen) return start;
+    if (!chosen) return copy(start);
     placed.push(chosen);
     relocated.set(item.i, chosen);
   }
 
-  return start.map((l) => (l.i === id ? anchorNew : relocated.get(l.i) ?? l));
+  return start.map((l) => (l.i === id ? anchorNew : relocated.get(l.i) ?? { ...l }));
 }

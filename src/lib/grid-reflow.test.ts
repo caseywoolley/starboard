@@ -99,14 +99,38 @@ describe("reflowLayout", () => {
       C("J", 18, 5, 6, 3),
     ];
     const out = reflowLayout({ start, id: "A", x: 6, y: 0, w: 6, h: 5, cols: 24, maxRows: 8 });
-    expect(out).toBe(start);
+    expect(out).toEqual(start);
+    expect(out).not.toBe(start);
     assertValid(out, 24, 8);
   });
 
   it("returns start unchanged when a static card is in the way", () => {
     const start = [C("A", 0, 0), { ...C("B", 6, 0), static: true }];
     const out = reflowLayout({ start, id: "A", x: 6, y: 0, w: 6, h: 5, cols: 24, maxRows: 8 });
-    expect(out).toBe(start);
+    expect(out).toEqual(start);
+    expect(out).not.toBe(start);
+  });
+
+  it("returns fresh item objects: mutating the result must not change start", () => {
+    const start = [C("A", 0, 0), C("B", 6, 0), C("C", 12, 0)];
+    const out = reflowLayout({ start, id: "A", x: 6, y: 0, w: 6, h: 5, cols: 24, maxRows: 8 });
+    expect(out).not.toBe(start);
+    for (let i = 0; i < start.length; i++) expect(out[i]).not.toBe(start[i]);
+
+    // RGL's moveElement mutates the items it receives in place; that must not
+    // corrupt the drag-start snapshot.
+    out[1].x = 99;
+    out[1].y = 99;
+    out[2].x = 99;
+    expect(start[1]).toMatchObject({ x: 6, y: 0 });
+    expect(start[2]).toMatchObject({ x: 12, y: 0 });
+
+    // Same guarantee on the rejected (static-card) path, which returns `start` values.
+    const blocked = [C("A", 0, 0), { ...C("B", 6, 0), static: true }];
+    const rejected = reflowLayout({ start: blocked, id: "A", x: 6, y: 0, w: 6, h: 5, cols: 24, maxRows: 8 });
+    expect(rejected).toEqual(blocked);
+    expect(rejected).not.toBe(blocked);
+    expect(rejected[0]).not.toBe(blocked[0]);
   });
 
   it("preserves extra fields on relocated items", () => {

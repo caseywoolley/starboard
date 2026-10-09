@@ -69,7 +69,7 @@ function buildReflowCompactor(opts: {
         h: item.h,
         cols,
         maxRows,
-      });
+      }).map((l) => ({ ...l }));
     },
   };
 }
@@ -234,7 +234,7 @@ export const CollectionGrid = memo(function CollectionGrid({
       layout={collectionLayouts}
       onDragStart={(layout, _o, item) => {
         setDragging(true);
-        startLayoutRef.current = layout;
+        startLayoutRef.current = layout.map((l) => ({ ...l }));
         activeIdRef.current = item?.i ?? null;
       }}
       onDrag={(_l, _o, item, _p, e) => { if (item) onCardDrag?.(item.i, pointOf(e)); }}
@@ -251,7 +251,7 @@ export const CollectionGrid = memo(function CollectionGrid({
       }}
       onResizeStart={(layout, _o, item) => {
         setDragging(true);
-        startLayoutRef.current = layout;
+        startLayoutRef.current = layout.map((l) => ({ ...l }));
         activeIdRef.current = item?.i ?? null;
       }}
       onResizeStop={(layout) => {
