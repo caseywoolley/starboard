@@ -6,7 +6,7 @@ import * as schema from "@/db/schema";
 import { links } from "@/db/schema";
 import { bootstrapStatements, type StarboardDb } from "@/lib/db";
 import {
-  applyBookmarkChanges, approvePairing, authenticateDevice, claimPairing, hashSecret, listDevices,
+  applyBookmarkChanges, approvePairing, authenticateDevice, claimPairing, describeBookmarkChangeError, hashSecret, listDevices,
   recordMappings, recordVisits, revokeDevice, startPairing, syncSnapshot, type ExtensionDevice,
 } from "@/lib/extension-server";
 
@@ -85,6 +85,33 @@ describe("visits", () => {
     expect(m.visitCount).toBe(2);
     expect(m.lastVisitedAt?.getTime()).toBe(t2);
     expect(o.visitCount).toBe(0);
+  });
+});
+
+describe("describeBookmarkChangeError", () => {
+  it("logs only the underlying Postgres error, never the drizzle message or URL", () => {
+    const url = "https://example.com/secret/private-page";
+    const wrapper = new Error(`Failed query: INSERT ... VALUES ($1, $2, ...)
+params: [${url}, ...]`);
+    const pg = Object.assign(new Error("index row size 2800 exceeds btree maximum, 2704 for index \"links_url_idx\""), { code: "54000" });
+    Object.defineProperty(wrapper, "cause", { value: pg });
+
+    const msg = describeBookmarkChangeError(wrapper);
+    expect(msg).toContain("index row size 2800");
+    expect(msg).toContain("54000");
+    expect(msg).not.toContain(url);
+    expect(msg).not.toContain("Failed query");
+  });
+
+  it("falls back to a generic message when there is no underlying error", () => {
+    const wrapper = new Error(`Failed query: ... params: https://example.com/secret ...`);
+    expect(describeBookmarkChangeError(wrapper)).toBe("unknown error");
+  });
+
+  it("drops the code when the underlying error has none", () => {
+    const wrapper = new Error("Failed query: ...");
+    Object.defineProperty(wrapper, "cause", { value: new Error("connection refused") });
+    expect(describeBookmarkChangeError(wrapper)).toBe("connection refused");
   });
 });
 

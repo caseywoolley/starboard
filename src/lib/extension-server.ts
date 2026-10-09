@@ -170,6 +170,17 @@ export type ChangeStatus = "created" | "mapped" | "updated" | "unchanged" | "del
 
 export interface ChangeResult { browserId: string; status: ChangeStatus; link?: SyncLink }
 
+/** Extracts a URL-free description from a DB error: drizzle wraps the failure in
+ *  a `DrizzleQueryError` whose `message` embeds the full SQL params (including
+ *  bookmark URLs). Log only the underlying Postgres error (`e.cause`) and its
+ *  `code`, never the wrapper message. */
+export function describeBookmarkChangeError(e: unknown): string {
+  const cause = e instanceof Error && e.cause instanceof Error ? e.cause : null;
+  if (!cause) return "unknown error";
+  const code = (cause as { code?: unknown }).code;
+  return code ? `${cause.message} (code: ${code})` : cause.message;
+}
+
 /**
  * Applies browser-side bookmark changes with last-writer-wins: a change only
  * overwrites (or deletes) a link when its `changedAt` is at least the link's
@@ -281,7 +292,7 @@ export async function applyBookmarkChanges(database: StarboardDb, device: Extens
       await setMapping(browserId, row.id);
       results.push({ browserId, status: "created", link: out(row) });
     } catch (e) {
-      console.error("bookmark change skipped:", e instanceof Error ? e.message : e);
+      console.error("bookmark change skipped:", describeBookmarkChangeError(e));
       results.push({ browserId, status: "skipped" });
     }
   }
