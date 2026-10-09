@@ -6,7 +6,7 @@ import * as schema from "@/db/schema";
 import { links } from "@/db/schema";
 import { bootstrapStatements, type StarboardDb } from "@/lib/db";
 import {
-  applyBookmarkChanges, approvePairing, authenticateDevice, claimPairing, hashSecret, listDevices,
+  applyBookmarkChanges, approvePairing, authenticateDevice, claimPairing, describeBookmarkChangeError, hashSecret, listDevices,
   recordMappings, recordVisits, revokeDevice, startPairing, syncSnapshot, type ExtensionDevice,
 } from "@/lib/extension-server";
 
@@ -88,6 +88,33 @@ describe("visits", () => {
   });
 });
 
+describe("describeBookmarkChangeError", () => {
+  it("logs only the underlying Postgres error, never the drizzle message or URL", () => {
+    const url = "https://example.com/secret/private-page";
+    const wrapper = new Error(`Failed query: INSERT ... VALUES ($1, $2, ...)
+params: [${url}, ...]`);
+    const pg = Object.assign(new Error("index row size 2800 exceeds btree maximum, 2704 for index \"links_url_idx\""), { code: "54000" });
+    Object.defineProperty(wrapper, "cause", { value: pg });
+
+    const msg = describeBookmarkChangeError(wrapper);
+    expect(msg).toContain("index row size 2800");
+    expect(msg).toContain("54000");
+    expect(msg).not.toContain(url);
+    expect(msg).not.toContain("Failed query");
+  });
+
+  it("falls back to a generic message when there is no underlying error", () => {
+    const wrapper = new Error(`Failed query: ... params: https://example.com/secret ...`);
+    expect(describeBookmarkChangeError(wrapper)).toBe("unknown error");
+  });
+
+  it("drops the code when the underlying error has none", () => {
+    const wrapper = new Error("Failed query: ...");
+    Object.defineProperty(wrapper, "cause", { value: new Error("connection refused") });
+    expect(describeBookmarkChangeError(wrapper)).toBe("connection refused");
+  });
+});
+
 describe("bookmark sync", () => {
   it("initial import dedupes against existing (Starmarks) links and within the batch", async () => {
     const existing = await addLink("user-1", "https://www.github.com/", "GitHub (starmarks)");
@@ -156,5 +183,21 @@ describe("bookmark sync", () => {
     await applyBookmarkChanges(db, a.device, [{ op: "upsert", browserId: "1", url: "https://x.com", title: "X", changedAt: Date.now() }]);
     expect((await syncSnapshot(db, b.device)).mappings).toEqual([]);
     expect((await syncSnapshot(db, b.device)).links).toHaveLength(1);
+  });
+
+  it("skips an oversize URL while the rest of the batch is still created/mapped", async () => {
+    const { device } = await pairDevice();
+    const now = Date.now();
+    const huge = `https://draw.io/#${"R".repeat(2800)}`;
+    const results = await applyBookmarkChanges(db, device, [
+      { op: "upsert", browserId: "30", url: "https://a.com", title: "A", changedAt: now },
+      { op: "upsert", browserId: "31", url: huge, title: "Huge", changedAt: now },
+      { op: "upsert", browserId: "32", url: "https://b.com", title: "B", changedAt: now },
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["created", "skipped", "created"]);
+    const snap = await syncSnapshot(db, device);
+    expect(snap.mappings.map((m) => m.browserId).sort()).toEqual(["30", "32"]);
+    expect(snap.links).toHaveLength(2);
+    expect(snap.links.some((l) => l.url === huge)).toBe(false);
   });
 });

@@ -6,6 +6,11 @@ import { normalizeUrl } from "@/lib/normalize-url";
 
 export const PAIRING_TTL_MS = 10 * 60_000;
 export const MAX_BATCH = 500;
+/** Longest bookmark URL the server stores; mirrored in extension/lib/sync-core.js
+ *  (same name) — keep the two identical. Longer URLs (huge draw.io fragments
+ *  and the like) would exceed Postgres' btree index row size and fail the whole
+ *  batch, so they are skipped instead. */
+export const MAX_URL_LENGTH = 2000;
 const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789";
 
 export const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
@@ -165,6 +170,17 @@ export type ChangeStatus = "created" | "mapped" | "updated" | "unchanged" | "del
 
 export interface ChangeResult { browserId: string; status: ChangeStatus; link?: SyncLink }
 
+/** Extracts a URL-free description from a DB error: drizzle wraps the failure in
+ *  a `DrizzleQueryError` whose `message` embeds the full SQL params (including
+ *  bookmark URLs). Log only the underlying Postgres error (`e.cause`) and its
+ *  `code`, never the wrapper message. */
+export function describeBookmarkChangeError(e: unknown): string {
+  const cause = e instanceof Error && e.cause instanceof Error ? e.cause : null;
+  if (!cause) return "unknown error";
+  const code = (cause as { code?: unknown }).code;
+  return code ? `${cause.message} (code: ${code})` : cause.message;
+}
+
 /**
  * Applies browser-side bookmark changes with last-writer-wins: a change only
  * overwrites (or deletes) a link when its `changedAt` is at least the link's
@@ -212,62 +228,73 @@ export async function applyBookmarkChanges(database: StarboardDb, device: Extens
 
   for (const change of batch) {
     const { browserId } = change;
-    if (typeof browserId !== "string" || !Number.isFinite(change.changedAt)) continue;
-    const current = mapped.has(browserId) ? byId.get(mapped.get(browserId)!) : undefined;
+    // One failing change must never fail the whole batch: skip it and keep the
+    // rest, logging the message without the URL.
+    try {
+      if (typeof browserId !== "string" || !Number.isFinite(change.changedAt)) continue;
+      if (change.op === "upsert" && (change.url?.length ?? 0) > MAX_URL_LENGTH) {
+        results.push({ browserId, status: "skipped" });
+        continue;
+      }
+      const current = mapped.has(browserId) ? byId.get(mapped.get(browserId)!) : undefined;
 
-    if (change.op === "delete") {
-      await dropMapping(browserId);
-      if (!current) { results.push({ browserId, status: "skipped" }); continue; }
-      if (change.changedAt < linkVersion(current)) { results.push({ browserId, status: "stale", link: out(current) }); continue; }
-      await database.delete(links).where(and(eq(links.id, current.id), eq(links.userId, device.userId)));
-      byId.delete(current.id);
-      const n = normalizeUrl(current.url);
-      if (n && byNorm.get(n)?.id === current.id) byNorm.delete(n);
-      results.push({ browserId, status: "deleted" });
-      continue;
-    }
+      if (change.op === "delete") {
+        await dropMapping(browserId);
+        if (!current) { results.push({ browserId, status: "skipped" }); continue; }
+        if (change.changedAt < linkVersion(current)) { results.push({ browserId, status: "stale", link: out(current) }); continue; }
+        await database.delete(links).where(and(eq(links.id, current.id), eq(links.userId, device.userId)));
+        byId.delete(current.id);
+        const n = normalizeUrl(current.url);
+        if (n && byNorm.get(n)?.id === current.id) byNorm.delete(n);
+        results.push({ browserId, status: "deleted" });
+        continue;
+      }
 
-    const norm = normalizeUrl(change.url ?? "");
-    if (!norm) { results.push({ browserId, status: "skipped" }); continue; }
-    const title = (change.title ?? "").trim().slice(0, 500) || change.url;
-    const twin = byNorm.get(norm);
+      const norm = normalizeUrl(change.url ?? "");
+      if (!norm) { results.push({ browserId, status: "skipped" }); continue; }
+      const title = (change.title ?? "").trim().slice(0, 500) || change.url;
+      const twin = byNorm.get(norm);
 
-    if (current) {
-      if (change.changedAt < linkVersion(current)) { results.push({ browserId, status: "stale", link: out(current) }); continue; }
-      if (twin && twin.id !== current.id) {
+      if (current) {
+        if (change.changedAt < linkVersion(current)) { results.push({ browserId, status: "stale", link: out(current) }); continue; }
+        if (twin && twin.id !== current.id) {
+          await setMapping(browserId, twin.id);
+          results.push({ browserId, status: "mapped", link: out(twin) });
+          continue;
+        }
+        if (current.url === change.url && current.title === title) { results.push({ browserId, status: "unchanged", link: out(current) }); continue; }
+        const [row] = await database
+          .update(links)
+          .set({ url: change.url, title, lastModifiedAt: new Date(change.changedAt) })
+          .where(and(eq(links.id, current.id), eq(links.userId, device.userId)))
+          .returning({ id: links.id, url: links.url, title: links.title, lastModifiedAt: links.lastModifiedAt, capturedAt: links.capturedAt });
+        const oldNorm = normalizeUrl(current.url);
+        if (oldNorm && byNorm.get(oldNorm)?.id === current.id) byNorm.delete(oldNorm);
+        byId.set(row.id, row);
+        byNorm.set(norm, row);
+        results.push({ browserId, status: "updated", link: out(row) });
+        continue;
+      }
+
+      if (twin) {
         await setMapping(browserId, twin.id);
         results.push({ browserId, status: "mapped", link: out(twin) });
         continue;
       }
-      if (current.url === change.url && current.title === title) { results.push({ browserId, status: "unchanged", link: out(current) }); continue; }
       const [row] = await database
-        .update(links)
-        .set({ url: change.url, title, lastModifiedAt: new Date(change.changedAt) })
-        .where(and(eq(links.id, current.id), eq(links.userId, device.userId)))
+        .insert(links)
+        .values({ userId: device.userId, url: change.url, title, source: "extension", capturedAt: new Date(change.changedAt) })
+        .onConflictDoNothing({ target: [links.userId, links.url] })
         .returning({ id: links.id, url: links.url, title: links.title, lastModifiedAt: links.lastModifiedAt, capturedAt: links.capturedAt });
-      const oldNorm = normalizeUrl(current.url);
-      if (oldNorm && byNorm.get(oldNorm)?.id === current.id) byNorm.delete(oldNorm);
+      if (!row) { results.push({ browserId, status: "skipped" }); continue; }
       byId.set(row.id, row);
       byNorm.set(norm, row);
-      results.push({ browserId, status: "updated", link: out(row) });
-      continue;
+      await setMapping(browserId, row.id);
+      results.push({ browserId, status: "created", link: out(row) });
+    } catch (e) {
+      console.error("bookmark change skipped:", describeBookmarkChangeError(e));
+      results.push({ browserId, status: "skipped" });
     }
-
-    if (twin) {
-      await setMapping(browserId, twin.id);
-      results.push({ browserId, status: "mapped", link: out(twin) });
-      continue;
-    }
-    const [row] = await database
-      .insert(links)
-      .values({ userId: device.userId, url: change.url, title, source: "extension", capturedAt: new Date(change.changedAt) })
-      .onConflictDoNothing({ target: [links.userId, links.url] })
-      .returning({ id: links.id, url: links.url, title: links.title, lastModifiedAt: links.lastModifiedAt, capturedAt: links.capturedAt });
-    if (!row) { results.push({ browserId, status: "skipped" }); continue; }
-    byId.set(row.id, row);
-    byNorm.set(norm, row);
-    await setMapping(browserId, row.id);
-    results.push({ browserId, status: "created", link: out(row) });
   }
   return results;
 }

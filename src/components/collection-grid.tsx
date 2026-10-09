@@ -5,9 +5,11 @@ import {
   ReactGridLayout,
   type Layout,
   type LayoutItem,
+  type Compactor,
 } from "react-grid-layout";
-import { absoluteStrategy, noCompactor } from "react-grid-layout/core";
+import { absoluteStrategy } from "react-grid-layout/core";
 import { CollectionCard } from "@/components/collection-card";
+import { reflowLayout } from "@/lib/grid-reflow";
 import type { GlassTheme } from "@/lib/glass-theme";
 import {
   searchLinksRaw,
@@ -36,9 +38,41 @@ export const COL_UNIT = 64;
 export const REFERENCE_COLS = 24;
 export const ROW_HEIGHT = 80;
 
-/** No auto-compaction (cards stay where they are dropped) and no pushing other
- *  cards out of the way, so nothing can be shoved past the bottom of the page. */
-const FREE_PLACEMENT = { ...noCompactor, preventCollision: true };
+/**
+ * No auto-compaction: cards stay where they're dropped, but while a card is
+ * dragged/resized the compactor reflows the cards it overlaps out of the way
+ * (swapping into the dragged card's old spot when possible) so nothing is ever
+ * pushed past the bottom of the page or outside the columns.
+ */
+function buildReflowCompactor(opts: {
+  maxRows: number;
+  activeId: () => string | null;
+  start: () => Layout | null;
+}): Compactor {
+  const { maxRows, activeId, start } = opts;
+  return {
+    type: null,
+    allowOverlap: false,
+    preventCollision: false,
+    compact(layout, cols) {
+      const id = activeId();
+      const startLayout = start();
+      if (!id || !startLayout) return layout;
+      const item = layout.find((l) => l.i === id);
+      if (!item) return layout;
+      return reflowLayout({
+        start: [...startLayout],
+        id,
+        x: item.x,
+        y: item.y,
+        w: item.w,
+        h: item.h,
+        cols,
+        maxRows,
+      }).map((l) => ({ ...l }));
+    },
+  };
+}
 
 export type DragPoint = { x: number; y: number } | null;
 
@@ -97,6 +131,22 @@ export const CollectionGrid = memo(function CollectionGrid({
   // so load every matching link to keep the card scrollable through its full
   // content. -1 means "unlimited" in searchLinksRaw.
   const PREVIEW_LIMIT = -1;
+
+  // The reflow compactor reflows from the layout captured at drag/resize start.
+  // `activeIdRef` is set while a drag/resize is in flight and cleared only after
+  // RGL has produced its final (already-compacted) layout, so the last compact
+  // pass during onDragStop/onResizeStop still reflows.
+  const activeIdRef = useRef<string | null>(null);
+  const startLayoutRef = useRef<Layout | null>(null);
+  const compactor = useMemo(
+    () =>
+      buildReflowCompactor({
+        maxRows,
+        activeId: () => activeIdRef.current,
+        start: () => startLayoutRef.current,
+      }),
+    [maxRows],
+  );
 
   const anyCollectionUsesRating = useMemo(
     () =>
@@ -180,16 +230,36 @@ export const CollectionGrid = memo(function CollectionGrid({
       }}
       dragConfig={{ handle: ".collection-drag-handle", cancel: ".collection-no-drag" }}
       resizeConfig={{ handles: ["n", "s", "e", "w", "ne", "nw", "se", "sw"] }}
-      compactor={FREE_PLACEMENT}
+      compactor={compactor}
       layout={collectionLayouts}
-      onDragStart={() => setDragging(true)}
+      onDragStart={(layout, _o, item) => {
+        setDragging(true);
+        startLayoutRef.current = layout.map((l) => ({ ...l }));
+        activeIdRef.current = item?.i ?? null;
+      }}
       onDrag={(_l, _o, item, _p, e) => { if (item) onCardDrag?.(item.i, pointOf(e)); }}
       onDragStop={(layout, _o, item, _p, e) => {
         setDragging(false);
-        if (item && onCardDrop?.(item.i, pointOf(e))) return;        saveLayoutDebounced(layout);
+        if (item && onCardDrop?.(item.i, pointOf(e))) {
+          activeIdRef.current = null;
+          startLayoutRef.current = null;
+          return;
+        }
+        saveLayoutDebounced(layout);
+        activeIdRef.current = null;
+        startLayoutRef.current = null;
       }}
-      onResizeStart={() => setDragging(true)}
-      onResizeStop={(layout) => { setDragging(false); saveLayoutDebounced(layout); }}
+      onResizeStart={(layout, _o, item) => {
+        setDragging(true);
+        startLayoutRef.current = layout.map((l) => ({ ...l }));
+        activeIdRef.current = item?.i ?? null;
+      }}
+      onResizeStop={(layout) => {
+        setDragging(false);
+        saveLayoutDebounced(layout);
+        activeIdRef.current = null;
+        startLayoutRef.current = null;
+      }}
       positionStrategy={absoluteStrategy}
     >
       {cards.map(({ key, collection, previewLinks, totalCount }) => (

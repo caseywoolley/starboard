@@ -7,6 +7,7 @@ import {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
   type ReactNode,
   useSyncExternalStore,
 } from "react";
@@ -39,6 +40,7 @@ import {
   getLinkFacetsForLink,
 } from "@/lib/starboard-db";
 import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings } from "@/lib/preload-cache";
+import { createRefreshThrottle, type RefreshThrottle } from "@/lib/refresh-throttle";
 import { bustFaviconCache } from "@/components/favicon";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
@@ -300,6 +302,19 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
 
   const snapshot = useSyncExternalStore(subscribeToCollections, getSnapshot, getServerSnapshot);
 
+  // Gate for the light refresh below: nothing runs before boot finishes, only
+  // one refresh at a time, and at most one every 15s.
+  const bootFinishedRef = useRef(false);
+  const throttleRef = useRef<RefreshThrottle | null>(null);
+  if (throttleRef.current === null) throttleRef.current = createRefreshThrottle(15_000);
+
+  // Refs keep boot and the refresh stable across renders; applyPreload always
+  // reads live collection state at call time, so the latest version is enough.
+  const applyPreloadRef = useRef(applyPreload);
+  useEffect(() => {
+    applyPreloadRef.current = applyPreload;
+  });
+
   // Preload: populate links from IndexedDB cache, then fetch fresh data
   useEffect(() => {
     let cancelled = false;
@@ -331,82 +346,17 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       try {
         const text = await preloadText;
         if (cancelled) return;
-
-        // Cheap content check: if the fresh payload is byte-identical to what
-        // we already hydrated from IndexedDB, skip the second bulkLoad pass
-        // entirely (no re-render, no IndexedDB rewrite).
-        const freshHash = hashString(text);
-        let data = JSON.parse(text);
-        const hadCache = hasCachedPreloadData();
-        const shouldRefresh = !hadCache || freshHash !== getCachedPreloadHash();
-
-        // An empty/default /api/preload (a fresh Neon DB with no links,
-        // collections, or facets) is just the initial state. It must never wipe
-        // a richer client library, but it still carries authoritative settings
-        // and, for a brand-new device, is the correct empty library.
-        const emptyPreload = isDefaultEmptyPreload(data);
-        const canReplaceLibrary = shouldRefresh && !(emptyPreload && hadCache);
-        // ── Settings: ALWAYS merge against the fresh server snapshot. ──
-        // Settings are the one client-side choice that survives preload, but a
-        // customized, newer server row (e.g. the theme changed on another
-        // device) must win. mergeSettings keeps LWW + "customized beats
-        // default" semantics, and we persist the merged winner locally.
-        const deviceSettings = [...settingsCollection.values()][0] as SettingsRecord;
-        const serverSettings = data.settings ?? null;
-        const mergedSettings = mergeSettings(deviceSettings, serverSettings);
-        const settingsSelected = serverSettings !== mergedSettings;
-        if (settingsSelected) data = { ...data, settings: mergedSettings };
-
-        // ── Library: only replace-hydrate when the server payload is real data
-        //    or this device has nothing cached. bulkLoad is a full-snapshot
-        //    reconciler, so we must never feed it an empty subset that would
-        //    evict local-only links. ──
-        if (canReplaceLibrary) {
-          hydrateLinks(data.links ?? []);
-          hydrateCollections(data.collections ?? []);
-          hydrateFacets(data.facets ?? []);
-          hydrateLinkFacets(data.linkFacets ?? []);
-          hydrateSettings(mergedSettings ?? null);
-          hydrateDomainFavicons(data.domainFavicons ?? []);
-        } else {
-          // Server library is empty and we already have a cached library: keep
-          // it, but still apply the merged settings so a theme change on
-          // another device shows up here without wiping local bookmarks.
-          hydrateSettings(mergedSettings ?? null);
-        }
-        persistSettings(mergedSettings);
-        persistEssentialsToLocalStorage();
-
-        // If the merge winner came from this device (local is customized or
-        // newer than the server row), push it up so a stale server row doesn't
-        // clobber it on another device. Only PATCH when local actually won.
-        // Fire-and-forget; never blocks boot.
-        if (settingsSelected && mergedSettings != null) {
-          syncSettingsToServer(mergedSettings).catch((e) =>
-            console.warn("[sb] settings PATCH on preload failed:", e)
-          );
-        }
-
-        if (canReplaceLibrary) {
-          updatePreloadCache(data, freshHash, settingsSelected ? undefined : text).catch(() => {});
-        } else {
-          // Just refresh the cached settings (and hash) without touching the
-          // authoritative local library rows.
-          updateCachedSettings(mergedSettings, freshHash).catch(() => {});
-          // Push local-only library rows up to Neon so a second device can
-          // fetch them via /api/preload. Fire-and-forget — never blocks first
-          // paint.
-          uploadLocalOnlyToServer(data).catch((e) =>
-            console.warn("[sb] local-only library upload failed:", e)
-          );
-        }
+        await applyPreloadRef.current(text);
       } catch (e) {
         // Do not crash the app. We already hydrated whatever we had from cache.
         // This is expected during schema drift in dev or temporary network issues.
         console.warn("[sb] /api/preload failed (continuing from cache):", e);
       }
 
-      if (!cancelled) setLinksReady(true);
+      if (!cancelled) {
+        setLinksReady(true);
+        bootFinishedRef.current = true;
+      }
 
       warmFaviconCache([]);
     })();
@@ -415,6 +365,120 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // Light refresh: re-fetch /api/preload when the tab becomes visible again or
+  // the window regains focus, and every 60s while visible, so visits recorded by
+  // the extension show up in the open dashboard without a full reload. Applies
+  // the payload with the same logic as boot (applyPreload), so the hash-skip,
+  // settings merge, empty-preload guard and cache update behave identically.
+  const refreshPreload = useCallback(() => {
+    const throttle = throttleRef.current;
+    if (!throttle || !bootFinishedRef.current || !throttle.canRefresh()) return;
+    throttle.noteStarted();
+    fetchPreloadText()
+      .then((text) => applyPreloadRef.current(text))
+      .catch((e) => console.warn("[sb] preload refresh failed:", e))
+      .finally(() => throttle.noteFinished());
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => {
+      // Hydrating while the user is dragging/resizing a card would fight the
+      // grid; documentElement carries `sb-dragging` during those interactions.
+      if (document.documentElement.classList.contains("sb-dragging")) return;
+      refreshPreload();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const onFocus = () => refresh();
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 60_000);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+      clearInterval(interval);
+    };
+  }, [refreshPreload]);
+
+  /**
+   * Applies a /api/preload payload to the in-memory collections and cache. Used
+   * by boot and by the live refresh so both paths behave identically: a
+   * byte-identical payload is skipped, settings are always merged, an empty
+   * server library never wipes a populated cache, and the IndexedDB cache is
+   * updated the same way.
+   */
+  async function applyPreload(text: string): Promise<void> {
+    // Cheap content check: if the fresh payload is byte-identical to what we
+    // already hydrated from IndexedDB, skip the second bulkLoad pass entirely
+    // (no re-render, no IndexedDB rewrite).
+    const freshHash = hashString(text);
+    let data = JSON.parse(text);
+    const hadCache = hasCachedPreloadData();
+    const shouldRefresh = !hadCache || freshHash !== getCachedPreloadHash();
+
+    // An empty/default /api/preload (a fresh Neon DB with no links, collections,
+    // or facets) is just the initial state. It must never wipe a richer client
+    // library, but it still carries authoritative settings and, for a brand-new
+    // device, is the correct empty library.
+    const emptyPreload = isDefaultEmptyPreload(data);
+    const canReplaceLibrary = shouldRefresh && !(emptyPreload && hadCache);
+    // ── Settings: ALWAYS merge against the fresh server snapshot. ──
+    // Settings are the one client-side choice that survives preload, but a
+    // customized, newer server row (e.g. the theme changed on another device)
+    // must win. mergeSettings keeps LWW + "customized beats default" semantics,
+    // and we persist the merged winner locally.
+    const deviceSettings = [...settingsCollection.values()][0] as SettingsRecord;
+    const serverSettings = data.settings ?? null;
+    const mergedSettings = mergeSettings(deviceSettings, serverSettings);
+    const settingsSelected = serverSettings !== mergedSettings;
+    if (settingsSelected) data = { ...data, settings: mergedSettings };
+
+    // ── Library: only replace-hydrate when the server payload is real data or
+    //    this device has nothing cached. bulkLoad is a full-snapshot
+    //    reconciler, so we must never feed it an empty subset that would evict
+    //    local-only links. ──
+    if (canReplaceLibrary) {
+      hydrateLinks(data.links ?? []);
+      hydrateCollections(data.collections ?? []);
+      hydrateFacets(data.facets ?? []);
+      hydrateLinkFacets(data.linkFacets ?? []);
+      hydrateSettings(mergedSettings ?? null);
+      hydrateDomainFavicons(data.domainFavicons ?? []);
+    } else {
+      // Server library is empty and we already have a cached library: keep it,
+      // but still apply the merged settings so a theme change on another device
+      // shows up here without wiping local bookmarks.
+      hydrateSettings(mergedSettings ?? null);
+    }
+    persistSettings(mergedSettings);
+    persistEssentialsToLocalStorage();
+
+    // If the merge winner came from this device (local is customized or newer
+    // than the server row), push it up so a stale server row doesn't clobber it
+    // on another device. Only PATCH when local actually won. Fire-and-forget.
+    if (settingsSelected && mergedSettings != null) {
+      syncSettingsToServer(mergedSettings).catch((e) =>
+        console.warn("[sb] settings PATCH on preload failed:", e)
+      );
+    }
+
+    if (canReplaceLibrary) {
+      updatePreloadCache(data, freshHash, settingsSelected ? undefined : text).catch(() => {});
+    } else {
+      // Just refresh the cached settings (and hash) without touching the
+      // authoritative local library rows.
+      updateCachedSettings(mergedSettings, freshHash).catch(() => {});
+      // Push local-only library rows up to Neon so a second device can fetch
+      // them via /api/preload. Fire-and-forget — never blocks first paint.
+      uploadLocalOnlyToServer(data).catch((e) =>
+        console.warn("[sb] local-only library upload failed:", e)
+      );
+    }
+  }
 
   function hashString(s: string): number {
     let h = 5381;

@@ -4,6 +4,19 @@
 import { normalizeUrl } from "./normalize-url.js";
 
 /**
+ * Longest URL the server will accept for a bookmark. Mirrored in
+ * src/lib/extension-server.ts (exported there as MAX_URL_LENGTH) — keep the two
+ * identical. Longer URLs (e.g. huge draw.io fragments) would blow past Postgres'
+ * btree index row limit and fail the whole sync batch, so they are never sent.
+ */
+export const MAX_URL_LENGTH = 2000;
+
+/** True when a URL is a normal web URL the server can store (not too long). */
+export function syncableUrl(url) {
+  return typeof url === "string" && normalizeUrl(url) !== null && url.length <= MAX_URL_LENGTH;
+}
+
+/**
  * @typedef {{ id: string, url: string, title: string, updatedAt: number }} SyncLink
  * @typedef {{ linkId: string, url: string, title: string, syncedAt: number, bookmarkUrl?: string, bookmarkTitle?: string }} MapEntry
  *   `url`/`title` are Starboard's; `bookmarkUrl`/`bookmarkTitle` are the bookmark's own at the last sync.
@@ -79,7 +92,9 @@ export function planReconcile({ nodes, map, queue, now, keepMissing = false }) {
   const unmap = [];
 
   for (const n of nodes) {
-    if (queued.has(n.id) || !normalizeUrl(n.url)) continue;
+    // Oversize URLs are skipped just like non-web ones; a mapping that already
+    // exists for such a bookmark is left alone (never turned into a delete).
+    if (queued.has(n.id) || !syncableUrl(n.url)) continue;
     const entry = map[n.id];
     if (!entry) changes.push({ op: "upsert", browserId: n.id, url: n.url, title: n.title, changedAt: n.dateAdded ?? now });
     else if (entry.bookmarkUrl !== undefined && (entry.bookmarkUrl !== n.url || entry.bookmarkTitle !== n.title)) {

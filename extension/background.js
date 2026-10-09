@@ -1,5 +1,5 @@
 import { normalizeUrl } from "./lib/normalize-url.js";
-import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull, planReconcile, remainingQueue } from "./lib/sync-core.js";
+import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull, planReconcile, remainingQueue, syncableUrl } from "./lib/sync-core.js";
 
 const DEFAULT_API_BASE = "https://starboard-staging.vercel.app";
 const FOLDER_TITLE = "Starboard";
@@ -176,14 +176,14 @@ chrome.bookmarks.onImportBegan.addListener(() => { importing = true; });
 chrome.bookmarks.onImportEnded.addListener(() => { importing = false; scheduleFlush(500); });
 
 chrome.bookmarks.onCreated.addListener(async (id, node) => {
-  if (!node.url || consume(createKey(node.parentId, node.url)) || importing) return;
+  if (!node.url || !syncableUrl(node.url) || consume(createKey(node.parentId, node.url)) || importing) return;
   await enqueue([{ op: "upsert", browserId: id, url: node.url, title: node.title ?? "", changedAt: Date.now() }]);
 });
 
 chrome.bookmarks.onChanged.addListener(async (id, info) => {
   if (consume(`id:${id}`)) return;
   const [node] = await chrome.bookmarks.get(id).catch(() => []);
-  if (!node?.url) return;
+  if (!node?.url || !syncableUrl(node.url)) return;
   await enqueue([{ op: "upsert", browserId: id, url: node.url, title: node.title ?? info.title ?? "", changedAt: Date.now() }]);
 });
 
@@ -239,18 +239,23 @@ function syncNow() {
 async function runSync() {
   let s = await store.get();
   if (!s.token) return;
-  try {
-    await flushVisits();
-    if (s.settings.sync) {
-      await reconcile();
-      await pushChanges();
-    }
-    await pull();
-    await store.set({ lastSyncAt: Date.now(), lastError: null });
-  } catch (err) {
-    s = await store.get();
-    if (s.token) await store.set({ lastError: String(err.message ?? err) });
+  // Each phase runs in its own try/catch so one failure (e.g. a bad bookmark
+  // pushed to the server) can never stop pull(), which is what rebuilds the
+  // visit index. The first error is kept and recorded; lastSyncAt is only set
+  // (and lastError cleared) when everything succeeded.
+  let firstError = null;
+  const record = (err) => { firstError ??= err; };
+  try { await flushVisits(); } catch (err) { record(err); }
+  if (s.settings.sync) {
+    try { await reconcile(); } catch (err) { record(err); }
+    try { await pushChanges(); } catch (err) { record(err); }
   }
+  try { await pull(); } catch (err) { record(err); }
+  s = await store.get();
+  if (!s.token) return;
+  await store.set(firstError
+    ? { lastError: String(firstError.message ?? firstError) }
+    : { lastSyncAt: Date.now(), lastError: null });
 }
 
 /**
@@ -287,8 +292,16 @@ const mapEntry = (link, bookmark) => ({
 async function pushChanges() {
   for (;;) {
     const snapshot = (await store.get()).queue;
-    const batch = compactQueue(snapshot).slice(0, 200);
-    if (!batch.length) return;
+    // Never send a URL too long for the server (it would fail the whole batch);
+    // drop such queued upserts so they can't poison every sync.
+    const batch = compactQueue(snapshot).filter((c) => c.op !== "upsert" || syncableUrl(c.url)).slice(0, 200);
+    if (!batch.length) {
+      await mutate((after) => {
+        const queue = after.queue.filter((c) => c.op !== "upsert" || syncableUrl(c.url));
+        return queue.length === after.queue.length ? null : { queue };
+      });
+      return;
+    }
     const sent = new Set(batch.map((c) => c.browserId));
     const byBrowser = new Map(batch.map((c) => [c.browserId, c]));
     const { json } = await api("/api/ext/sync", { method: "POST", body: { changes: batch.map((c) => { const { cid, ...rest } = c; void cid; return rest; }) } });
@@ -312,7 +325,7 @@ async function pushChanges() {
       const created = results.filter((r) => r.status === "created").length;
       const mappedCount = results.filter((r) => r.status === "mapped").length;
       const stats = { ...(after.stats ?? {}), pushed: (after.stats?.pushed ?? 0) + batch.length, created: (after.stats?.created ?? 0) + created, deduped: (after.stats?.deduped ?? 0) + mappedCount };
-      return { map, queue: remainingQueue(after.queue, snapshot, sent), stats };
+      return { map, queue: remainingQueue(after.queue, snapshot, sent).filter((c) => c.op !== "upsert" || syncableUrl(c.url)), stats };
     });
   }
 }
