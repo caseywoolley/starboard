@@ -55,24 +55,26 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 
 | File | What it does |
 | --- | --- |
-| `manifest.json` | MV3 manifest with permissions `bookmarks`, `storage`, `alarms`, `webNavigation`. Host access covers staging and localhost; other hosts are optional and requested at runtime. |
+| `manifest.json` | MV3 manifest with permissions `bookmarks`, `storage`, `alarms`, `webNavigation`, `cookies` (only for the Clerk dev-browser cookie repair). Host access covers staging and localhost; other hosts are optional and requested at runtime. |
 | `background.js` | Service worker: pairing, bookmark listeners, sync engine, visit tracking |
 | `lib/sync-core.js` | Pure planning and visit-matching logic, unit-tested in `src/lib/extension-sync-core.test.ts` |
 | `lib/normalize-url.js` | URL normalizer, kept identical to `src/lib/normalize-url.ts` by a test |
 | `popup.*` | Connect status, pairing code, toggles, Sync now, server URL |
 | `newtab.html` | New-tab override page: dark full-viewport `<iframe>` of the staging app, plus a low-contrast **Open in tab** link in the top-right corner |
-| `newtab.js` | New-tab logic: `MODE = "frame"` (default, keeps the iframe and follows the popup's **Server** origin) or `"redirect"` (old top-level `location.replace` fallback) |
+| `lib/clerk-cookies.js` | Pure helpers for the Clerk dev-browser cookie repair (name/host allow-list, `SameSite=None; Secure` re-set) |
+| `newtab.js` | New-tab logic (module): `MODE = "frame"` (default, keeps the iframe and follows the popup's **Server** origin) or `"redirect"` (old top-level `location.replace` fallback) |
 
 ## New tab
 
 The extension overrides Chrome's new-tab page (`chrome_url_overrides.newtab`). The address bar stays **empty**: the tab never leaves `chrome-extension://…/newtab.html` (the virtual URL stays `chrome://newtab/`) and the Starboard app renders in a full-page `<iframe>` behind it.
 
 - **Frame vs redirect mode.** `newtab.js` starts with a one-line switch: `const MODE = "frame"` (default) or `const MODE = "redirect"`. Frame mode renders the app in the iframe. Redirect mode is the previous behaviour — `location.replace` navigates the tab top-level to the app, so the address bar shows the app URL. To switch: edit the constant, then reload the extension at `chrome://extensions`.
-- **Server setting.** In frame mode the popup's **Server** URL also re-points the new tab: the iframe's instant default `src` is the staging URL written in `newtab.html`, and `newtab.js` follows `apiBase` from `chrome.storage.local` if it points at another origin (the **Open in tab** link follows it too). In redirect mode the target is always the staging URL.
-- **Cookies / sign-in in the frame — measured, no workaround needed.** Verified in Chromium 139 with the unpacked extension (see `/workspace/nt-probe/RESULT.md` for the logs):
-  - The Clerk DEV instance sets **all** of its app-domain cookies — `__session`, `__client_uat`, `__clerk_db_jwt` — as `SameSite=None; Secure`, so they are stored and sent inside a cross-site iframe just like top-level. The dev-browser handshake (`/` → `clerk.accounts.dev/v1/client/handshake` → `/?__clerk_handshake=…` → `/sign-in`) completes inside the frame; the original "SameSite=Lax breaks the iframe" concern does not apply to this Clerk configuration.
-  - Chrome also treats a `chrome-extension://` page with host permission for the app origin as same-site: a synthetic `SameSite=Lax` cookie was sent on the extension-initiated framed navigation, and under `--test-third-party-cookie-phaseout` the framed app kept working while the same iframe in a plain non-extension page was blocked outright (`chrome-error://chromewebdata/`). So no `declarativeNetRequest`/`chrome.cookies` workaround and no extra permissions were added.
-  - Residual risk: a profile that blocks third-party cookies *and* a future Chrome without the extension exemption would break framed sign-in. The **Open in tab** link (small, low-contrast, top-right corner) is the manual escape hatch; redirect mode is the full fallback.
+- **Server setting.** In frame mode the iframe `src` is set from `newtab.js` (not written in the HTML) after the Clerk cookie repair below has run, capped at 300 ms (about 1 ms in practice; the dark page background means no white flash). It follows `apiBase` from `chrome.storage.local` when the popup's **Server** URL points at another origin (the **Open in tab** link follows it too); otherwise it is the staging URL. In redirect mode the target is always the staging URL.
+- **Logout loop and the Clerk cookie repair (the `cookies` permission).** The staging app runs a Clerk **development** instance (URL-based session syncing). Its signed-in state hangs on one *dev browser*, identified by the `__clerk_db_jwt` cookie (and its name-suffixed twin `__clerk_db_jwt_<id>`). Measured in Chromium 139 and 151: after **any top-level visit** to the app, clerk-js rewrites that cookie as `SameSite=Lax` (and `__client_uat` as `Strict`). The next new-tab **frame** then cannot use a Lax cookie in a cross-site frame, so clerk-js `POST`s `/v1/dev_browser`, mints a brand-new, signed-out dev browser and overwrites the shared cookie. Every tab (framed *or* the plain staging URL, because the cookie jar is shared) is then signed out. Reproduced 4 of 4 rounds without the repair; with a plain top-level-only profile, or with the extension in `MODE = "redirect"`, it never happens (0 of 5).
+  - The repair: `lib/clerk-cookies.js` + `background.js` re-set `__clerk_db_jwt*` cookies to `Secure; SameSite=None` (value, expiry, path, domain and httpOnly are kept) on `chrome.cookies.onChanged`, at worker start, and `newtab.js` does it again right before it sets the iframe `src`. Only cookies named `__clerk_db_jwt` / `__clerk_db_jwt_<suffix>` on the staging host (or the host of your configured Server) are ever touched. `__session`, `__client_uat` and everything else are left alone.
+  - With it: 0 new dev browsers over 6 sequential `[top-level visit, new tab]` rounds and 6 parallel new tabs, and the cookie's fingerprint never changes.
+  - Cost / risk: the `cookies` permission (host access already existed), and the dev-browser token is then also sent in cross-site sub-requests to the app's own origin (dev instance only). If you would rather not have this, set `MODE = "redirect"` (the address bar then shows the app URL).
+  - Not covered: Clerk dev sessions have a default **7-day maximum lifetime** and this instance has `single_session_mode` on, so a weekly sign-out can happen with or without the extension. Raising *Maximum lifetime* in the Clerk dashboard (dev instance) is a dashboard/app-side change, not part of this extension.
 - **OAuth.** The sign-in page offers email + password, GitHub and Google. Clicking an OAuth button inside the frame opens a normal **top-level popup** (`accounts.google.com` → `clerk.shared.lcl.dev/v1/oauth_callback`); it is not framed, so provider `X-Frame-Options` don't apply and the new tab itself never navigates away. What happens after the popup finishes (handoff back into the frame) is unverified — no credentials were used.
 - **Focus.** For a new-tab override Chrome focuses the omnibox itself and typing goes there. The page therefore never calls `focus()` and has no `autofocus` attribute — stealing focus would swallow the first keystrokes. (Real omnibox focus can't be observed in headless Chromium; verified in probe that `document.activeElement` is `body` and the framed sign-in form does not autofocus — Chrome blocks cross-origin subframe autofocus anyway.)
 - **Sign in once**: sign in inside the frame (or via the popup OAuth) once per browser profile; the extension itself never sees your Clerk session.
@@ -81,7 +83,7 @@ The extension overrides Chrome's new-tab page (`chrome_url_overrides.newtab`). T
 
 ## Test it
 
-- Unit and integration tests (PGlite) run from the repo root with `npm test`. The relevant files are `extension-server.test.ts`, `extension-sync-core.test.ts`, `extension-newtab.test.ts` and `normalize-url.test.ts`.
+- Unit and integration tests (PGlite) run from the repo root with `npm test`. The relevant files are `extension-server.test.ts`, `extension-sync-core.test.ts`, `extension-newtab.test.ts`, `extension-clerk-cookies.test.ts` and `normalize-url.test.ts`.
 - To check by hand:
   1. Load the extension, point it at `http://localhost:3000` and connect.
   2. Add a bookmark: it shows up in Starboard after one sync. A bookmark for a URL that's already in Starboard doesn't create a duplicate.

@@ -1,4 +1,5 @@
 import { normalizeUrl } from "./lib/normalize-url.js";
+import { buildSetDetails, clerkCookieHosts, cookieUrl, isAllowedHost, matchesClerkCookieName, needsFix, normalizeAll } from "./lib/clerk-cookies.js";
 import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull, planReconcile, remainingQueue, syncableUrl } from "./lib/sync-core.js";
 
 const DEFAULT_API_BASE = "https://starboard-staging.vercel.app";
@@ -64,6 +65,49 @@ async function api(path, { method = "GET", body, auth = true } = {}) {
   if (!res.ok && res.status !== 410) throw new Error(json.error ?? `HTTP ${res.status}`);
   return { status: res.status, json };
 }
+
+// ─── Clerk dev-browser cookie repair ────────────────────────────────────────
+// The staging app runs a Clerk DEVELOPMENT instance whose session is tied to
+// the `__clerk_db_jwt` (and `__clerk_db_jwt_<suffix>`) dev-browser cookie. After
+// any top-level visit clerk-js rewrites that cookie as SameSite=Lax, which the
+// framed clerk-js in the new tab cannot read; it then mints a brand-new
+// dev browser (a signed-out client) and overwrites the shared cookie, logging
+// the user out of every tab. See lib/clerk-cookies.js for the full rationale.
+// We repair ONLY those cookies, and only their SameSite/Secure.
+
+async function clerkCookieAllowedHosts() {
+  const s = await store.get();
+  return clerkCookieHosts(s.apiBase);
+}
+
+/** Best-effort sweep; called on worker startup and on install/startup. */
+async function sweepClerkCookies() {
+  try {
+    await normalizeAll(chrome, await clerkCookieAllowedHosts());
+  } catch {
+    // Never let cookie repair break the worker (or a listener).
+  }
+}
+
+// Re-set a just-rewritten cookie immediately. The service worker wakes for this
+// event. The re-set cookie no longer needs a fix, so the following event is
+// ignored: no loop. Removals are ignored entirely.
+chrome.cookies.onChanged.addListener(({ removed, cookie }) => {
+  if (removed) return;
+  if (!matchesClerkCookieName(cookie?.name) || !needsFix(cookie)) return;
+  void (async () => {
+    try {
+      if (!isAllowedHost(cookie.domain, await clerkCookieAllowedHosts())) return;
+      await chrome.cookies.set(buildSetDetails(cookie, cookieUrl(cookie)));
+    } catch {
+      // The new-tab sweep still repairs the cookie before the frame loads.
+    }
+  })();
+});
+
+void sweepClerkCookies();
+chrome.runtime.onInstalled.addListener(() => void sweepClerkCookies());
+chrome.runtime.onStartup.addListener(() => void sweepClerkCookies());
 
 // ─── Pairing (device-code flow) ─────────────────────────────────────────────
 

@@ -47,17 +47,17 @@
       }
     </style>
     <!-- MV3 extension pages forbid inline scripts; all logic lives in newtab.js.
-         This script runs before <body> parses, so in "redirect" mode the iframe
-         below never even starts loading. It must not call focus() anywhere:
-         Chrome focuses the omnibox itself for new-tab overrides and typing goes
-         there until the page steals focus. -->
-    <script src="newtab.js"></script>
+         It is a module so it can import the Clerk cookie helper. It must not call
+         focus() anywhere: Chrome focuses the omnibox itself for new-tab overrides
+         and typing goes there until the page steals focus. Module scripts are
+         deferred, so the dark background above is already painted when it runs. -->
+    <script type="module" src="newtab.js"></script>
   </head>
   <body>
-    <!-- The src lives here, not in JS, so the app starts loading as soon as the
-         frame is parsed: no blank gap waiting on chrome.storage. newtab.js only
-         re-points it when the popup's Server setting differs from the default. -->
-    <iframe id="app" title="Starboard" src="https://starboard-staging.vercel.app/"></iframe>
+    <!-- The src is assigned from newtab.js, after the Clerk dev-browser cookies
+         have been normalised, so clerk-js in the frame can read them. No src here
+         means nothing loads before the repair (the dark page background covers it). -->
+    <iframe id="app" title="Starboard"></iframe>
     <!-- OAuth and the framed app generally work in the iframe (see README), but
          this manual escape hatch costs nothing and covers profiles that block
          third-party cookies or a future frame-ancestors header on the app. -->
