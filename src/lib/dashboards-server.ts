@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import type { StarboardDb } from "@/lib/db";
 import { smartCollections, userSettings } from "@/db/schema";
 import { migrateBoard, type Dashboard, type GridBox } from "@/lib/dashboards";
 
@@ -9,11 +9,12 @@ import { migrateBoard, type Dashboard, type GridBox } from "@/lib/dashboards";
  * conditional UPDATE makes concurrent preloads (two tabs) migrate only once.
  */
 export async function ensureDashboards(
+  database: StarboardDb,
   userId: string,
   cards: Array<{ id: string; layoutPosition: unknown }>,
 ): Promise<{ dashboards: Dashboard[]; placements: Record<string, { dashboardId: string; layoutPosition: GridBox }> } | null> {
   const plan = migrateBoard(cards.map((c) => ({ id: c.id, layoutPosition: (c.layoutPosition as GridBox | null) ?? null })));
-  return db.transaction(async (tx) => {
+  return database.transaction(async (tx) => {
     // Bound how long this can hold row locks if the instance stalls mid-transaction.
     await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
     await tx.execute(sql`SET LOCAL idle_in_transaction_session_timeout = '10s'`);

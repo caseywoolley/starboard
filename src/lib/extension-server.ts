@@ -3,6 +3,9 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { bookmarkMappings, extensionDevices, extensionPairings, links } from "@/db/schema";
 import type { StarboardDb } from "@/lib/db";
 import { normalizeUrl } from "@/lib/normalize-url";
+import { computeExtensionMeta, extensionLinkRowShape, linkVersion, toSyncLink, READ_TX, type SyncLink } from "@/lib/delta-sync";
+
+export type { SyncLink };
 
 export const PAIRING_TTL_MS = 10 * 60_000;
 export const MAX_BATCH = 500;
@@ -142,24 +145,31 @@ export async function recordVisits(database: StarboardDb, userId: string, visits
 
 // ─── Bookmark sync ───────────────────────────────────────────────────────────
 
-export interface SyncLink { id: string; url: string; title: string; updatedAt: number }
-
-const linkVersion = (l: { lastModifiedAt: Date | null; capturedAt: Date }) => (l.lastModifiedAt ?? l.capturedAt).getTime();
-
 export async function syncSnapshot(database: StarboardDb, device: ExtensionDevice) {
-  const rows = await database
-    .select({ id: links.id, url: links.url, title: links.title, lastModifiedAt: links.lastModifiedAt, capturedAt: links.capturedAt })
-    .from(links)
-    .where(eq(links.userId, device.userId));
-  const mappings = await database
-    .select({ browserId: bookmarkMappings.browserId, linkId: bookmarkMappings.linkId })
-    .from(bookmarkMappings)
-    .where(eq(bookmarkMappings.deviceId, device.id));
-  return {
-    links: rows.map((l): SyncLink => ({ id: l.id, url: l.url, title: l.title, updatedAt: linkVersion(l) })),
-    mappings,
-    serverTime: Date.now(),
-  };
+  return database.transaction(
+    async (tx) => {
+      const t = tx as unknown as StarboardDb;
+      const [rows, mappings, meta] = await Promise.all([
+        t
+          .select(extensionLinkRowShape)
+          .from(links)
+          .where(eq(links.userId, device.userId)),
+        t
+          .select({ browserId: bookmarkMappings.browserId, linkId: bookmarkMappings.linkId })
+          .from(bookmarkMappings)
+          .where(eq(bookmarkMappings.deviceId, device.id)),
+        computeExtensionMeta(t, device.userId),
+      ]);
+      return {
+        links: rows.map(toSyncLink),
+        mappings,
+        serverTime: Date.now(),
+        token: meta.token,
+        buckets: meta.buckets,
+      };
+    },
+    READ_TX,
+  );
 }
 
 export type BookmarkChange =

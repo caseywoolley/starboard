@@ -3,12 +3,12 @@ import { isPng, fallbackFaviconPng, normalizeDomain } from "@/lib/favicon-core";
 import { isPublicApiRequest, isPublicPage } from "@/lib/public-routes";
 
 const state = vi.hoisted(() => ({
-  rows: [] as any[],
+  rows: [] as Array<Record<string, unknown>>,
   dbError: null as Error | null,
   initError: null as Error | null,
   userId: null as string | null,
   authError: null as Error | null,
-  inserts: [] as any[],
+  inserts: [] as Array<{ values: Record<string, unknown>; conflict: { setWhere?: unknown } }>,
   afterTasks: [] as Array<() => unknown>,
 }));
 
@@ -35,8 +35,8 @@ vi.mock("@/lib/db", () => {
     }),
   });
   const insert = () => ({
-    values: (values: any) => ({
-      onConflictDoUpdate: (conflict: any) => ({
+    values: (values: Record<string, unknown>) => ({
+      onConflictDoUpdate: (conflict: { setWhere?: unknown }) => ({
         execute: async () => { state.inserts.push({ values, conflict }); },
       }),
     }),
@@ -206,6 +206,8 @@ describe("proxy public routes", () => {
     expect(isPublicApiRequest("POST", "/api/ext/pair/start")).toBe(true);
     expect(isPublicApiRequest("POST", "/api/ext/pair/claim")).toBe(true);
     expect(isPublicApiRequest("GET", "/api/ext/sync")).toBe(true);
+    expect(isPublicApiRequest("GET", "/api/ext/sync/head")).toBe(true);
+    expect(isPublicApiRequest("POST", "/api/ext/sync/delta")).toBe(true);
     expect(isPublicApiRequest("POST", "/api/ext/visits")).toBe(true);
     expect(isPublicApiRequest("POST", "/api/ext/pair/approve")).toBe(false);
     expect(isPublicApiRequest("GET", "/api/ext/devices")).toBe(false);
