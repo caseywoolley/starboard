@@ -60,6 +60,17 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 | `lib/sync-core.js` | Pure planning and visit-matching logic, unit-tested in `src/lib/extension-sync-core.test.ts` |
 | `lib/normalize-url.js` | URL normalizer, kept identical to `src/lib/normalize-url.ts` by a test |
 | `popup.*` | Connect status, pairing code, toggles, Sync now, server URL |
+| `newtab.html` | New-tab override page: dark background and a synchronous redirect to the staging app |
+| `newtab.js` | `location.replace`s a new tab to the staging app, keeping the redirect page out of history |
+
+## New tab
+
+The extension overrides Chrome's new-tab page (`chrome_url_overrides.newtab`). Opening a new tab immediately navigates to the Starboard staging app at `https://starboard-staging.vercel.app/`, so it feels like a native app tab. A top-level redirect is used on purpose — an iframe would break Clerk sign-in because SameSite=Lax cookies aren't sent in a cross-site subframe of a `chrome-extension://` page.
+
+- **Sign in once**: the new tab just navigates to the staging app. You sign in there as usual (once per browser profile); the extension itself never sees your Clerk session.
+- **First-run notice**: Chrome may show "Starboard Companion changed your new tab page" after install. That's the override being enabled; click **Keep it**.
+- **Turn it off**: disable the extension at `chrome://extensions`, or remove `chrome_url_overrides` from `manifest.json` and reload the extension.
+- **Server setting doesn't apply**: the **Server** URL in the popup only points the extension's API calls. It has no effect on the new-tab target, which is always the staging URL in `newtab.js`.
 
 ## Test it
 

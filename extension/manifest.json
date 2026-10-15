@@ -4,6 +4,7 @@
   "version": "0.1.1",
   "description": "Counts visits to links you saved in Starboard and keeps your browser bookmarks in two-way sync.",
   "minimum_chrome_version": "120",
+  "chrome_url_overrides": { "newtab": "newtab.html" },
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "action": {
     "default_title": "Starboard",
