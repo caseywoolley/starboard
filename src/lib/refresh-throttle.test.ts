@@ -24,3 +24,32 @@ describe("createRefreshThrottle", () => {
     expect(t.canRefresh(16_000)).toBe(true);
   });
 });
+
+import { AWAY_REFRESH_MS, createAwayTracker } from "./refresh-throttle";
+
+describe("createAwayTracker", () => {
+  it("does not refresh a tab that was never away", () => {
+    const t = createAwayTracker();
+    expect(t.noteReturn(1_000_000)).toBe(false);
+  });
+
+  it("ignores a quick tab flip (< 2 min)", () => {
+    const t = createAwayTracker();
+    t.noteAway(0);
+    expect(t.noteReturn(AWAY_REFRESH_MS - 1)).toBe(false);
+  });
+
+  it("refreshes after being away at least 2 minutes, exactly once", () => {
+    const t = createAwayTracker();
+    t.noteAway(0);
+    expect(t.noteReturn(AWAY_REFRESH_MS)).toBe(true);
+    expect(t.noteReturn(AWAY_REFRESH_MS + 1)).toBe(false);
+  });
+
+  it("keeps the earliest away time when blur and hidden both fire", () => {
+    const t = createAwayTracker();
+    t.noteAway(0);
+    t.noteAway(100_000);
+    expect(t.noteReturn(AWAY_REFRESH_MS)).toBe(true);
+  });
+});

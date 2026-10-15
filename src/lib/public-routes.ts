@@ -17,6 +17,8 @@ const EXTENSION_TOKEN_ROUTES = new Set([
   "/api/ext/me",
   "/api/ext/visits",
   "/api/ext/sync",
+  "/api/ext/sync/head",
+  "/api/ext/sync/delta",
 ]);
 
 /** `<img src="/api/favicon/<domain>">` can't reliably carry a Clerk session

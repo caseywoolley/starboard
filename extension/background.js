@@ -1,9 +1,10 @@
 import { normalizeUrl } from "./lib/normalize-url.js";
+import { applyDelta, flattenLinks, seedFromFull, shouldFullPull } from "./lib/delta-core.js";
 import { buildVisitIndex, collectUrlNodes, compactQueue, matchVisit, planPull, planReconcile, remainingQueue, syncableUrl } from "./lib/sync-core.js";
 
 const DEFAULT_API_BASE = "https://starboard-staging.vercel.app";
 const FOLDER_TITLE = "Starboard";
-const SYNC_PERIOD_MIN = 5;
+const SYNC_PERIOD_MIN = 15;
 
 const DEFAULTS = {
   apiBase: DEFAULT_API_BASE,
@@ -15,6 +16,9 @@ const DEFAULTS = {
   queue: [],
   visitQueue: [],
   index: {},
+  // Bucketed link state for delta sync (bucket -> links). Null means "pull the
+  // full snapshot next time" (fresh install, an old server, or after a reset).
+  linkSync: null,
   recentVisits: {},
   initialImportDone: false,
   pairing: null,
@@ -57,7 +61,7 @@ async function api(path, { method = "GET", body, auth = true } = {}) {
   }
   const res = await fetch(new URL(path, s.apiBase), { method, headers, body: body ? JSON.stringify(body) : undefined });
   if (res.status === 401 && auth) {
-    await store.set({ token: null, deviceName: null, lastError: "This browser was disconnected from Starboard" });
+    await store.set({ token: null, deviceName: null, linkSync: null, lastError: "This browser was disconnected from Starboard" });
     throw new Error("Unauthorized");
   }
   const json = await res.json().catch(() => ({}));
@@ -124,7 +128,7 @@ async function disconnect() {
   } catch {
     // Already revoked server-side; clear local state regardless.
   }
-  await store.set({ token: null, deviceName: null, map: {}, queue: [], visitQueue: [], index: {}, initialImportDone: false, lastSyncAt: null, stats: null });
+  await store.set({ token: null, deviceName: null, map: {}, queue: [], visitQueue: [], index: {}, linkSync: null, initialImportDone: false, lastSyncAt: null, stats: null });
 }
 
 // ─── Loop prevention ────────────────────────────────────────────────────────
@@ -339,11 +343,58 @@ async function applyBookmark(browserId, link) {
   return chrome.bookmarks.update(browserId, { url: link.url, title: link.title });
 }
 
-async function pull() {
+/**
+ * Fetches the current link set, pulling a full snapshot only when the stored
+ * delta state is missing or stale. Otherwise it asks the cheap head endpoint
+ * first and only fetches the buckets that changed. Returns the links plus
+ * whether the set changed, so the visit index is only rebuilt when needed.
+ */
+async function fetchLinks() {
+  const s = await store.get();
+  const state = s.linkSync ?? null;
+
+  if (!shouldFullPull({ state, mapSize: Object.keys(s.map).length })) {
+    try {
+      const { json: head } = await api("/api/ext/sync/head");
+      if (head && typeof head.token === "string") {
+        // Same token: the stored links already are the whole set, no other call.
+        if (head.token === state.token) return { links: flattenLinks(state), changed: false };
+
+        const { json: delta } = await api("/api/ext/sync/delta", { method: "POST", body: { schema: state.schema, buckets: state.buckets } });
+        if (delta && typeof delta.token === "string" && delta.changed && typeof delta.changed === "object") {
+          const next = applyDelta(state, delta);
+          await store.set({ linkSync: next });
+          const changed = Object.keys(delta.changed).length > 0 || (delta.removed?.length ?? 0) > 0;
+          return { links: flattenLinks(next), changed };
+        }
+      }
+      // A head/delta response we can't read (an old or misbehaving server):
+      // fall through to the full snapshot below.
+    } catch (err) {
+      // 409 full-reload-required (schema mismatch), 404 (endpoint missing on an
+      // old server), or a transport error: full pull. A 401 already reset the
+      // token, so let it abort the sync.
+      if (err?.message === "Unauthorized") throw err;
+    }
+  }
+
   const { json } = await api("/api/ext/sync");
   const links = json.links ?? [];
-  await store.set({ index: buildVisitIndex(links) });
-  const s = await store.get();
+  // seedFromFull returns null for a server without token/buckets, which keeps
+  // the old "full pull every time" behavior.
+  await store.set({ linkSync: seedFromFull(json) });
+  return { links, changed: true };
+}
+
+async function pull() {
+  const { links, changed } = await fetchLinks();
+  let s = await store.get();
+  // Rebuild the visit index only when the link set actually changed, or when
+  // there isn't one yet (a fresh install, or after a disconnect).
+  if (changed || Object.keys(s.index).length === 0) {
+    await store.set({ index: buildVisitIndex(links) });
+    s = await store.get();
+  }
   if (!s.settings.sync) return;
 
   const pending = new Set(s.queue.map((c) => c.browserId));

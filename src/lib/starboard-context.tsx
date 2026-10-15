@@ -39,8 +39,9 @@ import {
   getRatingOverride,
   getLinkFacetsForLink,
 } from "@/lib/starboard-db";
-import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings } from "@/lib/preload-cache";
-import { createRefreshThrottle, type RefreshThrottle } from "@/lib/refresh-throttle";
+import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings, getSyncState, setSyncState } from "@/lib/preload-cache";
+import { applyDeltaResponse, buildDeltaRequest, decideSyncAction, type ServerVersion, type SyncTableKey } from "@/lib/delta-client";
+import { createAwayTracker, createRefreshThrottle, type RefreshThrottle } from "@/lib/refresh-throttle";
 import { bustFaviconCache } from "@/components/favicon";
 import type { EnrichedLink, SettingsRecord, DomainFaviconRecord } from "@/lib/starboard-db";
 
@@ -267,9 +268,10 @@ try {
   console.error("[sb] init FAILED", e);
 }
 
-// The network preload and the IndexedDB read are independent, so both start
-// as soon as this module evaluates — before React hydrates — instead of the
-// fetch waiting behind the IndexedDB open + read.
+// The version probe and the IndexedDB read are independent, so both start as
+// soon as this module evaluates — before React hydrates — instead of the fetch
+// waiting behind the IndexedDB open + read. A no-change boot transfers only the
+// tiny version JSON; the full /api/preload download is now the exception.
 async function fetchPreloadText(): Promise<string> {
   let res = await fetch("/api/preload");
   if (res.status === 401) {
@@ -282,17 +284,36 @@ async function fetchPreloadText(): Promise<string> {
   return res.text();
 }
 
-let bootPreload: Promise<string> | null = null;
+// Tiny "did anything change?" probe. Never throws: a failure means "we cannot
+// tell right now", and the caller keeps the cached library (the next visible
+// check retries) rather than downloading the whole library.
+async function fetchPreloadVersion(): Promise<ServerVersion | null> {
+  const request = () => fetch("/api/preload/version");
+  try {
+    let res = await request();
+    if (res.status === 401) {
+      await new Promise((r) => setTimeout(r, 800));
+      res = await request();
+    }
+    if (!res.ok) return null;
+    const body = await res.json();
+    if (!body || typeof body !== "object" || typeof (body as any).schema !== "number") return null;
+    return body as ServerVersion;
+  } catch {
+    return null;
+  }
+}
+
+let bootVersion: Promise<ServerVersion | null> | null = null;
 let bootCache: Promise<void> | null = null;
 if (typeof window !== "undefined" && typeof fetch === "function") {
-  bootPreload = fetchPreloadText();
-  bootPreload.catch(() => {});
+  bootVersion = fetchPreloadVersion();
   bootCache = initPreloadCache();
 }
 
-function takeBootPreload(): Promise<string> {
-  const p = bootPreload ?? fetchPreloadText();
-  bootPreload = null;
+function takeBootVersion(): Promise<ServerVersion | null> {
+  const p = bootVersion ?? fetchPreloadVersion();
+  bootVersion = null;
   return p;
 }
 
@@ -308,20 +329,23 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   const throttleRef = useRef<RefreshThrottle | null>(null);
   if (throttleRef.current === null) throttleRef.current = createRefreshThrottle(15_000);
 
-  // Refs keep boot and the refresh stable across renders; applyPreload always
-  // reads live collection state at call time, so the latest version is enough.
-  const applyPreloadRef = useRef(applyPreload);
+  // Refs keep boot and the refresh stable across renders; the sync pipeline
+  // always reads live collection state at call time, so the latest version is
+  // enough.
+  const syncCheckRef = useRef(runSyncCheck);
   useEffect(() => {
-    applyPreloadRef.current = applyPreload;
+    syncCheckRef.current = runSyncCheck;
   });
 
-  // Preload: populate links from IndexedDB cache, then fetch fresh data
+  // Preload: populate links from the IndexedDB cache (first paint), then
+  // reconcile with the server via the tiny version probe — a bucketed delta
+  // when possible, a full snapshot only when required (no cache, schema drift,
+  // stale state, or a 409/failed delta).
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
-      const preloadText = takeBootPreload();
-      preloadText.catch(() => {});
+      const versionPromise = takeBootVersion();
       await (bootCache ?? initPreloadCache());
       if (cancelled) return;
 
@@ -344,13 +368,11 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        const text = await preloadText;
-        if (cancelled) return;
-        await applyPreloadRef.current(text);
+        await syncCheckRef.current(versionPromise);
       } catch (e) {
         // Do not crash the app. We already hydrated whatever we had from cache.
         // This is expected during schema drift in dev or temporary network issues.
-        console.warn("[sb] /api/preload failed (continuing from cache):", e);
+        console.warn("[sb] preload sync failed (continuing from cache):", e);
       }
 
       if (!cancelled) {
@@ -366,59 +388,135 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Light refresh: re-fetch /api/preload when the tab becomes visible again or
-  // the window regains focus, and every 60s while visible, so visits recorded by
-  // the extension show up in the open dashboard without a full reload. Applies
-  // the payload with the same logic as boot (applyPreload), so the hash-skip,
-  // settings merge, empty-preload guard and cache update behave identically.
-  const refreshPreload = useCallback(() => {
+  // Live refresh: a cheap version probe when the tab/window is revisited after
+  // >= 2 min away (15s single-flight throttle; no 60s poll). The version →
+  // (none | delta | full) pipeline then applies whatever changed; a no-change
+  // check transfers only the tiny version JSON and touches no collections or
+  // IndexedDB. A full /api/preload download is never triggered by polling when
+  // the cache is healthy.
+  const checkForUpdates = useCallback(() => {
     const throttle = throttleRef.current;
     if (!throttle || !bootFinishedRef.current || !throttle.canRefresh()) return;
     throttle.noteStarted();
-    fetchPreloadText()
-      .then((text) => applyPreloadRef.current(text))
-      .catch((e) => console.warn("[sb] preload refresh failed:", e))
+    syncCheckRef.current(fetchPreloadVersion())
+      .catch((e) => console.warn("[sb] update check failed:", e))
       .finally(() => throttle.noteFinished());
   }, []);
 
   useEffect(() => {
-    const refresh = () => {
+    // No polling: an open tab never refreshes itself. Returning to a tab (or
+    // refocusing the window) triggers one cheap version probe, but only when it
+    // was away for >= 2 minutes (AWAY_REFRESH_MS). Quick tab flips cost nothing.
+    const away = createAwayTracker();
+    const tryRefresh = () => {
+      if (!away.noteReturn()) return;
       // Hydrating while the user is dragging/resizing a card would fight the
       // grid; documentElement carries `sb-dragging` during those interactions.
       if (document.documentElement.classList.contains("sb-dragging")) return;
-      refreshPreload();
+      checkForUpdates();
     };
     const onVisibility = () => {
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState === "visible") tryRefresh();
+      else away.noteAway();
     };
-    const onFocus = () => refresh();
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, 60_000);
+    const onFocus = () => tryRefresh();
+    const onBlur = () => away.noteAway();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
-      clearInterval(interval);
+      window.removeEventListener("blur", onBlur);
     };
-  }, [refreshPreload]);
+  }, [checkForUpdates]);
 
   /**
-   * Applies a /api/preload payload to the in-memory collections and cache. Used
-   * by boot and by the live refresh so both paths behave identically: a
-   * byte-identical payload is skipped, settings are always merged, an empty
-   * server library never wipes a populated cache, and the IndexedDB cache is
-   * updated the same way.
+   * One reconcile pass driven by an already-started version probe.
+   *   none  → nothing (no cache writes, no row egress)
+   *   delta → fetch and apply only the changed buckets
+   *   full  → the existing full-snapshot path
    */
-  async function applyPreload(text: string): Promise<void> {
-    // Cheap content check: if the fresh payload is byte-identical to what we
-    // already hydrated from IndexedDB, skip the second bulkLoad pass entirely
-    // (no re-render, no IndexedDB rewrite).
-    const freshHash = hashString(text);
-    let data = JSON.parse(text);
+  async function runSyncCheck(versionPromise: Promise<ServerVersion | null>): Promise<void> {
+    if (!hasCachedPreloadData()) {
+      // First load / no cache: the full snapshot is the only way to paint.
+      await applyFullPreload();
+      return;
+    }
+    const version = await versionPromise;
+    // Could not reach the probe: keep the cache and let the next visible check
+    // retry rather than downloading the whole library.
+    if (!version) return;
+
+    const decision = decideSyncAction({
+      hasCache: true,
+      state: getSyncState(),
+      serverVersion: version,
+      now: Date.now(),
+    });
+    if (decision.action === "none") return;
+    if (decision.action === "full") {
+      // Only reachable for schema drift / a stale state — never from a healthy poll.
+      console.info(`[sb] full preload (${decision.reason})`);
+      await applyFullPreload();
+      return;
+    }
+    await applyDelta(decision.tables);
+  }
+
+  async function applyFullPreload(): Promise<void> {
+    const text = await fetchPreloadText();
+    await applyPreload(text);
+  }
+
+  async function applyDelta(tables: SyncTableKey[]): Promise<void> {
+    const state = getSyncState();
+    const base = getCachedPreloadData();
+    if (!state || !base) {
+      await applyFullPreload();
+      return;
+    }
+
+    let response: any = null;
+    try {
+      const res = await fetch("/api/preload/delta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildDeltaRequest(state, tables)),
+      });
+      // 409 = full-reload-required; any non-OK falls back to the full snapshot.
+      if (!res.ok) throw new Error(`delta HTTP ${res.status}`);
+      response = await res.json();
+    } catch (e) {
+      console.warn("[sb] delta sync failed, falling back to full preload:", e);
+      await applyFullPreload();
+      return;
+    }
+
+    try {
+      const merged = applyDeltaResponse(base, state, response);
+      // Same hydrate/persist path as a full preload (settings merge + empty
+      // guard + local-only upload all stay correct).
+      await applyPreloadData(merged.snapshot, { force: true });
+      await setSyncState(merged.state);
+    } catch (e) {
+      console.warn("[sb] delta apply failed, falling back to full preload:", e);
+      await applyFullPreload();
+    }
+  }
+
+  /**
+   * Applies a /api/preload payload (or a merged delta snapshot) to the
+   * in-memory collections and cache. Shared by boot, live refresh and the delta
+   * path so the settings merge, empty-preload guard, local-only upload and
+   * cache writes all behave identically.
+   *
+   * `force` bypasses the byte-identical hash skip because a delta-merged
+   * snapshot has no fresh /api/preload text to compare.
+   */
+  async function applyPreloadData(data: any, opts: { hash?: number | null; force?: boolean } = {}): Promise<void> {
     const hadCache = hasCachedPreloadData();
-    const shouldRefresh = !hadCache || freshHash !== getCachedPreloadHash();
+    const shouldRefresh = opts.force === true || !hadCache || opts.hash !== getCachedPreloadHash();
 
     // An empty/default /api/preload (a fresh Neon DB with no links, collections,
     // or facets) is just the initial state. It must never wipe a richer client
@@ -466,18 +564,37 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       );
     }
 
+    // The server's `sync` fingerprint must never live inside the library cache;
+    // it is persisted separately via setSyncState so deltas work next time.
+    const { sync: incomingSync, ...libraryData } = data;
     if (canReplaceLibrary) {
-      updatePreloadCache(data, freshHash, settingsSelected ? undefined : text).catch(() => {});
+      updatePreloadCache(libraryData, opts.hash ?? null).catch(() => {});
     } else {
       // Just refresh the cached settings (and hash) without touching the
       // authoritative local library rows.
-      updateCachedSettings(mergedSettings, freshHash).catch(() => {});
+      updateCachedSettings(mergedSettings, opts.hash ?? null).catch(() => {});
       // Push local-only library rows up to Neon so a second device can fetch
       // them via /api/preload. Fire-and-forget — never blocks first paint.
       uploadLocalOnlyToServer(data).catch((e) =>
         console.warn("[sb] local-only library upload failed:", e)
       );
     }
+    if (incomingSync && typeof incomingSync === "object") {
+      setSyncState({
+        schema: incomingSync.schema,
+        tokens: incomingSync.tokens,
+        buckets: incomingSync.buckets,
+        syncedAt: Date.now(),
+      }).catch(() => {});
+    }
+  }
+
+  /** Applies a raw /api/preload body; the wrapper only computes the content
+   *  hash used to skip a byte-identical re-hydrate. */
+  async function applyPreload(text: string): Promise<void> {
+    const freshHash = hashString(text);
+    const data = JSON.parse(text);
+    await applyPreloadData(data, { hash: freshHash });
   }
 
   function hashString(s: string): number {
@@ -576,8 +693,9 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     // 3. Re-fetch the authoritative snapshot (now including the just-uploaded
     //    rows) and write it to the IDB cache so a second device's next preload
     //    sees them. We do NOT replace-hydrate the in-memory library — the local
-    //    rows are already the source of truth on this device.
-    const snap = await fetch("/api/preload")
+    //    rows are already the source of truth on this device. `no-store` is
+    //    required so this never reads a stale /api/preload (max-age=15) copy.
+    const snap = await fetch("/api/preload", { cache: "no-store" })
       .then((r) => r.json())
       .catch(() => null);
     if (snap && typeof snap === "object") {
@@ -585,7 +703,16 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         [...settingsCollection.values()][0] as SettingsRecord,
         snap.settings ?? null
       );
-      updatePreloadCache({ ...snap, settings: m }, hashString(JSON.stringify(snap))).catch(() => {});
+      const { sync: snapSync, ...snapData } = snap;
+      updatePreloadCache({ ...snapData, settings: m }, hashString(JSON.stringify(snap))).catch(() => {});
+      if (snapSync && typeof snapSync === "object") {
+        setSyncState({
+          schema: snapSync.schema,
+          tokens: snapSync.tokens,
+          buckets: snapSync.buckets,
+          syncedAt: Date.now(),
+        }).catch(() => {});
+      }
     }
   }
 

@@ -8,11 +8,14 @@
 // dominated both reads and writes. Settings live under their own key so a
 // settings save rewrites a few bytes instead of the whole library.
 
+import type { SyncState } from "@/lib/delta-client";
+
 const DB_NAME = "starboard-preload";
 const STORE_NAME = "preload";
 const DB_VERSION = 1;
 const LIBRARY_KEY = "v1";
 const SETTINGS_KEY = "settings";
+const SYNC_KEY = "sync";
 
 type LibraryEntry = {
   key: typeof LIBRARY_KEY;
@@ -27,8 +30,13 @@ type LibraryEntry = {
 
 type SettingsEntry = { key: typeof SETTINGS_KEY; settings: any };
 
+/** Delta sync bookkeeping (tokens + bucket hashes) so a refresh can skip the
+ *  full library download. Kept under its own key next to the library. */
+type SyncEntry = { key: typeof SYNC_KEY; state: SyncState | null };
+
 let cachedData: any | null = null;
 let cachedHash: number | null = null;
+let cachedSyncState: SyncState | null = null;
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDB(): Promise<IDBDatabase> {
@@ -61,7 +69,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-async function put(entries: Array<LibraryEntry | SettingsEntry>): Promise<void> {
+async function put(entries: Array<LibraryEntry | SettingsEntry | SyncEntry>): Promise<void> {
   if (typeof indexedDB === "undefined") return;
   try {
     const db = await openDB();
@@ -86,10 +94,12 @@ export async function initPreloadCache(): Promise<void> {
     try {
       const db = await openDB();
       const store = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME);
-      const [lib, settings] = await Promise.all([
+      const [lib, settings, syncEntry] = await Promise.all([
         request(store.get(LIBRARY_KEY)) as Promise<LibraryEntry | undefined>,
         request(store.get(SETTINGS_KEY)) as Promise<SettingsEntry | undefined>,
+        request(store.get(SYNC_KEY)) as Promise<SyncEntry | undefined>,
       ]);
+      if (syncEntry) cachedSyncState = syncEntry.state ?? null;
       if (!lib) return;
       const data = lib.json != null ? JSON.parse(lib.json) : lib.data ?? null;
       if (data == null) return;
@@ -115,12 +125,25 @@ export function hasCachedPreloadData(): boolean {
   return cachedData !== null;
 }
 
+/** The last stored delta sync bookkeeping, or null when there is none. */
+export function getSyncState(): SyncState | null {
+  return cachedSyncState;
+}
+
+/** Persist the delta sync bookkeeping (also cached in memory immediately). */
+export function setSyncState(state: SyncState | null): Promise<void> {
+  cachedSyncState = state;
+  return put([{ key: SYNC_KEY, state }]);
+}
+
 export function clearPreloadCache(): void {
   cachedData = null;
   cachedHash = null;
+  cachedSyncState = null;
   put([
     { key: LIBRARY_KEY, json: "null", cachedAt: Date.now(), hash: null },
     { key: SETTINGS_KEY, settings: undefined },
+    { key: SYNC_KEY, state: null },
   ]).catch(() => {});
 }
 
