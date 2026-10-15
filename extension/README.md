@@ -36,10 +36,11 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 - **Initial import.** On the first sync, every http(s) bookmark is pushed. The server dedupes each one against your existing links by normalized URL (lowercased host, no `www.`, no fragment, no `utm_*` or other tracking params, no trailing slash). Bookmarks you already brought in with the Starmarks import, or from another device, are mapped onto the existing link instead of being duplicated, and their Starboard title is kept. New ones are created with `source = "extension"`.
 - **Browser to Starboard.** Bookmark create, rename and URL-change events become `upsert` changes, and removals become `delete` changes. They're queued in storage, compacted to the latest change per bookmark, and pushed in batches. Every storage update goes through one lock, so a visit or bookmark event that arrives during a sync isn't lost, and an edit made while a push is in flight stays queued for the next push. Bulk bookmark imports are skipped event by event and picked up in one pass when the import ends.
 - **Reconciliation.** Every sync starts by walking the whole bookmark tree. It queues bookmarks Starboard has never seen, edits whose URL or title no longer match the last synced value, and deletes for mapped bookmarks that are gone. This catches changes made while the service worker was asleep, the browser was closed, or the extension was disabled. The periodic sync alarm is re-created whenever the worker starts.
-- **Starboard to browser.** Each sync pulls a snapshot of your links (`GET /api/ext/sync`):
+- **Starboard to browser.** Each sync pulls your links (`GET /api/ext/sync`):
   - Mapped links that changed on the server update their bookmark.
   - Mapped links that were deleted in Starboard remove their bookmark.
   - With **Mirror** on, links that aren't in the browser yet are created in the **Starboard** folder.
+- **Delta sync.** After the first full snapshot the extension keeps a bucketed copy of your links and asks `GET /api/ext/sync/head` for a tiny token first. If the token is unchanged, nothing is downloaded. Otherwise it posts its bucket hashes to `POST /api/ext/sync/delta` and receives only the buckets that changed (a rename, URL change or delete replaces that bucket; an emptied bucket is removed), so a normal sync moves a few KB instead of the whole library. The state is discarded and re-seeded from a full pull after a week, on a protocol change, on `409`/`404` (an older server), or whenever the browser is disconnected.
 - **Conflicts: last writer wins.** Each change carries the time it happened. The server applies it only if that time is at or after the link's `last_modified_at` (or `captured_at`). Otherwise it answers `stale` along with the server version, and the extension writes that version back to the bookmark.
   - During a pull, bookmarks with unsent local changes are left alone, because the local edit is newer.
   - A delete that loses to a newer Starboard edit unmaps the bookmark, and the link comes back in the Starboard folder.
@@ -49,7 +50,7 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
   - Only links that come from Starboard go into a **Starboard** folder under *Other bookmarks*. The extension reuses that folder if it already exists, so a reinstall doesn't create a second one.
   - Deleting the whole Starboard folder turns **Mirror** off instead of deleting every link in Starboard. Deleting individual bookmarks does delete the matching link.
   - If two bookmarks point at the same link, deleting one of them only unmaps it.
-- **Schedule.** Changes push about 1.5 seconds after they happen, and a full sync also runs every 5 minutes, on browser startup, and from **Sync now**.
+- **Schedule.** Changes push about 1.5 seconds after they happen, and a sync also runs every **15 minutes**, on browser startup, and from **Sync now**. Every sync checks the tiny link token before downloading anything, so the 15-minute cadence costs almost no data (the full link set, or the changed buckets, only transfer when something actually changed).
 
 ## Files
 
@@ -58,12 +59,13 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 | `manifest.json` | MV3 manifest with permissions `bookmarks`, `storage`, `alarms`, `webNavigation`. Host access covers staging and localhost; other hosts are optional and requested at runtime. |
 | `background.js` | Service worker: pairing, bookmark listeners, sync engine, visit tracking |
 | `lib/sync-core.js` | Pure planning and visit-matching logic, unit-tested in `src/lib/extension-sync-core.test.ts` |
+| `lib/delta-core.js` | Pure bucketed delta-sync state, unit-tested in `src/lib/extension-delta-core.test.ts` |
 | `lib/normalize-url.js` | URL normalizer, kept identical to `src/lib/normalize-url.ts` by a test |
 | `popup.*` | Connect status, pairing code, toggles, Sync now, server URL |
 
 ## Test it
 
-- Unit and integration tests (PGlite) run from the repo root with `npm test`. The relevant files are `extension-server.test.ts`, `extension-sync-core.test.ts` and `normalize-url.test.ts`.
+- Unit and integration tests (PGlite) run from the repo root with `npm test`. The relevant files are `extension-server.test.ts`, `extension-sync-core.test.ts`, `extension-delta-core.test.ts` and `normalize-url.test.ts`.
 - To check by hand:
   1. Load the extension, point it at `http://localhost:3000` and connect.
   2. Add a bookmark: it shows up in Starboard after one sync. A bookmark for a URL that's already in Starboard doesn't create a duplicate.
