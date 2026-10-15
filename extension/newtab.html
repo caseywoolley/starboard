@@ -8,12 +8,60 @@
       html,
       body {
         margin: 0;
+        height: 100%;
+        overflow: hidden;
+        /* Dark page behind the frame so loading never flashes white. */
+        background: #0b0e14;
+        color-scheme: dark;
+      }
+      iframe {
+        display: block;
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        border: 0;
         background: #0b0e14;
       }
+      /* Escape hatch: opened in a normal top-level tab. Kept out of the way and
+         low-contrast so it doesn't compete with the app; it never takes focus
+         on load (no autofocus), so the omnibox keeps the first keystrokes. */
+      #open-in-tab {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        z-index: 1;
+        padding: 4px 8px;
+        border-radius: 6px;
+        font: 12px/1.4 system-ui, sans-serif;
+        color: #8b93a7;
+        background: rgba(11, 14, 20, 0.6);
+        text-decoration: none;
+        opacity: 0.35;
+        transition: opacity 120ms ease;
+      }
+      #open-in-tab:hover,
+      #open-in-tab:focus-visible {
+        opacity: 1;
+        color: #cbd3e1;
+      }
     </style>
+    <!-- MV3 extension pages forbid inline scripts; all logic lives in newtab.js.
+         This script runs before <body> parses, so in "redirect" mode the iframe
+         below never even starts loading. It must not call focus() anywhere:
+         Chrome focuses the omnibox itself for new-tab overrides and typing goes
+         there until the page steals focus. -->
     <script src="newtab.js"></script>
   </head>
   <body>
+    <!-- The src lives here, not in JS, so the app starts loading as soon as the
+         frame is parsed: no blank gap waiting on chrome.storage. newtab.js only
+         re-points it when the popup's Server setting differs from the default. -->
+    <iframe id="app" title="Starboard" src="https://starboard-staging.vercel.app/"></iframe>
+    <!-- OAuth and the framed app generally work in the iframe (see README), but
+         this manual escape hatch costs nothing and covers profiles that block
+         third-party cookies or a future frame-ancestors header on the app. -->
+    <a id="open-in-tab" href="https://starboard-staging.vercel.app/" target="_blank" rel="noopener">Open in tab</a>
     <noscript>
       <a href="https://starboard-staging.vercel.app/">Continue to Starboard</a>
     </noscript>

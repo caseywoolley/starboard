@@ -60,21 +60,28 @@ Nothing secret ships in the extension. The token lives in `chrome.storage.local`
 | `lib/sync-core.js` | Pure planning and visit-matching logic, unit-tested in `src/lib/extension-sync-core.test.ts` |
 | `lib/normalize-url.js` | URL normalizer, kept identical to `src/lib/normalize-url.ts` by a test |
 | `popup.*` | Connect status, pairing code, toggles, Sync now, server URL |
-| `newtab.html` | New-tab override page: dark background and a synchronous redirect to the staging app |
-| `newtab.js` | `location.replace`s a new tab to the staging app, keeping the redirect page out of history |
+| `newtab.html` | New-tab override page: dark full-viewport `<iframe>` of the staging app, plus a low-contrast **Open in tab** link in the top-right corner |
+| `newtab.js` | New-tab logic: `MODE = "frame"` (default, keeps the iframe and follows the popup's **Server** origin) or `"redirect"` (old top-level `location.replace` fallback) |
 
 ## New tab
 
-The extension overrides Chrome's new-tab page (`chrome_url_overrides.newtab`). Opening a new tab immediately navigates to the Starboard staging app at `https://starboard-staging.vercel.app/`, so it feels like a native app tab. A top-level redirect is used on purpose — an iframe would break Clerk sign-in because SameSite=Lax cookies aren't sent in a cross-site subframe of a `chrome-extension://` page.
+The extension overrides Chrome's new-tab page (`chrome_url_overrides.newtab`). The address bar stays **empty**: the tab never leaves `chrome-extension://…/newtab.html` (the virtual URL stays `chrome://newtab/`) and the Starboard app renders in a full-page `<iframe>` behind it.
 
-- **Sign in once**: the new tab just navigates to the staging app. You sign in there as usual (once per browser profile); the extension itself never sees your Clerk session.
+- **Frame vs redirect mode.** `newtab.js` starts with a one-line switch: `const MODE = "frame"` (default) or `const MODE = "redirect"`. Frame mode renders the app in the iframe. Redirect mode is the previous behaviour — `location.replace` navigates the tab top-level to the app, so the address bar shows the app URL. To switch: edit the constant, then reload the extension at `chrome://extensions`.
+- **Server setting.** In frame mode the popup's **Server** URL also re-points the new tab: the iframe's instant default `src` is the staging URL written in `newtab.html`, and `newtab.js` follows `apiBase` from `chrome.storage.local` if it points at another origin (the **Open in tab** link follows it too). In redirect mode the target is always the staging URL.
+- **Cookies / sign-in in the frame — measured, no workaround needed.** Verified in Chromium 139 with the unpacked extension (see `/workspace/nt-probe/RESULT.md` for the logs):
+  - The Clerk DEV instance sets **all** of its app-domain cookies — `__session`, `__client_uat`, `__clerk_db_jwt` — as `SameSite=None; Secure`, so they are stored and sent inside a cross-site iframe just like top-level. The dev-browser handshake (`/` → `clerk.accounts.dev/v1/client/handshake` → `/?__clerk_handshake=…` → `/sign-in`) completes inside the frame; the original "SameSite=Lax breaks the iframe" concern does not apply to this Clerk configuration.
+  - Chrome also treats a `chrome-extension://` page with host permission for the app origin as same-site: a synthetic `SameSite=Lax` cookie was sent on the extension-initiated framed navigation, and under `--test-third-party-cookie-phaseout` the framed app kept working while the same iframe in a plain non-extension page was blocked outright (`chrome-error://chromewebdata/`). So no `declarativeNetRequest`/`chrome.cookies` workaround and no extra permissions were added.
+  - Residual risk: a profile that blocks third-party cookies *and* a future Chrome without the extension exemption would break framed sign-in. The **Open in tab** link (small, low-contrast, top-right corner) is the manual escape hatch; redirect mode is the full fallback.
+- **OAuth.** The sign-in page offers email + password, GitHub and Google. Clicking an OAuth button inside the frame opens a normal **top-level popup** (`accounts.google.com` → `clerk.shared.lcl.dev/v1/oauth_callback`); it is not framed, so provider `X-Frame-Options` don't apply and the new tab itself never navigates away. What happens after the popup finishes (handoff back into the frame) is unverified — no credentials were used.
+- **Focus.** For a new-tab override Chrome focuses the omnibox itself and typing goes there. The page therefore never calls `focus()` and has no `autofocus` attribute — stealing focus would swallow the first keystrokes. (Real omnibox focus can't be observed in headless Chromium; verified in probe that `document.activeElement` is `body` and the framed sign-in form does not autofocus — Chrome blocks cross-origin subframe autofocus anyway.)
+- **Sign in once**: sign in inside the frame (or via the popup OAuth) once per browser profile; the extension itself never sees your Clerk session.
 - **First-run notice**: Chrome may show "Starboard Companion changed your new tab page" after install. That's the override being enabled; click **Keep it**.
 - **Turn it off**: disable the extension at `chrome://extensions`, or remove `chrome_url_overrides` from `manifest.json` and reload the extension.
-- **Server setting doesn't apply**: the **Server** URL in the popup only points the extension's API calls. It has no effect on the new-tab target, which is always the staging URL in `newtab.js`.
 
 ## Test it
 
-- Unit and integration tests (PGlite) run from the repo root with `npm test`. The relevant files are `extension-server.test.ts`, `extension-sync-core.test.ts` and `normalize-url.test.ts`.
+- Unit and integration tests (PGlite) run from the repo root with `npm test`. The relevant files are `extension-server.test.ts`, `extension-sync-core.test.ts`, `extension-newtab.test.ts` and `normalize-url.test.ts`.
 - To check by hand:
   1. Load the extension, point it at `http://localhost:3000` and connect.
   2. Add a bookmark: it shows up in Starboard after one sync. A bookmark for a URL that's already in Starboard doesn't create a duplicate.
