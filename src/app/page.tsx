@@ -7,7 +7,7 @@ import {
 } from "@/components/icons";
 import dynamic from "next/dynamic";
 import type { DisplaySettings, FilterRules } from "@/types";
-import { useStarboard } from "@/lib/starboard-context";
+import { useStarboard, type SettingsData } from "@/lib/starboard-context";
 import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection, collectionsCollection, getRatingOverride, getLinkFacetVersion, subscribeLinkFacetChanges, filtersUseRating } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
@@ -15,6 +15,7 @@ import { SaveCollectionModal } from "@/components/save-collection-modal";
 import { StarRatingDefs } from "@/components/star-rating";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
 import { useSearchSession } from "@/hooks/use-search-session";
+import { useAppearanceDraftSync } from "@/hooks/use-appearance-draft-sync";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
@@ -368,18 +369,25 @@ export default function Home() {
     ? Math.max(20, (pageHeight - GRID_MARGIN * (PAGE_ROWS - 1)) / PAGE_ROWS)
     : 48;
 
-  useEffect(() => {
-    if (!settingsData) return;
-    const themeStr = settingsData.theme ?? "glass-dark";
+  // Sync stored settings + apply the appearance. Guarded by
+  // useAppearanceDraftSync: while the settings panel is open, background
+  // refreshes (new settingsData/activeDashboard references) must not
+  // overwrite the user's unsaved draft via applyAppearance.
+  const syncStoredSettings = useCallback((s: SettingsData) => {
+    const themeStr = s.theme ?? "glass-dark";
     setSettings({
-      backgroundImage: settingsData.backgroundImage,
-      backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
+      backgroundImage: s.backgroundImage,
+      backgroundOverlayOpacity: s.backgroundOverlayOpacity ?? 55,
       theme: themeStr as "glass-dark" | "glass-light",
-      glassOpacity: settingsData.glassOpacity ?? 75,
-      glassBlur: settingsData.glassBlur ?? 20,
+      glassOpacity: s.glassOpacity ?? 75,
+      glassBlur: s.glassBlur ?? 20,
     });
-    applyAppearance(effectiveAppearance(settingsData, activeDashboard));
-  }, [settingsData, activeDashboard, applyAppearance]);
+  }, []);
+  const applyDraftAppearance = useCallback(
+    (s: SettingsData, d: Dashboard | undefined) => applyAppearance(effectiveAppearance(s, d)),
+    [applyAppearance],
+  );
+  useAppearanceDraftSync(settingsData, activeDashboard, showSettings, syncStoredSettings, applyDraftAppearance);
 
   // Deep link ?edit=<id>
   useEffect(() => {
