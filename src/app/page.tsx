@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect, useDeferredValue, useSyncExternalStore } from "react";
 import { useContainerWidth, type Layout, type LayoutItem } from "react-grid-layout";
 import {
-  SearchIcon, SettingsIcon, ArrowLeftIcon, SaveIcon, ImportIcon,
+  SearchIcon, SettingsIcon, XIcon, SaveIcon,
 } from "@/components/icons";
 import dynamic from "next/dynamic";
 import type { DisplaySettings, FilterRules } from "@/types";
@@ -435,6 +435,21 @@ export default function Home() {
     searchbarRef.current?.querySelector<HTMLInputElement>("[data-omnibar-input]")?.focus();
   }, []);
 
+  // New collection: the floating "+" button and the N shortcut share this
+  // handler. The omnibar only exists inside the search modal, so opening it
+  // and focusing the input are two steps — the focus waits for the next
+  // render, when the omnibar is mounted.
+  const pendingOmnibarFocusRef = useRef(false);
+  const startNewCollection = useCallback(() => {
+    pendingOmnibarFocusRef.current = true;
+    session.enterSearch();
+  }, [session.enterSearch]);
+  useEffect(() => {
+    if (!pendingOmnibarFocusRef.current || !searchMode) return;
+    pendingOmnibarFocusRef.current = false;
+    focusOmnibar();
+  }, [searchMode, focusOmnibar]);
+
   // Board keyboard shortcuts: "/" or Mod+K search, N new card, Mod+S save,
   // Esc exits search (never click-outside).
   const shortcutCtx = { searchMode, saveModalOpen: session.saveModalOpen, exitModalOpen: session.exitModalOpen };
@@ -458,7 +473,7 @@ export default function Home() {
       switch (action) {
         case "focusSearch":
         case "newCard":
-          focusOmnibar();
+          startNewCollection();
           break;
         case "save":
           saveSearchRef.current();
@@ -473,7 +488,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [focusOmnibar, session.openSaveModal, session.requestExit, session.cancelExit, selectDashboard]);
+  }, [startNewCollection, session.openSaveModal, session.requestExit, session.cancelExit, selectDashboard]);
 
   const handleOmnibarChange = useCallback(
     ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
@@ -486,6 +501,12 @@ export default function Home() {
   const handleTokensChange = useCallback((tokens: OmnibarToken[]) => {
     session.setTokens(tokens);
   }, [session.setTokens]);
+
+  // Text typed in the omnibar is not a pill yet, but it is unsaved work: the
+  // session needs it to know that dismissing the search would lose it.
+  const handleOmnibarInputChange = useCallback((text: string) => {
+    session.setLiveText(text);
+  }, [session.setLiveText]);
 
   const handleEditCollection = useCallback((id: string) => {
     session.editCollection(id);
@@ -690,25 +711,6 @@ export default function Home() {
                 {editMode ? "Done" : "Edit"}
               </button>
               <button
-                onClick={() => window.location.href = "/import"}
-                className="sb-hover-btn cursor-pointer rounded-full w-9 h-9 flex items-center justify-center transition-colors"
-                 style={{
-                   "--hbg": glass.btnBg,
-                   "--htext": glass.btnText,
-                   "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                   "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-                   borderColor: glass.btnBorder,
-                   borderWidth: "1px",
-                   boxShadow: glass.glassShadowStyle,
-                   backdropFilter: `blur(${glass.blur}px)`,
-                   WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                 } as React.CSSProperties}
-                 title="Import"
-                 aria-label="Import"
-               >
-                 <ImportIcon className="w-4 h-4" />
-               </button>
-              <button
                 onClick={() => {
                   if (!showSettings) openSettings();
                   setShowSettings(!showSettings);
@@ -742,7 +744,8 @@ export default function Home() {
         {!searchMode && (
           <button
             type="button"
-            onClick={focusOmnibar}
+            data-testid="new-collection"
+            onClick={startNewCollection}
             className="fixed bottom-6 right-6 z-30 w-12 h-12 rounded-full flex items-center justify-center shadow-lg sb-hover-btn"
             style={{
               "--hbg": glass.btnBg,
@@ -767,26 +770,6 @@ export default function Home() {
             <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.6)" }} onClick={() => session.requestExit()} />
             <div className="relative z-10 flex flex-col h-full pt-6 px-4 sm:px-8">
               <div className="flex items-center gap-3 mb-4 max-w-4xl mx-auto w-full">
-                <button
-                  onClick={() => session.requestExit()}
-                  className="sb-hover-btn cursor-pointer w-9 h-9 rounded-full flex items-center justify-center transition-colors"
-                  style={{
-                    "--hbg": glass.btnBg,
-                    "--htext": glass.btnText,
-                    "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                    "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
-                    border: `1px solid ${glass.btnBorder}`,
-                    boxShadow: glass.glassShadowStyle,
-                    backdropFilter: `blur(${glass.blur}px)`,
-                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                    textShadow: "none",
-                  } as React.CSSProperties}
-                  title="Back to Dashboard (Esc)"
-                  aria-label="Back to Dashboard"
-                  data-testid="back-to-dashboard"
-                >
-                  <ArrowLeftIcon className="w-4.5 h-4.5" strokeWidth={2.25} />
-                </button>
                 <div className="flex-1">
                   <Omnibar
                     key={session.sessionKey}
@@ -796,6 +779,7 @@ export default function Home() {
                     onChange={handleOmnibarChange}
                     onSearchModeChange={handleSearchModeChange}
                     onTokensChange={handleTokensChange}
+                    onInputChange={handleOmnibarInputChange}
                     totalCount={searchMode ? searchTotal : undefined}
                     activeAreaRef={headerRef}
                     isModalOpen={session.saveModalOpen}
@@ -805,27 +789,52 @@ export default function Home() {
                     commitRef={omnibarCommitRef}
                   />
                 </div>
+                {session.isDirty && (
+                  <button
+                    type="button"
+                    onClick={saveSearch}
+                    data-testid="save-search"
+                    className="sb-hover-btn cursor-pointer shrink-0 flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
+                    style={{
+                       "--hbg": glass.btnBg,
+                       "--htext": glass.btnText,
+                       "--htbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                       "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
+                       borderColor: glass.btnBorder,
+                       borderWidth: "1px",
+                       boxShadow: glass.glassShadowStyle,
+                       backdropFilter: `blur(${glass.blur}px)`,
+                       WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                     } as React.CSSProperties}
+                     title={`${editingId ? "Update collection" : "Save as collection"} (${modLabel}S)`}
+                  >
+                    <SaveIcon className="w-3.5 h-3.5" />
+                    {editingId ? "Update" : "Save"}
+                    <kbd className="sb-kbd hidden md:inline-flex">{modLabel}S</kbd>
+                  </button>
+                )}
+                {/* Closing works like clicking outside: unsaved work is confirmed first. */}
                 <button
                   type="button"
-                  onClick={saveSearch}
-                  className="sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
+                  onClick={() => session.requestExit()}
+                  className="sb-hover-btn cursor-pointer shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-colors"
                   style={{
-                     "--hbg": glass.btnBg,
-                     "--htext": glass.btnText,
-                     "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                     "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-                     borderColor: glass.btnBorder,
-                     borderWidth: "1px",
-                     boxShadow: glass.glassShadowStyle,
-                     backdropFilter: `blur(${glass.blur}px)`,
-                     WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                   } as React.CSSProperties}
-                   title={`${editingId ? "Update collection" : "Save as collection"} (${modLabel}S)`}
-                 >
-                   <SaveIcon className="w-3.5 h-3.5" />
-                   {editingId ? "Update" : "Save"}
-                   <kbd className="sb-kbd hidden md:inline-flex">{modLabel}S</kbd>
-                 </button>
+                    "--hbg": glass.btnBg,
+                    "--htext": glass.btnText,
+                    "--htbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                    "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                    border: `1px solid ${glass.btnBorder}`,
+                    boxShadow: glass.glassShadowStyle,
+                    backdropFilter: `blur(${glass.blur}px)`,
+                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                    textShadow: "none",
+                  } as React.CSSProperties}
+                  title="Close (Esc)"
+                  aria-label="Close"
+                  data-testid="close-modal"
+                >
+                  <XIcon className="w-4.5 h-4.5" />
+                </button>
               </div>
               <div className="flex-1 min-h-0 max-w-4xl mx-auto w-full rounded-t-2xl overflow-hidden" style={{ background: glass.cardBg, border: `1px solid ${glass.cardBorder}`, backdropFilter: `blur(${glass.blur}px)` }}>
                 <DashboardResultsList
@@ -851,7 +860,7 @@ export default function Home() {
               <button
                 type="button"
                 aria-label="Create your first collection"
-                onClick={focusOmnibar}
+                onClick={startNewCollection}
                 className="sb-focus rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
                 style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
               >
@@ -982,6 +991,7 @@ export default function Home() {
             <div className="flex gap-2">
               <button
                 autoFocus
+                data-testid="unsaved-cancel"
                 onClick={() => session.cancelExit()}
                 className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: glass.isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glass.text, border: `1px solid ${glass.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
@@ -989,6 +999,7 @@ export default function Home() {
                 Keep editing
               </button>
               <button
+                data-testid="unsaved-save"
                 onClick={() => { session.cancelExit(); saveSearch(); }}
                 className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: "rgba(59,130,246,0.2)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}
@@ -996,6 +1007,7 @@ export default function Home() {
                 {editingId ? "Update" : "Save"}
               </button>
               <button
+                data-testid="unsaved-discard"
                 onClick={() => session.confirmExit()}
                 className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.25)" }}

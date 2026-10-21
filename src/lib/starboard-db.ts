@@ -166,12 +166,72 @@ function getState<T extends object>(collection: Collection<T, string>) {
   };
 }
 
+// ─── Deleted-collection tombstones ─────────────────────────────────────────
+// Deleting a collection removes it from memory and localStorage, but the
+// IndexedDB preload snapshot, a stale server payload or a delta merge can all
+// still carry the row. Every delete therefore leaves a tombstone behind and
+// every collection hydration drops tombstoned ids, so no snapshot can bring a
+// deleted collection back. The tombstones are tiny, so they live in
+// localStorage and survive a reload.
+const COLLECTION_TOMBSTONES_KEY = "sb-collection-tombstones";
+let collectionTombstones = new Set<string>();
+
+export function loadCollectionTombstones(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const raw = localStorage.getItem(COLLECTION_TOMBSTONES_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      collectionTombstones = new Set(parsed.filter((id): id is string => typeof id === "string"));
+    }
+  } catch (e) {
+    console.warn("[sb-db] tombstone load failed", e);
+  }
+}
+
+export function tombstoneCollection(id: string): void {
+  if (!id) return;
+  collectionTombstones.add(id);
+  persistCollectionTombstones();
+}
+
+export function untombstoneCollection(id: string): void {
+  if (!collectionTombstones.delete(id)) return;
+  persistCollectionTombstones();
+}
+
+export function isCollectionTombstoned(id: string): boolean {
+  return collectionTombstones.has(id);
+}
+
+export function clearCollectionTombstones(): void {
+  collectionTombstones.clear();
+  persistCollectionTombstones();
+}
+
+function persistCollectionTombstones(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(COLLECTION_TOMBSTONES_KEY, JSON.stringify([...collectionTombstones]));
+  } catch (e) {
+    console.warn("[sb-db] tombstone persist failed", e);
+  }
+}
+
 export function hydrateLinks(items: LinkRecord[]) {
   bulkLoad(linksCollection, items);
 }
 
 export function hydrateCollections(items: CollectionRecord[]) {
-  bulkLoad(collectionsCollection, items);
+  // Tombstoned (deleted) collections are dropped from every snapshot: the
+  // incoming set is authoritative for everything else, and bulkLoad evicts
+  // whatever is missing from it — so a deleted collection stays deleted even
+  // when a stale cache or an out-of-date server payload still lists it.
+  bulkLoad(
+    collectionsCollection,
+    items.filter((c) => !collectionTombstones.has(c.id)),
+  );
 }
 
 export function hydrateFacets(items: FacetRecord[]) {
@@ -243,6 +303,9 @@ export function bulkLoad<T extends object>(collection: Collection<T, string>, it
 export function hydrateEssentialsFromLocalStorage(): boolean {
   try {
     let hadData = false;
+
+    // Tombstones first: they decide which collections survive a hydration.
+    loadCollectionTombstones();
 
     // Settings — always try to hydrate if present (this is the fast path for theme + background)
     const s = localStorage.getItem("sb-settings");

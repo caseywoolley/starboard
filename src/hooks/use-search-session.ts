@@ -33,6 +33,8 @@ export function useSearchSession(opts: Options) {
   }, [getCollection]);
   const setTokens = useCallback((tokens: OmnibarToken[]) => dispatch({ kind: "setTokens", tokens }), []);
   const setCollectionName = useCallback((name: string) => dispatch({ kind: "setName", name }), []);
+  /** Text typed in the omnibar that has not been committed to a pill yet. */
+  const setLiveText = useCallback((text: string) => dispatch({ kind: "setLiveText", text }), []);
   const requestExit = useCallback(() => dispatch({ kind: "requestExit" }), []);
   const confirmExit = useCallback(() => {
     dispatch({ kind: "confirmExit" });
@@ -75,7 +77,7 @@ export function useSearchSession(opts: Options) {
     exitModalOpen: state.exitModalOpen,
     saveModalOpen: state.saveModalOpen,
     filters, display, isDirty,
-    enterSearch, editCollection, setTokens, setCollectionName,
+    enterSearch, editCollection, setTokens, setCollectionName, setLiveText,
     requestExit, confirmExit, cancelExit, save, saveAsNew, reset,
     openSaveModal, closeSaveModal, setSearchMode,
   };
