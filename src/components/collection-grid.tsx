@@ -87,6 +87,16 @@ function setDragging(on: boolean) {
   if (on) window.getSelection()?.removeAllRanges();
 }
 
+/**
+ * Alt/Option-drag modifier state. react-grid-layout passes the raw event as the
+ * 5th callback argument (the 4th one is the layout placeholder).
+ */
+function isAltDrag(event: unknown): boolean {
+  const e = event as { altKey?: boolean; nativeEvent?: { altKey?: boolean } } | null | undefined;
+  if (!e) return false;
+  return !!(e.altKey || e.nativeEvent?.altKey);
+}
+
 export const CollectionGrid = memo(function CollectionGrid({
   collections,
   onEdit,
@@ -105,12 +115,17 @@ export const CollectionGrid = memo(function CollectionGrid({
   onCardDrag,
   onCardDrop,
   onDisplayChange,
+  onDuplicate,
+  onRename,
 }: {
   /** Pointer position while a card is dragged (for dashboard-tab drop targets). */
   onCardDrag?: (id: string, point: DragPoint) => void;
   /** Return true when the drop was handled elsewhere (e.g. moved to another dashboard). */
   onCardDrop?: (id: string, point: DragPoint) => boolean;
   onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
+  onDuplicate?: (id: string) => void;
+  /** Commits a renamed collection. */
+  onRename?: (id: string, name: string) => void;
   collections: any[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -147,6 +162,8 @@ export const CollectionGrid = memo(function CollectionGrid({
       }),
     [maxRows],
   );
+  const originalCardIdRef = useRef<string | null>(null);
+  const duplicateOnDropRef = useRef(false);
 
   const anyCollectionUsesRating = useMemo(
     () =>
@@ -232,22 +249,35 @@ export const CollectionGrid = memo(function CollectionGrid({
       resizeConfig={{ handles: ["n", "s", "e", "w", "ne", "nw", "se", "sw"] }}
       compactor={compactor}
       layout={collectionLayouts}
-      onDragStart={(layout, _o, item) => {
+      onDragStart={(layout, _o, item, _p, e) => {
         setDragging(true);
         startLayoutRef.current = layout.map((l) => ({ ...l }));
         activeIdRef.current = item?.i ?? null;
+        duplicateOnDropRef.current = isAltDrag(e);
+        originalCardIdRef.current = item?.i ?? null;
       }}
       onDrag={(_l, _o, item, _p, e) => { if (item) onCardDrag?.(item.i, pointOf(e)); }}
       onDragStop={(layout, _o, item, _p, e) => {
         setDragging(false);
-        if (item && onCardDrop?.(item.i, pointOf(e))) {
-          activeIdRef.current = null;
-          startLayoutRef.current = null;
-          return;
-        }
-        saveLayoutDebounced(layout);
+        const altDrag = duplicateOnDropRef.current;
+        const originalId = originalCardIdRef.current;
+        const startLayout = startLayoutRef.current;
+        duplicateOnDropRef.current = false;
+        originalCardIdRef.current = null;
         activeIdRef.current = null;
         startLayoutRef.current = null;
+
+        // Dropped on a dashboard tab: the card moved there, nothing else to do.
+        if (item && onCardDrop?.(item.i, pointOf(e))) return;
+
+        if (altDrag && originalId) {
+          // Alt-drag duplicates instead of moving: the original stays put.
+          onDuplicate?.(originalId);
+          if (startLayout) saveLayoutDebounced(startLayout);
+          return;
+        }
+
+        saveLayoutDebounced(layout);
       }}
       onResizeStart={(layout, _o, item) => {
         setDragging(true);
@@ -276,6 +306,8 @@ export const CollectionGrid = memo(function CollectionGrid({
               onEditLink={onEditLink}
               onLinkContextMenu={onLinkContextMenu}
               onDisplayChange={onDisplayChange}
+              onDuplicate={onDuplicate}
+              onRename={onRename}
             />
         </div>
       ))}

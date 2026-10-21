@@ -171,13 +171,13 @@ export function SettingsPanel({
             </div>
             <input
               type="range"
-              min={20}
+              min={0}
               max={95}
               value={glass.opacity}
               onChange={(e) => onChangeGlass({ opacity: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: filledTrack(glassTheme, ((glass.opacity - 20) / 75)),
+                background: filledTrack(glassTheme, (glass.opacity / 95)),
               }}
             />
           </div>

@@ -29,6 +29,7 @@ import {
 } from "@/lib/dashboards";
 import type { CreateCollectionPayload } from "@/lib/starboard-context";
 import { isDisplayControlToken, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
+import { duplicateCollection } from "@/lib/collection-duplicate";
 import { useBootReveal } from "@/hooks/use-boot-reveal";
 import { useModalPresence } from "@/hooks/use-modal-presence";
 
@@ -186,6 +187,39 @@ export default function Home() {
     const dashboardId = spot ? pageId : addPage().id;
     await createCollection({ ...payload, dashboardId, layoutPosition: spot ?? findFreeSpot([])! });
   }, [createCollection]);
+  // Renaming a card (double-click on its title) goes through the same
+  // state/persistence path as any other collection update.
+  const handleRenameCollection = useCallback((id: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    void updateCollection(id, { name: trimmed });
+  }, [updateCollection]);
+
+  // Duplicating a card copies it onto the same page with a free "… copy" name.
+  const handleDuplicateCollection = useCallback((id: string) => {
+    const c = collectionsCollection.get(id);
+    if (!c) return;
+    const taken = collections.flatMap((cc) => (cc.layoutPosition ? [cc.layoutPosition] : []));
+    const spot = findFreeSpot(taken) ?? findFreeSpot([])!;
+    const copy = duplicateCollection(
+      {
+        ...c,
+        dashboardId: dashboardOf(c, dashboards),
+      },
+      {
+        existingNames: queryCollections.map((cc) => cc.name),
+        layoutPosition: spot,
+      },
+    );
+    void createCollection({
+      name: copy.name,
+      filterRules: copy.filterRules,
+      displaySettings: copy.displaySettings ?? DEFAULT_DISPLAY_SETTINGS,
+      omnibarTokens: copy.omnibarTokens,
+      dashboardId: copy.dashboardId,
+      layoutPosition: copy.layoutPosition,
+    });
+  }, [collections, queryCollections, dashboards, createCollection]);
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [showSettings, setShowSettings] = useState(false);
@@ -594,34 +628,14 @@ export default function Home() {
         {/* Header — fixed, always visible */}
         <header
           ref={headerRef}
-          className="fixed top-0 left-0 right-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 mx-4 mt-4 sm:px-8 sm:mx-6"
+          className="fixed top-0 left-0 right-0 z-20 flex items-center gap-x-4 gap-y-3 px-5 py-3 mx-4 mt-4 sm:px-8 sm:mx-6"
           style={{ 
             textShadow: "0 1px 3px rgba(0,0,0,0.5)",
             isolation: "isolate",
-            transform: "translateZ(0)"   // helps contain backdrop-filter repaints from children
+            transform: "translateZ(0)"
           }}>
-          {/* Left: back, starboard name, collection name */}
-          <div className="flex items-center gap-3 self-start shrink-0">
-            <button
-              onClick={() => session.requestExit()}
-              className={`sb-hover-btn cursor-pointer w-9 h-9 rounded-full flex items-center justify-center transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
-              style={{
-                "--hbg": glass.btnBg,
-                "--htext": glass.btnText,
-                "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
-                border: `1px solid ${glass.btnBorder}`,
-                boxShadow: glass.glassShadowStyle,
-                backdropFilter: `blur(${glass.blur}px)`,
-                WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                textShadow: "none",
-              } as React.CSSProperties}
-              title="Back to Dashboard (Esc)"
-              aria-label="Back to Dashboard"
-              data-testid="back-to-dashboard"
-            >
-              <ArrowLeftIcon className="w-4.5 h-4.5" strokeWidth={2.25} />
-            </button>
+          {/* Left: Starboard text */}
+          <div className="flex items-center gap-3 self-center shrink-0">
             <button
               onClick={() => {
                 if (searchMode) session.requestExit();
@@ -630,47 +644,55 @@ export default function Home() {
               className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
               style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
             >
-              starboard
+              Starboard
             </button>
-            {searchMode && (
-              <span
-                data-testid="session-label"
-                className="text-[13px] font-medium px-2 py-0.5 rounded-md text-white/80 hidden sm:inline truncate max-w-[220px]"
-                style={{ background: "rgba(255,255,255,0.08)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
-              >
-                {editingId ? `Editing · ${collectionName || "collection"}` : "New collection"}
-              </span>
-            )}
           </div>
 
-          {/* Center: omnibar — wraps to its own full-width row on small screens */}
-          <div className="flex-1 flex justify-center min-w-0 order-3 w-full basis-full lg:order-1 lg:basis-auto lg:w-auto">
-              <Omnibar
-                key={session.sessionKey}
-                initialTokens={editingId ? (collectionsCollection.get(editingId)?.omnibarTokens ?? []) : []}
-                searchbarRef={searchbarRef}
-                active={searchMode}
-                onChange={handleOmnibarChange}
-                onSearchModeChange={handleSearchModeChange}
-                onTokensChange={handleTokensChange}
-                totalCount={searchMode ? searchTotal : undefined}
-                activeAreaRef={headerRef}
-                isModalOpen={session.saveModalOpen}
-                className="w-full max-w-2xl"
-                glassStyle={glass}
-                dynamicSuggestions={omnibarSuggestions}
-                commitRef={omnibarCommitRef}
+          {/* Right: page tabs moved into this bar */}
+          {!searchMode && (
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              <DashboardTabs
+                dashboards={dashboards}
+                activeId={activeDashboardId}
+                glass={glass}
+                cardCounts={cardCounts}
+                onSelect={selectDashboard}
+                onCreate={createDashboard}
+                onRename={renameDashboard}
+                onDelete={requestDeleteDashboard}
+                dropTarget={dropTarget}
+                dragging={draggingCard}
+                editMode={editMode}
               />
-          </div>
-
-          {/* Right: save, import and settings buttons */}
-          <div className="flex items-center gap-2 self-start shrink-0 lg:order-2">
-            <button
-              type="button"
-              data-testid={searchMode ? "save-card" : "new-card"}
-              onClick={() => (searchMode ? saveSearch() : focusOmnibar())}
-              className="sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
+              <button
+                type="button"
+                data-testid="toggle-edit-mode"
+                aria-pressed={editMode}
+                title={editMode ? "Done editing" : "Edit dashboard pages"}
+                onClick={() => setEditMode((v) => !v)}
+                className="sb-hover-btn ml-auto shrink-0 h-7 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors"
                 style={{
+                  "--hbg": editMode ? "rgba(59,130,246,0.85)" : glass.btnBg,
+                  "--htext": editMode ? "#fff" : glass.btnText,
+                  "--hbg-hover": editMode ? "rgba(59,130,246,1)" : glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                  "--htext-hover": editMode ? "#fff" : glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                  border: `1px solid ${editMode ? "rgba(147,197,253,0.8)" : glass.btnBorder}`,
+                  backdropFilter: `blur(${glass.blur}px)`,
+                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                  textShadow: "none",
+                } as React.CSSProperties}
+              >
+                {editMode ? (
+                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 8.5 6.5 12 13 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" strokeLinejoin="round" /></svg>
+                )}
+                {editMode ? "Done" : "Edit"}
+              </button>
+              <button
+                onClick={() => window.location.href = "/import"}
+                className="sb-hover-btn cursor-pointer rounded-full w-9 h-9 flex items-center justify-center transition-colors"
+                 style={{
                    "--hbg": glass.btnBg,
                    "--htext": glass.btnText,
                    "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
@@ -681,124 +703,150 @@ export default function Home() {
                    backdropFilter: `blur(${glass.blur}px)`,
                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
                  } as React.CSSProperties}
-                title={searchMode ? `${editingId ? "Update collection" : "Save as collection"} (${modLabel}S)` : "New collection (N)"}
-                aria-keyshortcuts={searchMode ? "Meta+S Control+S" : "N"}
+                 title="Import"
+                 aria-label="Import"
+               >
+                 <ImportIcon className="w-4 h-4" />
+               </button>
+              <button
+                onClick={() => {
+                  if (!showSettings) openSettings();
+                  setShowSettings(!showSettings);
+                }}
+                className="sb-hover-btn cursor-pointer rounded-full w-9 h-9 flex items-center justify-center transition-colors"
+                style={{
+                  "--hbg": glass.btnBg,
+                  "--htext": glass.btnText,
+                  "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                  "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
+                  borderColor: glass.btnBorder,
+                  borderWidth: "1px",
+                  boxShadow: glass.glassShadowStyle,
+                  backdropFilter: `blur(${glass.blur}px)`,
+                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                } as React.CSSProperties}
+                title="Settings"
+                aria-label="Settings"
               >
-                {searchMode ? <SaveIcon className="w-3.5 h-3.5" /> : <span aria-hidden className="text-[15px] leading-none">+</span>}
-                {searchMode ? (editingId ? "Update" : "Save") : "New collection"}
-                <kbd className="sb-kbd hidden md:inline-flex">{searchMode ? `${modLabel}S` : "N"}</kbd>
+                <SettingsIcon className="w-4 h-4" />
               </button>
-            <button
-              onClick={() => window.location.href = "/import"}
-              className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
-               style={{
-                 "--hbg": glass.btnBg,
-                 "--htext": glass.btnText,
-                 "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                 "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-                 borderColor: glass.btnBorder,
-                 borderWidth: "1px",
-                 boxShadow: glass.glassShadowStyle,
-                 backdropFilter: `blur(${glass.blur}px)`,
-                 WebkitBackdropFilter: `blur(${glass.blur}px)`,
-               } as React.CSSProperties}
-               title="Import"
-              aria-label="Import"
-            >
-              <ImportIcon className="w-4.5 h-4.5" />
-            </button>
-            <button
-              onClick={() => {
-                if (!showSettings) openSettings();
-                setShowSettings(!showSettings);
-              }}
-            className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+            </div>
+          )}
+        </header>
+
+        {/* Spacer for fixed header */}
+        <div className={`shrink-0`} style={{ height: headerHeight + 24 }}>
+        </div>
+
+        {/* Floating new collection button */}
+        {!searchMode && (
+          <button
+            type="button"
+            onClick={focusOmnibar}
+            className="fixed bottom-6 right-6 z-30 w-12 h-12 rounded-full flex items-center justify-center shadow-lg sb-hover-btn"
             style={{
               "--hbg": glass.btnBg,
               "--htext": glass.btnText,
               "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-              "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-              borderColor: glass.btnBorder,
-              borderWidth: "1px",
+              "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+              border: `1px solid ${glass.btnBorder}`,
               boxShadow: glass.glassShadowStyle,
               backdropFilter: `blur(${glass.blur}px)`,
               WebkitBackdropFilter: `blur(${glass.blur}px)`,
             } as React.CSSProperties}
-            title="Settings"
-            aria-label="Settings"
+            title="New collection (N, /)"
+            aria-label="New collection"
           >
-            <SettingsIcon className="w-4.5 h-4.5" />
-            </button>
-          </div>
-        </header>
+            <span className="text-[22px] leading-none">+</span>
+          </button>
+        )}
 
-        {/* Spacer for fixed header — tracks wrapped/mobile height */}
-        <div className={`shrink-0 flex items-end px-8 pb-3 ${draggingCard ? "relative z-30" : ""}`} style={{ height: headerHeight + 78 }}>
-          {!searchMode && (
-            <div className="sb-view-fade flex items-center gap-3 w-full min-w-0">
-            <DashboardTabs
-              dashboards={dashboards}
-              activeId={activeDashboardId}
-              glass={glass}
-              cardCounts={cardCounts}
-              onSelect={selectDashboard}
-              onCreate={createDashboard}
-              onRename={renameDashboard}
-              onDelete={requestDeleteDashboard}
-              dropTarget={dropTarget}
-              dragging={draggingCard}
-              editMode={editMode}
-            />
-            <button
-              type="button"
-              data-testid="toggle-edit-mode"
-              aria-pressed={editMode}
-              title={editMode ? "Done editing" : "Edit dashboard pages"}
-              onClick={() => setEditMode((v) => !v)}
-              className="sb-hover-btn ml-auto shrink-0 h-7 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors"
-              style={{
-                "--hbg": editMode ? "rgba(59,130,246,0.85)" : glass.btnBg,
-                "--htext": editMode ? "#fff" : glass.btnText,
-                "--hbg-hover": editMode ? "rgba(59,130,246,1)" : glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                "--htext-hover": editMode ? "#fff" : glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
-                border: `1px solid ${editMode ? "rgba(147,197,253,0.8)" : glass.btnBorder}`,
-                backdropFilter: `blur(${glass.blur}px)`,
-                WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                textShadow: "none",
-              } as React.CSSProperties}
-            >
-              {editMode ? (
-                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 8.5 6.5 12 13 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-              ) : (
-                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" strokeLinejoin="round" /></svg>
-              )}
-              {editMode ? "Done" : "Edit"}
-            </button>
+        {/* Search mode — now opens as modal overlay */}
+        {searchMode && (
+          <div data-testid="search-view" className="sb-view-fade fixed inset-0 z-40 flex flex-col">
+            <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.6)" }} onClick={() => session.requestExit()} />
+            <div className="relative z-10 flex flex-col h-full pt-6 px-4 sm:px-8">
+              <div className="flex items-center gap-3 mb-4 max-w-4xl mx-auto w-full">
+                <button
+                  onClick={() => session.requestExit()}
+                  className="sb-hover-btn cursor-pointer w-9 h-9 rounded-full flex items-center justify-center transition-colors"
+                  style={{
+                    "--hbg": glass.btnBg,
+                    "--htext": glass.btnText,
+                    "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                    "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                    border: `1px solid ${glass.btnBorder}`,
+                    boxShadow: glass.glassShadowStyle,
+                    backdropFilter: `blur(${glass.blur}px)`,
+                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                    textShadow: "none",
+                  } as React.CSSProperties}
+                  title="Back to Dashboard (Esc)"
+                  aria-label="Back to Dashboard"
+                  data-testid="back-to-dashboard"
+                >
+                  <ArrowLeftIcon className="w-4.5 h-4.5" strokeWidth={2.25} />
+                </button>
+                <div className="flex-1">
+                  <Omnibar
+                    key={session.sessionKey}
+                    initialTokens={editingId ? (collectionsCollection.get(editingId)?.omnibarTokens ?? []) : []}
+                    searchbarRef={searchbarRef}
+                    active={searchMode}
+                    onChange={handleOmnibarChange}
+                    onSearchModeChange={handleSearchModeChange}
+                    onTokensChange={handleTokensChange}
+                    totalCount={searchMode ? searchTotal : undefined}
+                    activeAreaRef={headerRef}
+                    isModalOpen={session.saveModalOpen}
+                    className="w-full max-w-2xl"
+                    glassStyle={glass}
+                    dynamicSuggestions={omnibarSuggestions}
+                    commitRef={omnibarCommitRef}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={saveSearch}
+                  className="sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
+                  style={{
+                     "--hbg": glass.btnBg,
+                     "--htext": glass.btnText,
+                     "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                     "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
+                     borderColor: glass.btnBorder,
+                     borderWidth: "1px",
+                     boxShadow: glass.glassShadowStyle,
+                     backdropFilter: `blur(${glass.blur}px)`,
+                     WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                   } as React.CSSProperties}
+                   title={`${editingId ? "Update collection" : "Save as collection"} (${modLabel}S)`}
+                 >
+                   <SaveIcon className="w-3.5 h-3.5" />
+                   {editingId ? "Update" : "Save"}
+                   <kbd className="sb-kbd hidden md:inline-flex">{modLabel}S</kbd>
+                 </button>
+              </div>
+              <div className="flex-1 min-h-0 max-w-4xl mx-auto w-full rounded-t-2xl overflow-hidden" style={{ background: glass.cardBg, border: `1px solid ${glass.cardBorder}`, backdropFilter: `blur(${glass.blur}px)` }}>
+                <DashboardResultsList
+                  results={searchResults}
+                  hasSearched={hasSearched}
+                  textQuery={liveFilters.textQuery ?? ""}
+                  display={liveDisplay}
+                  glass={glass}
+                  topInset={16}
+                  onRatingChange={updateRating}
+                  onEditLink={setEditingLinkId}
+                  onLinkContextMenu={handleLinkContextMenu}
+                />
+              </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
-        {/* Search mode — results scroll under the header and fade out before
-            reaching the search bar (mask), instead of being clipped at a hard edge. */}
-        <div data-testid="search-view" className={`sb-view-fade absolute inset-0 z-10 ${searchMode ? '' : 'hidden'}`}>
-          <DashboardResultsList
-            results={searchResults}
-            hasSearched={hasSearched}
-            textQuery={liveFilters.textQuery ?? ""}
-            display={liveDisplay}
-            glass={glass}
-            topInset={headerHeight + 40}
-            onRatingChange={updateRating}
-            onEditLink={setEditingLinkId}
-            onLinkContextMenu={handleLinkContextMenu}
-          />
-        </div>
-
-        {/* Collection grid — ALWAYS mounted; search mode just hides it via CSS.
-            Switching dashboard ↔ search is a pure visibility toggle: no remount,
-            no virtualizer/grid-layout teardown, no preview re-query. */}
+        {/* Collection grid */}
         {collections.length === 0 ? (
-          <main className={`sb-view-fade flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main className={`sb-view-fade flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar`} ref={containerRef}>
             <div className="flex flex-col items-center justify-center h-[60vh]">
               <button
                 type="button"
@@ -818,7 +866,7 @@ export default function Home() {
             </div>
           </main>
         ) : (
-          <main data-testid="dashboard-main" className={`sb-view-fade flex-1 min-h-0 px-8 pb-6 overflow-hidden ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main data-testid="dashboard-main" className={`sb-view-fade flex-1 min-h-0 px-8 pb-6 overflow-hidden`} ref={containerRef}>
            <div ref={pageRef} className="h-full" data-testid="dashboard-page">
             <CollectionGrid
               collections={collections}
@@ -838,6 +886,8 @@ export default function Home() {
               onCardDrag={handleCardDrag}
               onCardDrop={handleCardDrop}
               onDisplayChange={handleCardDisplayChange}
+              onDuplicate={handleDuplicateCollection}
+              onRename={handleRenameCollection}
             />
            </div>
           </main>
