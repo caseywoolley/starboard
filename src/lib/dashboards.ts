@@ -49,7 +49,7 @@ export function sanitizeAppearance(raw: unknown): DashboardAppearance | undefine
     backgroundTintColor: tint && /^#[0-9a-f]{3,8}$/i.test(tint) ? tint : null,
     backgroundTintStrength: clampInt(a.backgroundTintStrength, 0, 100, 0),
     theme: a.theme === "glass-light" ? "glass-light" : "glass-dark",
-    glassOpacity: clampInt(a.glassOpacity, 20, 95, 75),
+    glassOpacity: clampInt(a.glassOpacity, 0, 95, 75),
     glassBlur: clampInt(a.glassBlur, 0, 40, 20),
     glassShadow: clampInt(a.glassShadow, 0, 100, 30),
   };

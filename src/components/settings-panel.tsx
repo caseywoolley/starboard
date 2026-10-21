@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ImageIcon, XIcon, SunIcon, MoonIcon } from "@/components/icons";
+import { ImageIcon, XIcon, SunIcon, MoonIcon, ExternalLinkIcon, ImportIcon } from "@/components/icons";
 import { BackgroundPicker, filledTrack, type BackgroundValue } from "@/components/background-picker";
 import type { GlassTheme } from "@/lib/glass-theme";
 import type { AppearanceScope } from "@/lib/dashboards";
@@ -62,6 +62,12 @@ export function SettingsPanel({
       onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur, shadow: original.glass.shadow });
       onChangeBg({ ...original.bg });
     }
+  }
+
+  // Opens the current board (same dashboard page) in a new browser tab.
+  function handleOpenInNewTab() {
+    if (typeof window === "undefined") return;
+    window.open(window.location.href, "_blank", "noopener,noreferrer");
   }
 
   return (
@@ -171,13 +177,13 @@ export function SettingsPanel({
             </div>
             <input
               type="range"
-              min={20}
+              min={0}
               max={95}
               value={glass.opacity}
               onChange={(e) => onChangeGlass({ opacity: Number(e.target.value) })}
               className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
               style={{
-                background: filledTrack(glassTheme, ((glass.opacity - 20) / 75)),
+                background: filledTrack(glassTheme, (glass.opacity / 95)),
               }}
             />
           </div>
@@ -222,6 +228,40 @@ export function SettingsPanel({
                 background: filledTrack(glassTheme, (glass.shadow / 100)),
               }}
             />
+          </div>
+
+          {/* Board section: open this board in another tab, or pull in bookmarks */}
+          <div>
+            <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Board</h3>
+            <div className="space-y-2">
+              <button
+                type="button"
+                data-testid="open-in-new-tab"
+                onClick={handleOpenInNewTab}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer"
+                style={{
+                  borderColor: glassTheme.panelInputBorder,
+                  background: glassTheme.panelInputBg,
+                  color: glassTheme.panelText,
+                }}
+              >
+                <ExternalLinkIcon className="w-4 h-4 shrink-0" />
+                <span className="text-[12px] font-medium">Open in new tab</span>
+              </button>
+              <a
+                href="/import"
+                data-testid="import-bookmarks"
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border transition-colors"
+                style={{
+                  borderColor: glassTheme.panelInputBorder,
+                  background: glassTheme.panelInputBg,
+                  color: glassTheme.panelText,
+                }}
+              >
+                <ImportIcon className="w-4 h-4 shrink-0" />
+                <span className="text-[12px] font-medium">Import bookmarks</span>
+              </a>
+            </div>
           </div>
 
           {/* Cancel changes */}

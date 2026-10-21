@@ -20,6 +20,7 @@ import { OmnibarInput } from "./omnibar-input";
 import { OmnibarPillList } from "./omnibar-pill-list";
 import { OmnibarKeyDropdown } from "./omnibar-autocomplete";
 import { OmnibarDisplayControls } from "./omnibar-display-controls";
+import { OmnibarDropdownPortal, useAnchorRect } from "./omnibar-dropdown-portal";
 import type { GlassTheme } from "@/lib/glass-theme";
 
 type OmnibarProps = {
@@ -30,6 +31,8 @@ type OmnibarProps = {
   glassStyle?: GlassTheme;
   onSearchModeChange?: (active: boolean) => void;
   onTokensChange?: (tokens: OmnibarToken[]) => void;
+  /** Reports the raw text typed in the input (not committed to a pill yet). */
+  onInputChange?: (text: string) => void;
   activeAreaRef?: React.RefObject<HTMLElement | null>;
   isModalOpen?: boolean;
   searchbarRef?: React.RefObject<HTMLDivElement | null>;
@@ -48,6 +51,7 @@ export function Omnibar({
   glassStyle,
   onSearchModeChange,
   onTokensChange,
+  onInputChange,
   activeAreaRef,
   isModalOpen,
   searchbarRef,
@@ -65,9 +69,17 @@ export function Omnibar({
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const dropdownPortalRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { if (!active) setIsFocused(false); }, [active]);
+  useEffect(() => {
+    if (active) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsFocused(false);
+  }, [active]);
   useEffect(() => { onTokensChange?.(tokens); }, [tokens, onTokensChange]);
+  // Typed text that is not a pill yet is still unsaved work: report it so the
+  // session knows the search is dirty before the modal is dismissed.
+  useEffect(() => { onInputChange?.(inputValue); }, [inputValue, onInputChange]);
 
   // Live filtering: unparsed input text is a temp global query token
   // Live filtering previews exactly what Enter will commit (natural-language pills + text).
@@ -95,6 +107,10 @@ export function Omnibar({
     [isFocused, inputValue, dynamicSuggestions]
   );
   const suggestionCount = keySuggestions.length + valueSuggestions.length;
+  const suggestionsOpen = isFocused && suggestionCount > 0 && !editingId;
+  // The suggestion panel is portaled to <body>: inside the search modal it
+  // would be painted under the modal's own panels.
+  const suggestionRect = useAnchorRect(suggestionsOpen, barRef);
   // The top suggestion is highlighted by default; arrowing marks an explicit choice.
   const [keyNavigated, setKeyNavigated] = useState(false);
 
@@ -245,7 +261,9 @@ export function Omnibar({
       const target = e.target as Node;
       const insideOmnibar = containerRef.current?.contains(target);
       const insideActiveArea = activeAreaRef?.current?.contains(target);
-      if (!insideOmnibar && !insideActiveArea) setIsFocused(false);
+      // Dropdowns are portaled to <body>, so they live outside the omnibar.
+      const insideDropdown = !!(target as Element)?.closest?.("[data-omnibar-dropdown]");
+      if (!insideOmnibar && !insideActiveArea && !insideDropdown) setIsFocused(false);
     };
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
@@ -266,12 +284,16 @@ export function Omnibar({
   return (
     <div
       ref={(el) => {
-        (containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-        if (searchbarRef) (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        containerRef.current = el;
+        if (searchbarRef) {
+          (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        }
       }}
       className="relative w-full">
       <div className={`mx-auto relative ${className ?? "w-full"}`}>
-        <div className={`flex items-center flex-wrap gap-2 px-4 py-2.5 min-h-[46px] border rounded-t-xl ${
+        <div
+          ref={barRef}
+          className={`flex items-center flex-wrap gap-2 px-4 py-2.5 min-h-[46px] border rounded-t-xl ${
             isFocused && suggestionCount > 0 ? "border-b-0" : "rounded-xl"
           }`}
           style={{
@@ -322,16 +344,18 @@ export function Omnibar({
           )}
         </div>
         <div ref={dropdownPortalRef} />
-        {isFocused && suggestionCount > 0 && !editingId && (
-          <OmnibarKeyDropdown
-            options={keySuggestions}
-            values={valueSuggestions}
-            onSelectValue={insertValue}
-            selectedIndex={keySel}
-            onSelect={insertKey}
-            onHover={setKeySel}
-            glassStyle={pillGlass ? { ...pillGlass, blur: glassStyle?.blur, shadow: glassStyle?.cardShadow } : undefined}
-          />
+        {suggestionsOpen && (
+          <OmnibarDropdownPortal rect={suggestionRect} testId="omnibar-suggestions">
+            <OmnibarKeyDropdown
+              options={keySuggestions}
+              values={valueSuggestions}
+              onSelectValue={insertValue}
+              selectedIndex={keySel}
+              onSelect={insertKey}
+              onHover={setKeySel}
+              glassStyle={pillGlass ? { ...pillGlass, blur: glassStyle?.blur, shadow: glassStyle?.cardShadow } : undefined}
+            />
+          </OmnibarDropdownPortal>
         )}
       </div>
     </div>

@@ -33,8 +33,13 @@ export const CollectionCard = memo(function CollectionCard({
   onEditLink,
   onLinkContextMenu,
   onDisplayChange,
+  onDuplicate,
+  onRename,
 }: {
   onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
+  onDuplicate?: (id: string) => void;
+  /** Commits a renamed collection (double-click on the title). */
+  onRename?: (id: string, name: string) => void;
   collection: CollectionData;
   onEdit: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -54,6 +59,25 @@ export const CollectionCard = memo(function CollectionCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const closeConfirm = useCallback(() => setConfirmDelete(false), []);
   const totalCount = totalCountProp ?? links.length;
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(collection.name);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const renameCommittedRef = useRef(false);
+  useEffect(() => {
+    if (isRenaming) {
+      setNameDraft(collection.name);
+      renameCommittedRef.current = false;
+      setTimeout(() => nameInputRef.current?.select(), 0);
+    }
+  }, [isRenaming, collection.name]);
+
+  const commitRename = useCallback(() => {
+    if (renameCommittedRef.current) return;
+    renameCommittedRef.current = true;
+    const next = nameDraft.trim();
+    if (next && next !== collection.name) onRename?.(collection.id, next);
+    setIsRenaming(false);
+  }, [collection.id, collection.name, nameDraft, onRename]);
 
   const ds = collection.displaySettings;
   const isList = useMemo(() => layoutFromDisplay(ds).flow === "rows", [ds]);
@@ -132,20 +156,56 @@ export const CollectionCard = memo(function CollectionCard({
     <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${blurValue}px)`, WebkitBackdropFilter: `blur(${blurValue}px)` }}>
       <div
         className="@container collection-drag-handle flex items-center justify-between gap-1 px-4 py-2.5"
-        title="Drag to move (drop on a dashboard tab to move it there) · double-click to edit"
-        onDoubleClick={() => onEdit(collection.id)}
+          title="Drag to move (drop on a dashboard tab to move it there) · double-click to rename"
+        onDoubleClick={() => setIsRenaming(true)}
         style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
-          <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>
-            {collection.name}
-          </h3>
-          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0" style={{
-            background: isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.1)",
-            color: isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.6)",
-            border: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`,
-          }}>
+          {isRenaming ? (
+            <input
+              ref={nameInputRef}
+              aria-label="Collection name"
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") {
+                  commitRename();
+                } else if (e.key === "Escape") {
+                  setIsRenaming(false);
+                }
+              }}
+              onBlur={commitRename}
+              className="collection-no-drag text-[13px] font-semibold bg-transparent outline-none"
+              style={{ color: cardText }}
+            />
+          ) : (
+            <h3 className="text-[13px] font-semibold truncate" style={{ color: cardText, textShadow: isLight ? "none" : "0 1px 3px rgba(0,0,0,0.5)" }}>
+              {collection.name}
+            </h3>
+          )}
+          <button
+            type="button"
+            title="Search / edit collection"
+            aria-label={`Search/edit collection ${collection.name}`}
+            data-testid="edit-card"
+            onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="collection-no-drag inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium shrink-0"
+            style={{
+              background: isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.1)",
+              color: isLight ? "rgba(0,0,0,0.4)" : "rgba(255,255,255,0.6)",
+              border: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`,
+            }}
+          >
+            <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
             {displayTotal}
-          </span>
+          </button>
         </div>
         {onDisplayChange && (
           <div
@@ -170,50 +230,58 @@ export const CollectionCard = memo(function CollectionCard({
             />
           </div>
         )}
-        <button
-          type="button"
-          title="Edit collection filters"
-          aria-label={`Edit collection ${collection.name}`}
-          data-testid="edit-card"
-          onClick={(e) => { e.stopPropagation(); onEdit(collection.id); }}
-          className={`collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0 ${onDisplayChange ? "ml-1" : "ml-auto"}`}
-          style={{
-            "--hbg": "transparent",
-            "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
-            "--hbg-hover": isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)",
-            "--htext-hover": isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)",
-          } as React.CSSProperties}
-        >
-          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l-.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l-.22.38a2 2 0 0 0 2.73.73l-.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l-.15.08a2 2 0 0 0 2.73-.73l-.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        </button>
-        {onDelete && (
-          <button
-            type="button"
-            title="Delete collection"
-            aria-label={`Delete collection ${collection.name}`}
-            data-testid="delete-card"
-            onClick={(e) => {
-              e.stopPropagation();
-              setConfirmDelete(true);
-            }}
-            className="collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0"
-            style={{
-              "--hbg": "transparent",
-              "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
-              "--hbg-hover": isLight ? "rgba(255,80,80,0.12)" : "rgba(255,80,80,0.12)",
-              "--htext-hover": isLight ? "rgba(255,80,80,0.8)" : "rgba(255,120,120,0.9)",
-            } as React.CSSProperties}
-          >
-            <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 6h18" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            </svg>
-          </button>
-        )}
+        <div className="ml-auto flex items-center gap-1 shrink-0">
+          {onDuplicate && (
+            <button
+              type="button"
+              title="Duplicate collection"
+              aria-label={`Duplicate collection ${collection.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDuplicate(collection.id);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+              style={{
+                "--hbg": "transparent",
+                "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
+                "--hbg-hover": isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)",
+                "--htext-hover": isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)",
+              } as React.CSSProperties}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              title="Delete collection"
+              aria-label={`Delete collection ${collection.name}`}
+              data-testid="delete-card"
+              onClick={(e) => {
+                e.stopPropagation();
+                setConfirmDelete(true);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+              style={{
+                "--hbg": "transparent",
+                "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
+                "--hbg-hover": "rgba(255,80,80,0.12)",
+                "--htext-hover": isLight ? "rgba(255,80,80,0.8)" : "rgba(255,120,120,0.9)",
+              } as React.CSSProperties}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 6h18" />
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
       {onDelete && glass && (
         <ConfirmDialog

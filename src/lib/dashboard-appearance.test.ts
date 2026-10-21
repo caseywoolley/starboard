@@ -32,7 +32,7 @@ describe("per-dashboard appearance", () => {
     const a = sanitizeAppearance({ backgroundOverlayOpacity: 500, backgroundBlur: -3, glassOpacity: 5, backgroundTintColor: "red; drop", theme: "neon" })!;
     expect(a.backgroundOverlayOpacity).toBe(100);
     expect(a.backgroundBlur).toBe(0);
-    expect(a.glassOpacity).toBe(20);
+    expect(a.glassOpacity).toBe(5);
     expect(a.backgroundTintColor).toBeNull();
     expect(a.theme).toBe("glass-dark");
     expect(sanitizeAppearance("nope")).toBeUndefined();
