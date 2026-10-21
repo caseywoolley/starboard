@@ -158,7 +158,26 @@ export async function updatePreloadCache(data: any, hash: number | null = null, 
   ]);
 }
 
+/** Patch just the collections inside the cached preload snapshot and re-persist.
+ *
+ *  Collection mutations (create / delete) only touch the in-memory collection
+ *  and localStorage, so the IndexedDB snapshot kept its stale rows. On the next
+ *  boot that snapshot is a hydration source, which is how a deleted collection
+ *  came back. Writing the local rows through keeps the cache in step with the
+ *  local truth.
+ *
+ *  Guard: with no cached snapshot there is nothing to patch — we never invent
+ *  a skeleton cache here. */
+export async function updateCachedCollections(collections: unknown[]): Promise<void> {
+  if (cachedData == null) return;
+  cachedData = { ...cachedData, collections };
+  await put([
+    { key: LIBRARY_KEY, json: JSON.stringify(cachedData), cachedAt: Date.now(), hash: cachedHash },
+  ]);
+}
+
 /** Patch just the settings inside the cached preload snapshot and re-persist.
+
  *  Used after a settings save so a refresh (which may hit an empty/default
  *  /api/preload on Vercel) still sees the user's chosen settings.
  *

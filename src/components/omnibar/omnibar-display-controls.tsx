@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DisplaySettings } from "@/types/index";
 import type { DisplayElement } from "@/types/omnibar";
 import { SHOW_FIELDS, SORT_OPTIONS, shownElements, type SortChoice } from "@/lib/display-tokens";
+import { OmnibarDropdownPortal, useAnchorRect } from "./omnibar-dropdown-portal";
 
 const VIEWS: Array<{ value: DisplaySettings["viewMode"]; label: string; icon: React.ReactNode }> = [
   {
@@ -179,10 +180,17 @@ export function CompactDisplayMenu({ display, onSet, isLight, testIdPrefix = "",
 }
 
 /** Closes a popover on outside mousedown or Escape (Escape doesn't also leave search). */
-function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+function useDismiss(open: boolean, isInside: (target: Node) => boolean, close: () => void) {
+  // The menus are portaled to <body>, so "inside" spans the trigger and the
+  // menu itself. The predicate is kept in a ref so the listeners stay stable.
+  const isInsideRef = useRef(isInside);
+  useEffect(() => { isInsideRef.current = isInside; }, [isInside]);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const onDown = (e: MouseEvent) => {
+      if (isInsideRef.current(e.target as Node)) return;
+      close();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
@@ -192,7 +200,7 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, clo
     document.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey, true);
     return () => { document.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey, true); };
-  }, [open, ref, close]);
+  }, [open, close]);
 }
 
 function menuSurface(isLight?: boolean): React.CSSProperties {
@@ -219,8 +227,10 @@ function SortMenu({ sort, onSetSort, isLight }: {
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, ref, close);
+  useDismiss(open, (target) => !!ref.current?.contains(target) || !!menuRef.current?.contains(target), close);
+  const rect = useAnchorRect(open, ref);
   const { on, fgOn, fgOff, track, item, divider } = palette(isLight);
   const current = SORT_OPTIONS.find((o) => o.field === sort.field) ?? SORT_OPTIONS[0];
 
@@ -243,46 +253,48 @@ function SortMenu({ sort, onSetSort, isLight }: {
         <Chevron />
       </button>
       {open && (
-        <div role="menu" aria-label="Sort by" data-testid="sort-menu" className="absolute right-0 top-full mt-2 z-50 w-52 rounded-xl p-1.5 border" style={menuSurface(isLight)}>
-          <MenuHeading color={fgOff}>Sort by</MenuHeading>
-          {SORT_OPTIONS.map((o) => {
-            const checked = o.field === sort.field;
-            return (
-              <button
-                key={o.field}
-                type="button"
-                role="menuitemradio"
-                aria-checked={checked}
-                data-testid={`sort-${o.field}`}
-                onClick={() => onSetSort({ field: o.field, direction: checked ? sort.direction : o.initial })}
-                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--menu-hover)]"
-                style={{ color: item, ["--menu-hover" as string]: track }}
-              >
-                <span aria-hidden className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
-                  {checked && <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke={ACCENT} strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-                </span>
-                {o.label}
-              </button>
-            );
-          })}
-          <div className="h-px my-1" style={{ background: divider }} />
-          <div role="radiogroup" aria-label="Sort direction" className="flex rounded-md p-0.5" style={{ background: track }}>
-            {(["desc", "asc"] as const).map((dir) => (
-              <button
-                key={dir}
-                type="button"
-                role="radio"
-                aria-checked={sort.direction === dir}
-                data-testid={`sort-dir-${dir}`}
-                onClick={() => onSetSort({ field: sort.field, direction: dir })}
-                className="flex-1 h-6 px-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap"
-                style={{ background: sort.direction === dir ? on : "transparent", color: sort.direction === dir ? fgOn : fgOff }}
-              >
-                {current[dir]}
-              </button>
-            ))}
+        <OmnibarDropdownPortal rect={rect} align="right" offset={8}>
+          <div ref={menuRef} role="menu" aria-label="Sort by" data-testid="sort-menu" className="w-52 rounded-xl p-1.5 border" style={menuSurface(isLight)}>
+            <MenuHeading color={fgOff}>Sort by</MenuHeading>
+            {SORT_OPTIONS.map((o) => {
+              const checked = o.field === sort.field;
+              return (
+                <button
+                  key={o.field}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={checked}
+                  data-testid={`sort-${o.field}`}
+                  onClick={() => onSetSort({ field: o.field, direction: checked ? sort.direction : o.initial })}
+                  className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--menu-hover)]"
+                  style={{ color: item, ["--menu-hover" as string]: track }}
+                >
+                  <span aria-hidden className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
+                    {checked && <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke={ACCENT} strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                  </span>
+                  {o.label}
+                </button>
+              );
+            })}
+            <div className="h-px my-1" style={{ background: divider }} />
+            <div role="radiogroup" aria-label="Sort direction" className="flex rounded-md p-0.5" style={{ background: track }}>
+              {(["desc", "asc"] as const).map((dir) => (
+                <button
+                  key={dir}
+                  type="button"
+                  role="radio"
+                  aria-checked={sort.direction === dir}
+                  data-testid={`sort-dir-${dir}`}
+                  onClick={() => onSetSort({ field: sort.field, direction: dir })}
+                  className="flex-1 h-6 px-1.5 rounded text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap"
+                  style={{ background: sort.direction === dir ? on : "transparent", color: sort.direction === dir ? fgOn : fgOff }}
+                >
+                  {current[dir]}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        </OmnibarDropdownPortal>
       )}
     </div>
   );
@@ -295,11 +307,13 @@ function ShowMenu({ display, onSetShown, isLight }: {
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const { on, fgOn, fgOff, track, item, divider } = palette(isLight);
   const shown = shownElements(display);
   const allShown = shown.length === SHOW_FIELDS.length;
   const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, ref, close);
+  useDismiss(open, (target) => !!ref.current?.contains(target) || !!menuRef.current?.contains(target), close);
+  const rect = useAnchorRect(open, ref);
 
   const toggle = (el: (typeof SHOW_FIELDS)[number]["element"]) =>
     onSetShown(shown.includes(el) ? shown.filter((e) => e !== el) : [...shown, el]);
@@ -320,54 +334,57 @@ function ShowMenu({ display, onSetShown, isLight }: {
         <Chevron />
       </button>
       {open && (
-        <div
-          role="menu"
-          aria-label="Show link details"
-          data-testid="show-menu"
-          className="absolute right-0 top-full mt-2 z-50 w-52 rounded-xl p-1.5 border"
-          style={menuSurface(isLight)}
-        >
-          <MenuHeading color={fgOff}>Show</MenuHeading>
-          {SHOW_FIELDS.map((f) => {
-            const checked = shown.includes(f.element);
-            return (
-              <button
-                key={f.element}
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={checked}
-                data-testid={`show-${f.element}`}
-                onClick={() => toggle(f.element)}
-                className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
-                style={{ color: item, ["--show-hover" as string]: track }}
-              >
-                <span
-                  aria-hidden
-                  className="w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border"
-                  style={{
-                    background: checked ? ACCENT : "transparent",
-                    borderColor: checked ? ACCENT : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
-                  }}
-                >
-                  {checked && (
-                    <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="#fff" strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                  )}
-                </span>
-                {f.label}
-              </button>
-            );
-          })}
-          <div className="h-px my-1" style={{ background: divider }} />
-          <button
-            type="button"
-            data-testid="show-all-toggle"
-            onClick={() => onSetShown(allShown ? [] : SHOW_FIELDS.map((f) => f.element))}
-            className="w-full px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
-            style={{ color: fgOff, ["--show-hover" as string]: track }}
+        <OmnibarDropdownPortal rect={rect} align="right" offset={8}>
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label="Show link details"
+            data-testid="show-menu"
+            className="w-52 rounded-xl p-1.5 border"
+            style={menuSurface(isLight)}
           >
-            {allShown ? "Show none" : "Show all"}
-          </button>
-        </div>
+            <MenuHeading color={fgOff}>Show</MenuHeading>
+            {SHOW_FIELDS.map((f) => {
+              const checked = shown.includes(f.element);
+              return (
+                <button
+                  key={f.element}
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={checked}
+                  data-testid={`show-${f.element}`}
+                  onClick={() => toggle(f.element)}
+                  className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
+                  style={{ color: item, ["--show-hover" as string]: track }}
+                >
+                  <span
+                    aria-hidden
+                    className="w-3.5 h-3.5 rounded flex items-center justify-center shrink-0 border"
+                    style={{
+                      background: checked ? ACCENT : "transparent",
+                      borderColor: checked ? ACCENT : isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.35)",
+                    }}
+                  >
+                    {checked && (
+                      <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none" stroke="#fff" strokeWidth="1.8"><path d="M2 5.2 4.2 7.4 8 3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    )}
+                  </span>
+                  {f.label}
+                </button>
+              );
+            })}
+            <div className="h-px my-1" style={{ background: divider }} />
+            <button
+              type="button"
+              data-testid="show-all-toggle"
+              onClick={() => onSetShown(allShown ? [] : SHOW_FIELDS.map((f) => f.element))}
+              className="w-full px-2 py-1.5 rounded-lg text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--show-hover)]"
+              style={{ color: fgOff, ["--show-hover" as string]: track }}
+            >
+              {allShown ? "Show none" : "Show all"}
+            </button>
+          </div>
+        </OmnibarDropdownPortal>
       )}
     </div>
   );

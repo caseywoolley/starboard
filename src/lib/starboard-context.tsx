@@ -33,13 +33,15 @@ import {
   upsertMany,
   hydrateEssentialsFromLocalStorage,
   persistEssentialsToLocalStorage,
+  tombstoneCollection,
+  untombstoneCollection,
   invalidateLinkFacetIndexes,
   notifyLinkFacetChange,
   setRatingOverride,
   getRatingOverride,
   getLinkFacetsForLink,
 } from "@/lib/starboard-db";
-import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings, getSyncState, setSyncState } from "@/lib/preload-cache";
+import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings, updateCachedCollections, getSyncState, setSyncState } from "@/lib/preload-cache";
 import { applyDeltaResponse, buildDeltaRequest, decideSyncAction, type ServerVersion, type SyncTableKey } from "@/lib/delta-client";
 import { createAwayTracker, createRefreshThrottle, type RefreshThrottle } from "@/lib/refresh-throttle";
 import { bustFaviconCache } from "@/components/favicon";
@@ -888,14 +890,24 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     const prev = collectionsCollection.get(id);
     if (!prev) return;
     collectionsCollection.delete(id);
+    // Tombstone the id: the IndexedDB snapshot, a stale server payload or a
+    // delta merge can all still list this collection, and without a tombstone
+    // one of them brought it straight back after a refresh.
+    tombstoneCollection(id);
     persistEssentialsToLocalStorage();
+    // Keep the IndexedDB snapshot in step with the local truth, so it can
+    // never be the source of a resurrection either.
+    updateCachedCollections([...collectionsCollection.values()]).catch(() => {});
     try {
       const res = await fetch(`/api/collections/${id}`, { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error(`delete collection HTTP ${res.status}`);
     } catch (e) {
       console.error("[deleteCollection] failed, restoring", e);
+      // The delete never landed, so the collection is not really gone.
+      untombstoneCollection(id);
       if (!collectionsCollection.get(id)) collectionsCollection.insert(prev);
       persistEssentialsToLocalStorage();
+      updateCachedCollections([...collectionsCollection.values()]).catch(() => {});
     }
   }, []);
 
