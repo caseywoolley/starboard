@@ -35,6 +35,7 @@ import {
   persistEssentialsToLocalStorage,
   tombstoneCollection,
   untombstoneCollection,
+  isCollectionTombstoned,
   invalidateLinkFacetIndexes,
   notifyLinkFacetChange,
   setRatingOverride,
@@ -42,6 +43,11 @@ import {
   getLinkFacetsForLink,
 } from "@/lib/starboard-db";
 import { initPreloadCache, getCachedPreloadData, getCachedPreloadHash, hasCachedPreloadData, updatePreloadCache, updateCachedSettings, updateCachedCollections, getSyncState, setSyncState } from "@/lib/preload-cache";
+import {
+  queueCollectionOp,
+  clearCollectionOp,
+  flushPendingCollectionOps,
+} from "@/lib/pending-collection-ops";
 import { applyDeltaResponse, buildDeltaRequest, decideSyncAction, type ServerVersion, type SyncTableKey } from "@/lib/delta-client";
 import { createAwayTracker, createRefreshThrottle, type RefreshThrottle } from "@/lib/refresh-throttle";
 import { bustFaviconCache } from "@/components/favicon";
@@ -187,6 +193,18 @@ function mergeSettings(
   const other = winner === l ? s : l;
   if (winner.dashboards == null && other?.dashboards != null) return { ...winner, dashboards: other.dashboards };
   return winner;
+}
+
+// A response body is not guaranteed to be JSON: an error page, a proxy error
+// or an empty body all show up as invalid JSON. Parsing must never throw —
+// the caller gets `null` instead of a SyntaxError.
+function parseJsonBody(text: string): any | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 function collectionToData(c: any): SmartCollection {
@@ -382,11 +400,37 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
         bootFinishedRef.current = true;
       }
 
+      // Replay collection mutations that never reached the server (a DB
+      // outage, a dropped connection). Fire-and-forget: the local state is
+      // already correct, the queue is only about the server catching up.
+      flushPendingCollectionOps().catch((e) =>
+        console.warn("[sb] pending collection flush failed:", e),
+      );
+
       warmFaviconCache([]);
     })();
 
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  // Replay the pending collection queue whenever the connection may be back:
+  // when the browser comes back online and when the tab becomes visible again.
+  useEffect(() => {
+    const flush = () => {
+      flushPendingCollectionOps().catch((e) =>
+        console.warn("[sb] pending collection flush failed:", e),
+      );
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") flush();
+    };
+    window.addEventListener("online", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("online", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
@@ -657,7 +701,12 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     const serverLinkFacets = new Set<string>((serverData?.linkFacets ?? []).map((l: any) => l.id));
 
     const localLinks = [...linksCollection.values()].filter((l) => !serverLinks.has(l.url));
-    const localCollections = [...collectionsCollection.values()].filter((c) => !serverCollections.has(c.id));
+    // A tombstoned (deleted) collection must never be pushed back up: the
+    // server may still list the row, and re-uploading it would resurrect the
+    // collection the user just removed.
+    const localCollections = [...collectionsCollection.values()].filter(
+      (c) => !serverCollections.has(c.id) && !isCollectionTombstoned(c.id),
+    );
     const localFacets = [...facetsCollection.values()].filter((f) => !serverFacets.has(f.id));
     const localLinkFacets = [...linkFacetsCollection.values()].filter((l) => !serverLinkFacets.has(l.id));
 
@@ -861,27 +910,50 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateCollection = useCallback(async (id: string, payload: UpdateCollectionPayload) => {
-    collectionsCollection.update(id, (draft) => {
-      if (payload.name !== undefined) draft.name = payload.name;
-      if (payload.description !== undefined) draft.description = payload.description;
-      if (payload.filterRules !== undefined) draft.filterRules = payload.filterRules;
-      if (payload.displaySettings !== undefined) draft.displaySettings = payload.displaySettings;
-      if (payload.omnibarTokens !== undefined) draft.omnibarTokens = payload.omnibarTokens;
-      if (payload.dashboardId !== undefined) draft.dashboardId = payload.dashboardId;
-      if (payload.layoutPosition !== undefined) draft.layoutPosition = payload.layoutPosition;
-      draft.updatedAt = new Date().toISOString();
-    });
+    // Optimistic local update. The collection may be gone (it was just
+    // deleted), and TanStack DB throws when updating a missing key — so this
+    // must never take the whole call down.
+    if (collectionsCollection.get(id)) {
+      try {
+        collectionsCollection.update(id, (draft) => {
+          if (payload.name !== undefined) draft.name = payload.name;
+          if (payload.description !== undefined) draft.description = payload.description;
+          if (payload.filterRules !== undefined) draft.filterRules = payload.filterRules;
+          if (payload.displaySettings !== undefined) draft.displaySettings = payload.displaySettings;
+          if (payload.omnibarTokens !== undefined) draft.omnibarTokens = payload.omnibarTokens;
+          if (payload.dashboardId !== undefined) draft.dashboardId = payload.dashboardId;
+          if (payload.layoutPosition !== undefined) draft.layoutPosition = payload.layoutPosition;
+          draft.updatedAt = new Date().toISOString();
+        });
+      } catch (e) {
+        console.warn("[updateCollection] local update failed:", e);
+      }
+    }
     persistEssentialsToLocalStorage();
 
+    // The local change is the source of truth: a server failure never undoes it.
+    // The mutation is queued and replayed later (see pending-collection-ops).
     try {
       const res = await fetch(`/api/collections/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      return await res.json();
+      // The body can be empty (a proxy/Next error page), so never call
+      // res.json() unguarded — an empty body is a SyntaxError.
+      const text = await res.text().catch(() => "");
+      const parsed = parseJsonBody(text);
+      if (!res.ok) {
+        queueCollectionOp({ kind: "update", id, payload: payload as Record<string, unknown> });
+        console.warn(
+          `[updateCollection] server refused the update (kept local change, queued for retry): HTTP ${res.status}`,
+        );
+        return null;
+      }
+      return parsed;
     } catch (e) {
-      console.error("[updateCollection] failed", e);
+      queueCollectionOp({ kind: "update", id, payload: payload as Record<string, unknown> });
+      console.warn("[updateCollection] failed (kept local change, queued for retry):", e);
       return null;
     }
   }, []);
@@ -900,14 +972,33 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
     updateCachedCollections([...collectionsCollection.values()]).catch(() => {});
     try {
       const res = await fetch(`/api/collections/${id}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) throw new Error(`delete collection HTTP ${res.status}`);
+      if (res.status === 401 || res.status === 403) {
+        // The server explicitly refused: the collection still exists there, so
+        // put it back and lift the tombstone.
+        untombstoneCollection(id);
+        if (!collectionsCollection.get(id)) collectionsCollection.insert(prev);
+        persistEssentialsToLocalStorage();
+        updateCachedCollections([...collectionsCollection.values()]).catch(() => {});
+        clearCollectionOp(id, "delete");
+        console.warn(`[deleteCollection] refused by the server (restored): HTTP ${res.status}`);
+        return;
+      }
+      if (res.ok || res.status === 404) {
+        // Deleted (or already gone server-side).
+        clearCollectionOp(id, "delete");
+        return;
+      }
+      // 5xx (or any other non-OK): the server is unavailable, not the delete
+      // invalid. Keep the collection deleted and replay the delete later.
+      queueCollectionOp({ kind: "delete", id });
+      console.warn(
+        `[deleteCollection] server error (kept deleted, queued for retry): HTTP ${res.status}`,
+      );
     } catch (e) {
-      console.error("[deleteCollection] failed, restoring", e);
-      // The delete never landed, so the collection is not really gone.
-      untombstoneCollection(id);
-      if (!collectionsCollection.get(id)) collectionsCollection.insert(prev);
-      persistEssentialsToLocalStorage();
-      updateCachedCollections([...collectionsCollection.values()]).catch(() => {});
+      // Network error: the delete never reached the server, but the local
+      // truth is "this collection is gone". Keep it deleted and retry later.
+      queueCollectionOp({ kind: "delete", id });
+      console.warn("[deleteCollection] failed (kept deleted, queued for retry):", e);
     }
   }, []);
 

@@ -129,11 +129,12 @@ describe("deleting a collection", () => {
     const failing = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.startsWith("/api/collections/") && (init?.method ?? "GET") === "DELETE") {
-        return new Response("nope", { status: 500 });
+        return new Response("nope", { status: 403 });
       }
       return fetchMock(input, init);
     });
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await renderHarness();
     await waitFor(() => expect(screen.getByTestId("names").textContent).toBe("Reading"));
@@ -144,8 +145,39 @@ describe("deleting a collection", () => {
     expect(screen.getByTestId("names").textContent).toBe("Reading");
     // The rollback lifts the tombstone, so the collection is not hidden.
     expect(db.isCollectionTombstoned("c1")).toBe(false);
+    // A refused delete is not replayed later.
+    expect(localStorage.getItem("sb:pendingCollectionOps")).toBeNull();
 
     failing.mockRestore();
     err.mockRestore();
+    warn.mockRestore();
+  });
+
+  it("keeps the collection deleted and queues the delete when the server is unavailable", async () => {
+    const failing = vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/collections/") && (init?.method ?? "GET") === "DELETE") {
+        return new Response(JSON.stringify({ error: "Database unavailable" }), { status: 503 });
+      }
+      return fetchMock(input, init);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await renderHarness();
+    await waitFor(() => expect(screen.getByTestId("names").textContent).toBe("Reading"));
+
+    fireEvent.click(screen.getByText("Delete"));
+
+    await waitFor(() => expect(localStorage.getItem("sb:pendingCollectionOps")).not.toBeNull());
+    // The collection stays gone — the server was unavailable, not the delete invalid.
+    expect(db.collectionsCollection.get("c1")).toBeUndefined();
+    expect(screen.getByTestId("names").textContent).toBe("");
+    expect(db.isCollectionTombstoned("c1")).toBe(true);
+
+    const queued = JSON.parse(localStorage.getItem("sb:pendingCollectionOps")!);
+    expect(queued).toEqual([expect.objectContaining({ kind: "delete", id: "c1" })]);
+
+    failing.mockRestore();
+    warn.mockRestore();
   });
 });

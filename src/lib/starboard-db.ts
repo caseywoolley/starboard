@@ -321,7 +321,15 @@ export function hydrateEssentialsFromLocalStorage(): boolean {
     const c = localStorage.getItem("sb-collections");
     if (c) {
       const cols = JSON.parse(c);
-      if (Array.isArray(cols) && cols.length > 0) { bulkLoad(collectionsCollection, cols); hadData = true; }
+      // Tombstoned (deleted) collections are dropped here too: the
+      // localStorage snapshot can be one write behind the delete.
+      if (Array.isArray(cols) && cols.length > 0) {
+        bulkLoad(
+          collectionsCollection,
+          cols.filter((col) => !collectionTombstones.has(col?.id)),
+        );
+        hadData = true;
+      }
     }
 
     const f = localStorage.getItem("sb-facets");
