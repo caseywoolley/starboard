@@ -86,8 +86,10 @@ describe("extension new tab", () => {
     expect(newtabJs).toContain(`https://${newTabHost}`);
   });
 
-  it("offers a non-focus-stealing escape hatch to open the app in a tab", () => {
-    expect(newtabHtml).toMatch(/<a[^>]+id="open-in-tab"[^>]+target="_blank"/);
+  it("has no escape-hatch link to open the app in a tab", () => {
+    expect(newtabHtml).not.toContain('id="open-in-tab"');
+    expect(newtabHtml).not.toContain("Open in tab");
+    expect(newtabJs).not.toContain("open-in-tab");
     expect(newtabJs).not.toMatch(/\.focus\(/);
     const attrsOnly = newtabHtml.replace(/<!--[\s\S]*?-->/g, "").replace(/<style[\s\S]*?<\/style>/g, "");
     expect(attrsOnly).not.toMatch(/autofocus/i);

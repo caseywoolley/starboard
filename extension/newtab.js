@@ -41,12 +41,10 @@ function frameTarget(apiBase) {
   }
 }
 
-/** Points the iframe (and the escape hatch) at `target`; returns the mount time. */
+/** Points the iframe at `target`; returns the mount time. */
 function mountFrame(target) {
   const iframe = document.getElementById("app");
   if (iframe) iframe.src = target;
-  const openInTab = document.getElementById("open-in-tab");
-  if (openInTab) openInTab.href = target;
   return performance.now();
 }
 

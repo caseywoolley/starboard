@@ -23,28 +23,6 @@
         border: 0;
         background: #0b0e14;
       }
-      /* Escape hatch: opened in a normal top-level tab. Kept out of the way and
-         low-contrast so it doesn't compete with the app; it never takes focus
-         on load (no autofocus), so the omnibox keeps the first keystrokes. */
-      #open-in-tab {
-        position: fixed;
-        top: 8px;
-        right: 8px;
-        z-index: 1;
-        padding: 4px 8px;
-        border-radius: 6px;
-        font: 12px/1.4 system-ui, sans-serif;
-        color: #8b93a7;
-        background: rgba(11, 14, 20, 0.6);
-        text-decoration: none;
-        opacity: 0.35;
-        transition: opacity 120ms ease;
-      }
-      #open-in-tab:hover,
-      #open-in-tab:focus-visible {
-        opacity: 1;
-        color: #cbd3e1;
-      }
     </style>
     <!-- MV3 extension pages forbid inline scripts; all logic lives in newtab.js.
          It is a module so it can import the Clerk cookie helper. It must not call
@@ -58,10 +36,6 @@
          have been normalised, so clerk-js in the frame can read them. No src here
          means nothing loads before the repair (the dark page background covers it). -->
     <iframe id="app" title="Starboard"></iframe>
-    <!-- OAuth and the framed app generally work in the iframe (see README), but
-         this manual escape hatch costs nothing and covers profiles that block
-         third-party cookies or a future frame-ancestors header on the app. -->
-    <a id="open-in-tab" href="https://starboard-staging.vercel.app/" target="_blank" rel="noopener">Open in tab</a>
     <noscript>
       <a href="https://starboard-staging.vercel.app/">Continue to Starboard</a>
     </noscript>
