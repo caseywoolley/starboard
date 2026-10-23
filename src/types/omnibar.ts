@@ -47,6 +47,8 @@ export type TagFilterToken = {
   id: string;
   tags: string[];
   negated: boolean;
+  /** "or" joins this pill to an immediately preceding included tag pill; AND otherwise. */
+  join?: "or";
 };
 
 export type SortToken = {
@@ -77,9 +79,11 @@ export type DisplayElement =
   | "all"
   | "favicon"
   | "title"
+  | "url"
   | "description"
   | "rating"
   | "dates"
+  | "visited"
   | "visits"
   | "source"
   | "tags";

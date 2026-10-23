@@ -1,23 +1,21 @@
-import { db } from "@/lib/db";
+import { db, initializeDatabase } from "@/lib/db";
 import { domainFavicons } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import sharp from "sharp";
-import fs from "fs";
-import path from "path";
+import { getAuthUserId } from "@/lib/current-user";
 
-const TEMP_USER_ID = "dev-user";
-const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
 const MAX_DIM = 512;
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-
-function getCustomPath(domain: string): string {
-  return path.join(FAVICONS_DIR, domain, "custom.png");
-}
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
+  await initializeDatabase();
+
+  const userId = await getAuthUserId();
+  if (!userId)
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+
   const { domain } = await params;
 
   const formData = await request.formData();
@@ -29,7 +27,10 @@ export async function POST(
 
   if (!ALLOWED_TYPES.includes(file.type)) {
     return Response.json(
-      { error: "Unsupported file type. Accepted: PNG, JPEG, WebP, GIF" },
+      {
+        error:
+          "Unsupported file type. Accepted: PNG, JPEG, WebP, GIF",
+      },
       { status: 400 },
     );
   }
@@ -52,15 +53,12 @@ export async function POST(
   const png = await img.png().toBuffer();
   const base64 = png.toString("base64");
 
-  const dir = path.dirname(getCustomPath(domain));
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(getCustomPath(domain), png);
-
   const now = new Date();
-  db.insert(domainFavicons)
+  await db
+    .insert(domainFavicons)
     .values({
       domain,
-      userId: TEMP_USER_ID,
+      userId,
       faviconSource: "custom",
       faviconData: base64,
       updatedAt: now,
@@ -69,7 +67,11 @@ export async function POST(
       target: domainFavicons.domain,
       set: { faviconSource: "custom", faviconData: base64, updatedAt: now },
     })
-    .run();
+    .execute();
 
-  return Response.json({ success: true, faviconSource: "custom", faviconData: base64 });
+  return Response.json({
+    success: true,
+    faviconSource: "custom",
+    faviconData: base64,
+  });
 }

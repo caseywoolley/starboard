@@ -33,6 +33,8 @@ export function useSearchSession(opts: Options) {
   }, [getCollection]);
   const setTokens = useCallback((tokens: OmnibarToken[]) => dispatch({ kind: "setTokens", tokens }), []);
   const setCollectionName = useCallback((name: string) => dispatch({ kind: "setName", name }), []);
+  /** Text typed in the omnibar that has not been committed to a pill yet. */
+  const setLiveText = useCallback((text: string) => dispatch({ kind: "setLiveText", text }), []);
   const requestExit = useCallback(() => dispatch({ kind: "requestExit" }), []);
   const confirmExit = useCallback(() => {
     dispatch({ kind: "confirmExit" });
@@ -45,12 +47,20 @@ export function useSearchSession(opts: Options) {
   const closeSaveModal = useCallback(() => dispatch({ kind: "closeSaveModal" }), []);
   const reset = useCallback(() => dispatch({ kind: "reset" }), []);
 
-  const save = useCallback(async (name: string) => {
-    const payload = buildSavePayload(state, name);
+  /** `tokens` overrides the session's tokens (e.g. freshly committed typed text). */
+  const save = useCallback(async (name: string, tokens?: OmnibarToken[]) => {
+    const payload = buildSavePayload(tokens ? { ...state, tokens } : state, name);
     if (state.editingId) await onUpdate(state.editingId, payload);
     else await onCreate(payload);
     dispatch({ kind: "reset" });
   }, [state, onCreate, onUpdate]);
+
+  // While editing an existing card, keep it untouched and save the current
+  // filters as a brand-new card instead.
+  const saveAsNew = useCallback(async (name: string, tokens?: OmnibarToken[]) => {
+    await onCreate(buildSavePayload(tokens ? { ...state, tokens } : state, name));
+    dispatch({ kind: "reset" });
+  }, [state, onCreate]);
 
   // For the omnibar-focus path that force-opens search without resetting tokens.
   const setSearchMode = useCallback((on: boolean) => {
@@ -67,8 +77,8 @@ export function useSearchSession(opts: Options) {
     exitModalOpen: state.exitModalOpen,
     saveModalOpen: state.saveModalOpen,
     filters, display, isDirty,
-    enterSearch, editCollection, setTokens, setCollectionName,
-    requestExit, confirmExit, cancelExit, save, reset,
+    enterSearch, editCollection, setTokens, setCollectionName, setLiveText,
+    requestExit, confirmExit, cancelExit, save, saveAsNew, reset,
     openSaveModal, closeSaveModal, setSearchMode,
   };
 }

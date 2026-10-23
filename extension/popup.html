@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Starboard</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <img src="icons/icon48.png" alt="" width="24" height="24" />
+    <h1>Starboard</h1>
+    <span id="status-dot" class="dot" aria-hidden="true"></span>
+  </header>
+
+  <section id="disconnected" hidden>
+    <p class="muted">Connect this browser to your Starboard account. You'll approve it in a signed-in Starboard tab.</p>
+    <button id="connect" class="primary">Connect to Starboard</button>
+  </section>
+
+  <section id="pairing" hidden>
+    <p class="muted">Approve this code in the Starboard tab that just opened:</p>
+    <p id="user-code" class="code" data-testid="user-code"></p>
+    <p class="muted small">Waiting for approval… <a id="reopen" href="#">Reopen tab</a> · <a id="cancel" href="#">Cancel</a></p>
+  </section>
+
+  <section id="connected" hidden>
+    <p class="status-line"><strong>Connected</strong> as <span id="device-name"></span></p>
+    <p id="sync-line" class="muted small"></p>
+    <label class="toggle"><input type="checkbox" id="trackVisits" /> <span><b>Track visits</b><br /><small>Only visits to links already in Starboard are counted.</small></span></label>
+    <label class="toggle"><input type="checkbox" id="sync" /> <span><b>Sync bookmarks</b><br /><small>Two-way: adds, renames, URL edits and deletes.</small></span></label>
+    <label class="toggle"><input type="checkbox" id="mirror" /> <span><b>Mirror Starboard links</b><br /><small>Links saved in Starboard appear in a "Starboard" bookmarks folder.</small></span></label>
+    <div class="row">
+      <button id="sync-now">Sync now</button>
+      <button id="disconnect" class="danger">Disconnect</button>
+    </div>
+  </section>
+
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <details id="advanced">
+    <summary>Server</summary>
+    <form id="api-form">
+      <input id="api-base" type="url" required placeholder="https://starboard-staging.vercel.app" aria-label="Starboard URL" />
+      <button type="submit">Save</button>
+    </form>
+    <p class="muted small">Changing the server disconnects this browser.</p>
+  </details>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

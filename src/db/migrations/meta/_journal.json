@@ -1,26 +1,40 @@
 {
   "version": "7",
-  "dialect": "sqlite",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "6",
-      "when": 1777457058676,
-      "tag": "0000_shallow_psylocke",
+      "version": "7",
+      "when": 1788100097040,
+      "tag": "0000_funny_nuke",
       "breakpoints": true
     },
     {
       "idx": 1,
-      "version": "6",
-      "when": 1777459200000,
-      "tag": "0001_add_display_settings_and_user_settings",
+      "version": "7",
+      "when": 1791374400000,
+      "tag": "0001_dashboards",
       "breakpoints": true
     },
     {
       "idx": 2,
-      "version": "6",
-      "when": 1777500000000,
-      "tag": "0002_add_domain_favicons",
+      "version": "7",
+      "when": 1791460800000,
+      "tag": "0002_link_facets_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791547200000,
+      "tag": "0003_background_tint",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791633600000,
+      "tag": "0004_extension_sync",
       "breakpoints": true
     }
   ]

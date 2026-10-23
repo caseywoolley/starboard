@@ -56,6 +56,9 @@ export type DisplaySettings = {
   showVisitCount: boolean;
   showSource: boolean;
   showTags: boolean;
+  showUrl?: boolean;
+  /** Last-visited date; `showDates` is the date added. */
+  showLastVisited?: boolean;
   size?: "sm" | "md" | "lg";
   /** @deprecated Use size instead */
   faviconSize?: "sm" | "md" | "lg";
@@ -71,7 +74,10 @@ export type FilterRules = {
   textQuery?: string;
   /** Field-scoped text filters (AND-combined). `notes` matches description. */
   textFilters?: { field: "title" | "url" | "domain" | "notes"; value: string }[];
+  /** Matches links having ANY of these tags. Ignored when `tagGroups` is set. */
   tags?: string[];
+  /** Every group must match; within a group ANY tag matches (AND of ORs). */
+  tagGroups?: string[][];
   ratingFilters?: { facetName: string; min?: number; max?: number }[];
   sources?: LinkSource[];
   dateFilters?: {

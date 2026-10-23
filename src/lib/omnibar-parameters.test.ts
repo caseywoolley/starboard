@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { paramToToken, tokenToParam, findParamByKey } from "./omnibar-parameters";
+import { paramToToken, tokenToParam, findParamByKey, getValueSuggestions, type OmnibarParam } from "./omnibar-parameters";
 
 function param(key: string) {
   const p = findParamByKey(key);
@@ -121,5 +121,31 @@ describe("last_visited sort", () => {
     const p = findParamByKey("sort")!;
     const tok = paramToToken(p, "visited") as any;
     expect(tok.field).toBe("last_visited");
+  });
+});
+
+describe("getValueSuggestions", () => {
+  const TAGS = ["react", "javascript", "css", "preact"];
+  const DOMAINS = ["react.dev", "reddit.com"];
+  const dynamic = (p: OmnibarParam, q: string) =>
+    (p.suggest === "tags" ? TAGS : DOMAINS).filter((v) => v.includes(q)).map((v) => ({ value: v, label: v }));
+  const show = (input: string) => getValueSuggestions(input, dynamic).map((s) => `${s.param.key}:${s.option.value}`);
+
+  it("suggests every filter value containing partial text, prefix matches first", () => {
+    expect(show("re")).toEqual([
+      "source:import_reddit", "tag:react", "domain:react.dev", "domain:reddit.com", "tag:preact",
+    ]);
+  });
+
+  it("matches option labels, not just values", () => {
+    expect(show("starmarks")).toEqual(["source:import_starmarks"]);
+    expect(show("4 or")).toEqual(["rating:4+"]);
+  });
+
+  it("lists a key's values for key:partial, all of them when empty", () => {
+    expect(show("tag:act")).toEqual(["tag:react", "tag:preact"]);
+    expect(show("tag:")).toEqual(TAGS.map((t) => `tag:${t}`));
+    expect(show("nope:x")).toEqual([]);
+    expect(show("")).toEqual([]);
   });
 });

@@ -159,9 +159,9 @@ export function MoonIcon({ className = "w-5 h-5" }: { className?: string }) {
   );
 }
 
-export function ArrowLeftIcon({ className = "w-5 h-5" }: { className?: string }) {
+export function ArrowLeftIcon({ className = "w-5 h-5", strokeWidth = 1.5 }: { className?: string; strokeWidth?: number }) {
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
       <path d="m12 19-7-7 7-7" />
       <path d="M19 12H5" />
     </svg>

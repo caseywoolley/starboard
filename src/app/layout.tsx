@@ -1,18 +1,21 @@
 import type { Metadata } from "next";
 import { DM_Sans, JetBrains_Mono, Shrikhand } from "next/font/google";
+import { ClerkProvider } from "@clerk/nextjs";
 import "./globals.css";
 import { StarboardProvider } from "@/lib/starboard-context";
+import { AUTH_BYPASS_USER_ID } from "@/lib/auth-bypass";
 
 const dmSans = DM_Sans({
   variable: "--font-dm-sans",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
   weight: ["400", "500"],
+  preload: false,
 });
 
 const shrikhand = Shrikhand({
@@ -31,12 +34,18 @@ const SB_SCRIPT = `(function(){try{var s=localStorage.getItem("sb-settings");var
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}>
+    <html lang="en" suppressHydrationWarning style={{ background: "#0b0e14" }} className={`h-full antialiased dark ${dmSans.variable} ${jetbrainsMono.variable} ${shrikhand.variable}`}>
       <body className="min-h-full flex">
         <div aria-hidden="true" style={{ display: "none" }}
           dangerouslySetInnerHTML={{ __html: "<script>" + SB_SCRIPT + "<\/script>" }}
         />
-        <StarboardProvider>{children}</StarboardProvider>
+        {AUTH_BYPASS_USER_ID ? (
+          <StarboardProvider>{children}</StarboardProvider>
+        ) : (
+          <ClerkProvider>
+            <StarboardProvider>{children}</StarboardProvider>
+          </ClerkProvider>
+        )}
       </body>
     </html>
   );

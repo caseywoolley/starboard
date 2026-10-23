@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { facetDefinitions } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function POST(request: NextRequest) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const body = await request.json();
   const { name, type, defaultValueInterfaceId, color, icon, description, isPublic } = body;
 
@@ -24,13 +26,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const existing = db
+  const existing = await db
     .select()
     .from(facetDefinitions)
     .where(
-      and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, name))
+      and(eq(facetDefinitions.userId, userId), eq(facetDefinitions.name, name))
     )
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (existing) {
     return NextResponse.json(
@@ -39,10 +41,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const facet = db
+  const facet = await db
     .insert(facetDefinitions)
     .values({
-      userId: TEMP_USER_ID,
+      userId,
       name,
       type,
       defaultValueInterfaceId: defaultValueInterfaceId ?? null,
@@ -52,18 +54,21 @@ export async function POST(request: NextRequest) {
       isPublic: isPublic ?? false,
     })
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return NextResponse.json(facet, { status: 201 });
 }
 
 export async function GET() {
-  const facets = db
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const facets = await db
     .select()
     .from(facetDefinitions)
-    .where(eq(facetDefinitions.userId, TEMP_USER_ID))
+    .where(eq(facetDefinitions.userId, userId))
     .orderBy(desc(facetDefinitions.useCount))
-    .all();
+    .execute();
 
   return NextResponse.json(facets);
 }

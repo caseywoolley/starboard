@@ -7,6 +7,8 @@ export type SessionState = {
   editingId: string | null;
   collectionName: string;
   tokens: OmnibarToken[];
+  /** Text typed in the omnibar that is not committed to a pill yet. */
+  liveText: string;
   /** Serialized committed tokens + name captured when the session opened. */
   snapshot: { tokens: string; name: string };
   sessionKey: number;
@@ -19,6 +21,7 @@ export type SessionAction =
   | { kind: "editCollection"; id: string; name: string; tokens: OmnibarToken[] }
   | { kind: "setTokens"; tokens: OmnibarToken[] }
   | { kind: "setName"; name: string }
+  | { kind: "setLiveText"; text: string }
   | { kind: "requestExit" }
   | { kind: "confirmExit" }
   | { kind: "cancelExit" }
@@ -41,6 +44,7 @@ export function initialSessionState(): SessionState {
     editingId: null,
     collectionName: "",
     tokens: [],
+    liveText: "",
     snapshot: { tokens: "[]", name: "" },
     sessionKey: 0,
     exitModalOpen: false,
@@ -48,8 +52,17 @@ export function initialSessionState(): SessionState {
   };
 }
 
+/**
+ * A session is dirty when it holds work that is not saved anywhere yet:
+ * changed pills, a renamed collection, or text that is still typed in the
+ * omnibar (it is not a pill yet, but it would be lost when the modal closes).
+ */
 export function isDirty(s: SessionState): boolean {
-  return serialize(s.tokens) !== s.snapshot.tokens || s.collectionName !== s.snapshot.name;
+  return (
+    serialize(s.tokens) !== s.snapshot.tokens ||
+    s.collectionName !== s.snapshot.name ||
+    s.liveText.trim() !== ""
+  );
 }
 
 export function buildSavePayload(s: SessionState, name: string): SavePayload {
@@ -62,10 +75,14 @@ export function buildSavePayload(s: SessionState, name: string): SavePayload {
   };
 }
 
+// The Omnibar is keyed by sessionKey. Closing a session bumps it, so the
+// board always shows a fresh, empty omnibar; entering search from the board
+// must NOT bump it, or focusing the search bar would remount the input and
+// drop focus (and the user's first keystrokes) mid-click.
 function closed(prev: SessionState): SessionState {
   return {
     ...initialSessionState(),
-    sessionKey: prev.sessionKey, // keep key monotonic; open actions bump it
+    sessionKey: prev.sessionKey + 1,
   };
 }
 
@@ -78,8 +95,9 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         editingId: null,
         collectionName: "",
         tokens: [],
+        liveText: "",
         snapshot: { tokens: "[]", name: "" },
-        sessionKey: state.sessionKey + 1,
+        sessionKey: state.searchMode ? state.sessionKey + 1 : state.sessionKey,
         exitModalOpen: false,
         saveModalOpen: false,
       };
@@ -90,6 +108,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         editingId: action.id,
         collectionName: action.name,
         tokens: action.tokens,
+        liveText: "",
         snapshot: { tokens: serialize(action.tokens), name: action.name },
         sessionKey: state.sessionKey + 1,
         exitModalOpen: false,
@@ -99,6 +118,8 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       return { ...state, tokens: action.tokens };
     case "setName":
       return { ...state, collectionName: action.name };
+    case "setLiveText":
+      return { ...state, liveText: action.text };
     case "requestExit":
       return isDirty(state) ? { ...state, exitModalOpen: true } : closed(state);
     case "confirmExit":

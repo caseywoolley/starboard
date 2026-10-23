@@ -15,8 +15,14 @@ import {
   getFacetStructureVersion,
   invalidateLinkFacetIndexes,
   filtersUseRating,
+  upsertMany,
+  bulkLoad,
+  hydrateDomainFavicons,
+  domainFaviconsCollection,
   type LinkRecord,
 } from "@/lib/starboard-db";
+import { findParamByKey, paramToToken } from "@/lib/omnibar-parameters";
+import { compileTokens } from "@/lib/omnibar-compiler";
 
 function makeLink(id: string, overrides: Partial<LinkRecord> = {}): LinkRecord {
   return {
@@ -249,5 +255,75 @@ describe("bulkLoad reconciliation", () => {
       makeCollection("d", "D"),
     ]);
     expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["a", "d"]);
+  });
+
+  it("restores a record a staler snapshot evicted (localStorage → old IDB cache → fresh server)", () => {
+    hydrateCollections([makeCollection("new", "Just created")]);
+    hydrateCollections([]);
+    hydrateCollections([makeCollection("new", "Just created")]);
+    expect([...collectionsCollection.values()].map((c) => c.id)).toEqual(["new"]);
+  });
+});
+
+describe("upsertMany", () => {
+  beforeEach(() => {
+    initCollections();
+  });
+
+  const fav = (domain: string, faviconData: string | null = null) => ({
+    domain, userId: "local", faviconSource: "default" as const, faviconData, lastFetchedAt: null, updatedAt: "2026-01-01T00:00:00.000Z",
+  });
+
+  it("merges partial batches without evicting existing records", () => {
+    hydrateDomainFavicons([fav("a.com", "AAA"), fav("b.com", "BBB")]);
+    upsertMany(domainFaviconsCollection, [fav("c.com")]);
+    upsertMany(domainFaviconsCollection, [fav("d.com")]);
+    expect([...domainFaviconsCollection.keys()].sort()).toEqual(["a.com", "b.com", "c.com", "d.com"]);
+    expect(domainFaviconsCollection.get("a.com")?.faviconData).toBe("AAA");
+  });
+
+  it("bulkLoad still reconciles a full snapshot", () => {
+    hydrateDomainFavicons([fav("a.com"), fav("b.com")]);
+    bulkLoad(domainFaviconsCollection, [fav("b.com")]);
+    expect([...domainFaviconsCollection.keys()]).toEqual(["b.com"]);
+  });
+});
+
+describe("rating filters from typed numbers", () => {
+  const STARMARKS_RATING = { id: "def-sm-rating", name: "Starmarks Rating", type: "rating", color: null };
+  const typed = (value: string) => {
+    const token = paramToToken(findParamByKey("rating")!, value)!;
+    return compileTokens([token]).filters;
+  };
+  const ids = (value: string) => searchLinksRaw(typed(value), -1, 0).links.map((l) => l.id).sort();
+
+  beforeEach(() => {
+    initCollections();
+    invalidateLinkFacetIndexes();
+    hydrateLinks([makeLink("r1"), makeLink("r2"), makeLink("r3"), makeLink("r4")]);
+    hydrateFacets([STARMARKS_RATING]);
+    hydrateLinkFacets([
+      { id: "rf1", linkId: "r1", facetDefinitionId: "def-sm-rating", numericValue: 100, textContent: null },
+      { id: "rf2", linkId: "r2", facetDefinitionId: "def-sm-rating", numericValue: 80, textContent: null },
+      { id: "rf3", linkId: "r3", facetDefinitionId: "def-sm-rating", numericValue: 60, textContent: null },
+    ]);
+  });
+
+  it("matches ratings stored on an imported, differently named rating facet", () => {
+    expect(ids("5")).toEqual(["r1"]);
+    expect(ids("4+")).toEqual(["r1", "r2"]);
+    expect(ids("3-4")).toEqual(["r2", "r3"]);
+  });
+
+  it("treats unrated links as 0 stars and honors user overrides", () => {
+    expect(ids("0")).toEqual(["r4"]);
+    setRatingOverride("r4", 4);
+    expect(ids("4")).toEqual(["r2", "r4"]);
+    setRatingOverride("r4", 0);
+  });
+
+  it("reads legacy 0-100 bounds saved by older imports as stars", () => {
+    const filters = { ratingFilters: [{ facetName: "Starmarks Rating", min: 80, max: 100 }] };
+    expect(searchLinksRaw(filters as any, -1, 0).links.map((l) => l.id).sort()).toEqual(["r1", "r2"]);
   });
 });

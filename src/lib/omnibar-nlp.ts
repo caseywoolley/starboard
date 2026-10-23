@@ -64,6 +64,38 @@ export function parseDateExpression(
   // ── Handle common relative phrases explicitly so the result is always
   //    predictable regardless of chrono's locale quirks. ──────────────
 
+  const year = lower.match(/^(before|after|since|in|during)\s+(\d{4})$/);
+  if (year) {
+    const y = Number(year[2]);
+    switch (year[1]) {
+      case "before": return { before: `${y - 1}-12-31`, label: `before ${y}` };
+      case "after": return { after: `${y + 1}-01-01`, label: `after ${y}` };
+      case "since": return { after: `${y}-01-01`, label: `since ${y}` };
+      default: return { after: `${y}-01-01`, before: `${y}-12-31`, label: `in ${y}` };
+    }
+  }
+
+  const lastN = lower.match(/\b(?:past|last)\s+(\d+)\s+(day|week|month|year)s?\b/);
+  if (lastN) {
+    const n = Number(lastN[1]);
+    const days = n * { day: 1, week: 7, month: 30, year: 365 }[lastN[2] as "day" | "week" | "month" | "year"];
+    return { after: fmt(daysAgo(days)), label: `past ${n} ${lastN[2]}${n === 1 ? "" : "s"}` };
+  }
+
+  if (/\bthis\s+week\b/.test(lower)) {
+    const d = todayStart();
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return { after: fmt(d), label: "this week" };
+  }
+  if (/\bthis\s+month\b/.test(lower)) {
+    const d = todayStart();
+    d.setDate(1);
+    return { after: fmt(d), label: "this month" };
+  }
+  if (/\bthis\s+year\b/.test(lower)) {
+    return { after: `${new Date().getFullYear()}-01-01`, label: "this year" };
+  }
+
   if (/\b(past|last)\s+month\b/.test(lower) || /\blast\s+30\s+days\b/.test(lower)) {
     return { after: fmt(daysAgo(30)), label: "past month" };
   }

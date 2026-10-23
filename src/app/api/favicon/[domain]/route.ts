@@ -1,116 +1,130 @@
-import { db } from "@/lib/db";
-import { domainFavicons } from "@/db/schema";
+import { after } from "next/server";
 import { eq } from "drizzle-orm";
-import sharp from "sharp";
-import fs from "fs";
-import path from "path";
+import { db, initializeDatabase } from "@/lib/db";
+import { domainFavicons } from "@/db/schema";
+import { getAuthUserId } from "@/lib/current-user";
+import {
+  CACHE_CUSTOM,
+  CACHE_DEFAULT,
+  CACHE_FALLBACK,
+  fallbackFaviconPng,
+  googleFaviconUrl,
+  normalizeDomain,
+  toPng,
+} from "@/lib/favicon-core";
 
-const TEMP_USER_ID = "dev-user";
-const FAVICONS_DIR = path.join(process.cwd(), "data", "favicons");
+// This route is public (see src/proxy.ts) and must answer 200 image/png for
+// every request: a cold Neon, missing Clerk keys, or an unreachable Google
+// endpoint all degrade to the next source instead of erroring.
 
-function getDefaultPath(domain: string): string {
-  return path.join(FAVICONS_DIR, domain, "default.png");
+const DB_TIMEOUT_MS = 2500;
+const UPSTREAM_TIMEOUT_MS = 4000;
+
+type FaviconRow = typeof domainFavicons.$inferSelect;
+type Source = "custom" | "cache" | "google" | "fallback";
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timeout")), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
 }
 
-function getCustomPath(domain: string): string {
-  return path.join(FAVICONS_DIR, domain, "custom.png");
-}
-
-async function fetchAndCacheDefault(domain: string): Promise<{ buffer: Buffer | null; isFallback: boolean }> {
-  const url = `https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=64`;
-
-  let source: Buffer | null = null;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("fetch failed");
-    const arrayBuf = await res.arrayBuffer();
-    source = Buffer.from(arrayBuf);
-  } catch {
-    // No favicon available — the client renders a colored-letter placeholder.
-    return { buffer: null, isFallback: true };
-  }
-
-  let png: Buffer;
-  try {
-    png = await sharp(source).resize(64, 64).png().toBuffer();
-  } catch {
-    // Source wasn't a decodable image — treat as no favicon.
-    return { buffer: null, isFallback: true };
-  }
-
-  const base64 = png.toString("base64");
-
-  const dir = path.dirname(getDefaultPath(domain));
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(getDefaultPath(domain), png);
-
-  const now = new Date();
-  db.insert(domainFavicons)
-    .values({
-      domain,
-      userId: TEMP_USER_ID,
-      faviconSource: "default",
-      faviconData: base64,
-      lastFetchedAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: domainFavicons.domain,
-      set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
-    })
-    .run();
-
-  return { buffer: png, isFallback: false };
-}
-
-function serveImage(buffer: Buffer, isFallback = false): Response {
-  // When no real favicon exists, respond with a non-2xx status (no image body)
-  // so the client <img> fires onError and renders the colored-letter
-  // placeholder instead of an anchor glyph. A short TTL lets newly-available
-  // favicons get picked up on a later visit.
-  if (isFallback) {
-    return new Response(null, {
-      status: 404,
-      headers: {
-        "Cache-Control": "public, max-age=3600",
-        "X-Favicon-Fallback": "1",
-      },
-    });
-  }
-  return new Response(new Uint8Array(buffer), {
+function png(buf: Buffer, cacheControl: string, source: Source): Response {
+  return new Response(new Uint8Array(buf), {
+    status: 200,
     headers: {
       "Content-Type": "image/png",
-      // Real favicons: immutable for a year (manual changes cache-bust via ?v=N).
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Content-Length": String(buf.length),
+      "Cache-Control": cacheControl,
+      "X-Favicon-Source": source,
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
 
+async function readRecord(domain: string): Promise<FaviconRow | null> {
+  try {
+    return await withTimeout(
+      (async () => {
+        await initializeDatabase();
+        const rows = await db.select().from(domainFavicons).where(eq(domainFavicons.domain, domain)).execute();
+        return rows[0] ?? null;
+      })(),
+      DB_TIMEOUT_MS,
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function currentUserId(): Promise<string | null> {
+  try {
+    return await getAuthUserId();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchUpstream(domain: string): Promise<Buffer | null> {
+  try {
+    const res = await fetch(googleFaviconUrl(domain), { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    return await toPng(Buffer.from(await res.arrayBuffer()));
+  } catch {
+    return null;
+  }
+}
+
+async function persistDefault(domain: string, userId: string | null, data: Buffer) {
+  const base64 = data.toString("base64");
+  const now = new Date();
+  await initializeDatabase();
+  await db
+    .insert(domainFavicons)
+    .values({ domain, userId: userId ?? "system", faviconSource: "default", faviconData: base64, lastFetchedAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: domainFavicons.domain,
+      set: { faviconData: base64, lastFetchedAt: now, updatedAt: now },
+      // Never overwrite someone's custom upload with the Google default.
+      setWhere: eq(domainFavicons.faviconSource, "default"),
+    })
+    .execute();
+}
+
+function schedule(task: () => Promise<void>) {
+  const run = () => task().catch((e) => console.warn("[favicon] persist failed:", e));
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
 export async function GET(
-  request: Request,
+  _request: Request,
   { params }: { params: Promise<{ domain: string }> },
 ) {
-  const { domain } = await params;
+  const { domain: rawDomain } = await params;
+  const domain = normalizeDomain(rawDomain);
+  if (!domain) return png(fallbackFaviconPng(rawDomain), CACHE_FALLBACK, "fallback");
 
-  const record = db
-    .select()
-    .from(domainFavicons)
-    .where(eq(domainFavicons.domain, domain))
-    .get();
+  const [record, userId] = await Promise.all([readRecord(domain), currentUserId()]);
 
-  if (record?.faviconSource === "custom") {
-    const customPath = getCustomPath(domain);
-    if (fs.existsSync(customPath)) {
-      return serveImage(fs.readFileSync(customPath));
-    }
+  // A domain with a custom upload must never land in a shared cache — the same
+  // URL answers differently for its owner.
+  const hasCustom = record?.faviconSource === "custom";
+  const sharedCache = hasCustom ? CACHE_CUSTOM : CACHE_DEFAULT;
+
+  const stored = record?.faviconData ? await toPng(Buffer.from(record.faviconData, "base64")) : null;
+  if (stored) {
+    if (hasCustom && userId && record!.userId === userId) return png(stored, CACHE_CUSTOM, "custom");
+    if (!hasCustom) return png(stored, CACHE_DEFAULT, "cache");
   }
 
-  const defaultPath = getDefaultPath(domain);
-  if (fs.existsSync(defaultPath)) {
-    return serveImage(fs.readFileSync(defaultPath));
-  }
+  const fetched = await fetchUpstream(domain);
+  if (!fetched) return png(fallbackFaviconPng(domain), hasCustom ? CACHE_CUSTOM : CACHE_FALLBACK, "fallback");
 
-  const { buffer, isFallback } = await fetchAndCacheDefault(domain);
-  if (isFallback || !buffer) return serveImage(Buffer.alloc(0), true);
-  return serveImage(buffer, false);
+  if (!hasCustom) schedule(() => persistDefault(domain, userId, fetched));
+  return png(fetched, sharedCache, "google");
 }
