@@ -5,6 +5,7 @@ import { ImageIcon, XIcon, SunIcon, MoonIcon, ExternalLinkIcon, ImportIcon } fro
 import { BackgroundPicker, filledTrack, type BackgroundValue } from "@/components/background-picker";
 import type { GlassTheme } from "@/lib/glass-theme";
 import type { AppearanceScope } from "@/lib/dashboards";
+import { useIsNewTabContext } from "@/lib/embed-context";
 
 type GlassSettings = {
   theme: "glass-dark" | "glass-light";
@@ -47,6 +48,7 @@ export function SettingsPanel({
   onScopeChange,
   dashboardName = "this dashboard",
 }: SettingsPanelProps) {
+  const isNewTabContext = useIsNewTabContext();
   const hasChanges = original
     ? scope !== originalScope ||
       glass.theme !== original.glass.theme ||
@@ -234,20 +236,22 @@ export function SettingsPanel({
           <div>
             <h3 className="text-[11px] uppercase tracking-wider font-semibold mb-3" style={{ color: glassTheme.panelTextSecondary }}>Board</h3>
             <div className="space-y-2">
-              <button
-                type="button"
-                data-testid="open-in-new-tab"
-                onClick={handleOpenInNewTab}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer"
-                style={{
-                  borderColor: glassTheme.panelInputBorder,
-                  background: glassTheme.panelInputBg,
-                  color: glassTheme.panelText,
-                }}
-              >
-                <ExternalLinkIcon className="w-4 h-4 shrink-0" />
-                <span className="text-[12px] font-medium">Open in new tab</span>
-              </button>
+              {isNewTabContext && (
+                <button
+                  type="button"
+                  data-testid="open-in-new-tab"
+                  onClick={handleOpenInNewTab}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border transition-colors cursor-pointer"
+                  style={{
+                    borderColor: glassTheme.panelInputBorder,
+                    background: glassTheme.panelInputBg,
+                    color: glassTheme.panelText,
+                  }}
+                >
+                  <ExternalLinkIcon className="w-4 h-4 shrink-0" />
+                  <span className="text-[12px] font-medium">Open in new tab</span>
+                </button>
+              )}
               <a
                 href="/import"
                 data-testid="import-bookmarks"

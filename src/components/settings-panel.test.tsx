@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { SettingsPanel } from "@/components/settings-panel";
 import { getGlassTheme } from "@/lib/glass-theme";
+import { useIsNewTabContext } from "@/lib/embed-context";
+
+vi.mock("@/lib/embed-context", () => ({
+  useIsNewTabContext: vi.fn(),
+}));
+
+const mockedUseIsNewTabContext = vi.mocked(useIsNewTabContext);
 
 const GLASS = getGlassTheme({ isLight: false, opacity: 0.75, blur: 20, shadow: 0.3 });
 
@@ -28,6 +35,10 @@ function renderPanel() {
   );
 }
 
+beforeEach(() => {
+  mockedUseIsNewTabContext.mockReturnValue(true);
+});
+
 afterEach(() => cleanup());
 
 describe("settings panel", () => {
@@ -48,5 +59,13 @@ describe("settings panel", () => {
     renderPanel();
     const link = screen.getByTestId("import-bookmarks");
     expect(link.getAttribute("href")).toBe("/import");
+  });
+
+  it("hides the open in new tab button outside a new-tab context", () => {
+    mockedUseIsNewTabContext.mockReturnValue(false);
+    renderPanel();
+
+    expect(screen.queryByTestId("open-in-new-tab")).toBeNull();
+    expect(screen.getByTestId("import-bookmarks")).toBeTruthy();
   });
 });
