@@ -1,15 +1,14 @@
 "use client";
 
-import { memo, useRef, useState, useEffect, useCallback, useMemo } from "react";
+import { memo, useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import type { DisplaySettings, FilterRules } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
-import { gridRowPitch, LinkFlow } from "@/components/link-flow";
-import { columnsFor, layoutFromDisplay } from "@/lib/link-layout";
+import { LinkFlow } from "@/components/link-flow";
+import { layoutFromDisplay } from "@/lib/link-layout";
 import {
   CARD_HEADER_HEIGHT,
   cardLinkPadding,
   DEFAULT_DENSITY,
-  fitWholeRows,
   linkGap,
   normalizeDensity,
   type Density,
@@ -152,28 +151,45 @@ export const CollectionCard = memo(function CollectionCard({
   );
   const leadSize = layout.lead?.size ?? 16;
 
-  // Tile grids with text are content-sized by link-flow, so their rows are only
-  // as tall as the tallest tile in each row. Use the same per-row measure the
-  // flow renders with, then fit the viewport to those real row boundaries.
-  const rowHeights = useMemo(() => {
-    if (layout.flow !== "grid") return layout.height;
-    const columns = columnsFor(layout, flowWidth, gap);
-    const columnWidth = columns > 0 ? (flowWidth - gap * (columns - 1)) / columns : layout.minWidth;
-    const heights: number[] = [];
-    let total = padding;
-    for (let start = 0; start < previewLinks.length; start += columns) {
-      const height = gridRowPitch(layout, previewLinks.slice(start, start + columns), columnWidth, gap);
-      heights.push(height);
-      total += height;
-      if (total > contentHeight) break;
-    }
-    return heights.length > 0 ? heights : layout.height;
-  }, [layout, flowWidth, gap, padding, previewLinks, contentHeight]);
+  // Clip the card viewport to the last fully rendered row. Rows in tile grids
+  // are content-sized and can differ in height, so compute nothing: measure the
+  // real DOM items and stop at the last one whose bottom still fits.
+  const [linkViewportHeight, setLinkViewportHeight] = useState(0);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const container = contentRef.current;
 
-  const wholeRows = layout.flow === "columns" || rowHeights == null
-    ? null
-    : fitWholeRows(contentHeight, rowHeights, gap, isList ? 0 : padding);
-  const linkViewportHeight = wholeRows ? wholeRows.height : contentHeight;
+    const measure = () => {
+      const available = container?.clientHeight ?? 0;
+      if (available <= 0) return;
+      if (layout.flow === "columns") {
+        setLinkViewportHeight((prev) => (prev === available ? prev : available));
+        return;
+      }
+      const scrollerRect = scroller.getBoundingClientRect();
+      // Origin of the scroll content (scrollTop shifts the visible rect).
+      const originTop = scrollerRect.top - scroller.scrollTop;
+      let lastBottom = 0;
+      scroller.querySelectorAll<HTMLElement>("[data-link-item]").forEach((item) => {
+        const rect = item.getBoundingClientRect();
+        if (rect.height <= 0) return;
+        const bottom = rect.bottom - originTop;
+        if (bottom <= available + 0.5 && bottom > lastBottom) lastBottom = bottom;
+      });
+      // Item positions already include the flow's leading padding; the trailing
+      // gap belongs to the next row, so the last item's bottom is the cut line.
+      const next = lastBottom > 0 ? Math.min(available, lastBottom) : available;
+      setLinkViewportHeight((prev) => (Math.abs(prev - next) < 0.5 ? prev : next));
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    if (container) ro.observe(container);
+    scroller.querySelectorAll<HTMLElement>("[data-link-item]").forEach((item) => ro.observe(item));
+    return () => ro.disconnect();
+  }, [layout, previewLinks.length, contentHeight, contentWidth, densityLevel, isList]);
 
   const shimmerGradient = isLight
     ? "linear-gradient(90deg, rgba(0,0,0,0.04) 25%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.04) 75%)"
