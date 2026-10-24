@@ -94,19 +94,40 @@ export function linkPitch(itemHeight: number, gap: number): number {
 /**
  * Largest whole number of link rows that fits in `available` px.
  *
- * `leadingPadding` is the flow's top padding (card view); each virtualized row
- * is itself `itemHeight + gap` tall, so `height` is always a whole-row
- * boundary. The leftover stays empty below the clipped viewport.
+ * `itemHeight` is either one pitch for every row (fixed-height flows) or the
+ * actual height of each row in order (content-sized tile grids, where rows can
+ * differ). `leadingPadding` is the flow's top padding (card view); each
+ * virtualized row is itself `itemHeight + gap` tall, so `height` is always a
+ * whole-row boundary. The leftover stays empty below the clipped viewport.
+ *
+ * For a row list, `pitch` is the last included row's pitch (the first row's
+ * when none fit).
  */
 export function fitWholeRows(
   available: number,
-  itemHeight: number,
+  itemHeight: number | readonly number[],
   gap: number,
   leadingPadding = 0,
 ): { rows: number; height: number; pitch: number } {
   const budget = Math.floor(Math.max(0, available) / GRID_UNIT) * GRID_UNIT;
-  const pitch = linkPitch(itemHeight, gap);
   const lead = Math.min(Math.max(0, leadingPadding), budget);
+  const heights = Array.isArray(itemHeight) ? (itemHeight as readonly number[]) : null;
+
+  if (heights) {
+    let rows = 0;
+    let height = lead;
+    let pitch = heights.length > 0 ? linkPitch(heights[0], gap) : linkPitch(0, gap);
+    for (const rowHeight of heights) {
+      const rowPitch = linkPitch(rowHeight, gap);
+      if (height + rowPitch > budget) break;
+      height += rowPitch;
+      pitch = rowPitch;
+      rows++;
+    }
+    return { rows, height, pitch };
+  }
+
+  const pitch = linkPitch(itemHeight as number, gap);
   const rows = Math.floor(Math.max(0, budget - lead) / pitch);
   return { rows, height: lead + rows * pitch, pitch };
 }

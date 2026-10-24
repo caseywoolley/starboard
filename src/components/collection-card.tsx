@@ -3,8 +3,8 @@
 import { memo, useRef, useState, useEffect, useCallback, useMemo } from "react";
 import type { DisplaySettings, FilterRules } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
-import { LinkFlow } from "@/components/link-flow";
-import { layoutFromDisplay } from "@/lib/link-layout";
+import { gridRowPitch, LinkFlow } from "@/components/link-flow";
+import { columnsFor, layoutFromDisplay } from "@/lib/link-layout";
 import {
   CARD_HEADER_HEIGHT,
   cardLinkPadding,
@@ -151,9 +151,28 @@ export const CollectionCard = memo(function CollectionCard({
     [ds, flowWidth, gap, densityLevel],
   );
   const leadSize = layout.lead?.size ?? 16;
-  const wholeRows = layout.flow === "columns" || layout.height == null
+
+  // Tile grids with text are content-sized by link-flow, so their rows are only
+  // as tall as the tallest tile in each row. Use the same per-row measure the
+  // flow renders with, then fit the viewport to those real row boundaries.
+  const rowHeights = useMemo(() => {
+    if (layout.flow !== "grid") return layout.height;
+    const columns = columnsFor(layout, flowWidth, gap);
+    const columnWidth = columns > 0 ? (flowWidth - gap * (columns - 1)) / columns : layout.minWidth;
+    const heights: number[] = [];
+    let total = padding;
+    for (let start = 0; start < previewLinks.length; start += columns) {
+      const height = gridRowPitch(layout, previewLinks.slice(start, start + columns), columnWidth, gap);
+      heights.push(height);
+      total += height;
+      if (total > contentHeight) break;
+    }
+    return heights.length > 0 ? heights : layout.height;
+  }, [layout, flowWidth, gap, padding, previewLinks, contentHeight]);
+
+  const wholeRows = layout.flow === "columns" || rowHeights == null
     ? null
-    : fitWholeRows(contentHeight, layout.height, gap, isList ? 0 : padding);
+    : fitWholeRows(contentHeight, rowHeights, gap, isList ? 0 : padding);
   const linkViewportHeight = wholeRows ? wholeRows.height : contentHeight;
 
   const shimmerGradient = isLight

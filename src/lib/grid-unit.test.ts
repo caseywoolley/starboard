@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   ALL_FIELDS,
+  columnsFor,
+  estimateTileHeight,
   resolveLinkLayout,
   type LinkView,
 } from "./link-layout";
@@ -107,5 +109,42 @@ describe("unified grid unit", () => {
     expect(fit.rows).toBeGreaterThan(0);
     expect(fit.height).toBe(padding + fit.rows * (layout.height! + gap));
     expect(437 - fit.height).toBeLessThan(layout.height! + gap);
+  });
+
+  it("fits whole rows on the real content-sized pitches of a multi-column lg tile grid", () => {
+    const density = 2;
+    const gap = linkGap(density);
+    const padding = cardLinkPadding(density);
+    const width = 900;
+    const layout = resolveLinkLayout(["favicon", "title", "tags"], "card", "lg", { width, gap, density });
+    expect(layout.kind).toBe("text");
+    expect(layout.flow).toBe("grid");
+
+    const columns = columnsFor(layout, width, gap);
+    expect(columns).toBeGreaterThan(1);
+    const columnWidth = (width - gap * (columns - 1)) / columns;
+    const contents = Array.from({ length: 12 }, (_, i) => ({
+      title: i === 4 ? "A considerably longer title that wraps onto another line" : `Link ${i}`,
+      tagCount: 1 + (i % 4),
+    }));
+    const tileHeights = contents.map((content) => estimateTileHeight(layout, content, columnWidth));
+    const rowHeights: number[] = [];
+    for (let i = 0; i < tileHeights.length; i += columns) {
+      rowHeights.push(Math.max(...tileHeights.slice(i, i + columns)));
+    }
+
+    // Content-sized rows are shorter than the fixed clamp height for short titles.
+    expect(rowHeights.some((height) => height < layout.height!)).toBe(true);
+    expect(rowHeights.some((height) => height === layout.height!)).toBe(true);
+
+    const available = padding + rowHeights[0] + gap + rowHeights[1] + gap + Math.floor(rowHeights[2] / 2);
+    const fit = fitWholeRows(available, rowHeights, gap, padding);
+    const actualBoundary = padding + rowHeights.slice(0, 2).reduce((height, row) => height + linkPitch(row, gap), 0);
+
+    expect(fit.rows).toBe(2);
+    expect(fit.height).toBe(actualBoundary);
+    expect(fit.height + linkPitch(rowHeights[2], gap)).toBeGreaterThan(available);
+    // Using the fixed layout height would put the viewport inside the next row.
+    expect(fitWholeRows(available, layout.height!, gap, padding).height).not.toBe(actualBoundary);
   });
 });

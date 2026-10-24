@@ -30,6 +30,32 @@ type LinkFlowProps = {
 
 const MASONRY_BATCH = 120;
 
+/** Height of one grid row: its tallest content-sized tile, or the fixed item height. */
+export function gridRowHeight(layout: LinkLayout, rowLinks: LinkRecord[], columnWidth: number): number {
+  if (layout.flow !== "grid" || layout.kind !== "text") return layout.height ?? 0;
+  let height = 0;
+  for (const link of rowLinks) {
+    height = Math.max(height, estimateTileHeight(layout, {
+      title: link.title,
+      url: link.url,
+      description: link.description,
+      tagCount: getLinkTagCount(link.id),
+    }, columnWidth));
+  }
+  return height;
+}
+
+/** Distance from one grid row's top to the next, matching how rows are positioned here. */
+export function gridRowPitch(
+  layout: LinkLayout,
+  rowLinks: LinkRecord[],
+  columnWidth: number,
+  gap: number,
+  chrome = 0,
+): number {
+  return gridRowHeight(layout, rowLinks, columnWidth) + chrome + gap;
+}
+
 export const LinkFlow = memo(function LinkFlow(props: LinkFlowProps) {
   if (props.layout.flow === "columns") return <MasonryFlow {...props} />;
   return <VirtualFlow {...props} />;
@@ -61,13 +87,15 @@ function VirtualFlow(props: LinkFlowProps) {
   const columnWidth = columns > 0 ? (width - gap * (columns - 1)) / columns : layout.minWidth;
 
   const estimateRow = useCallback((index: number) => {
-    if (!contentSized) return step;
-    let h = 0;
-    for (const l of links.slice(index * columns, index * columns + columns)) {
-      h = Math.max(h, estimateTileHeight(layout, { title: l.title, url: l.url, description: l.description, tagCount: getLinkTagCount(l.id) }, columnWidth));
-    }
-    return h + chrome + gap;
-  }, [contentSized, step, links, columns, layout, columnWidth, chrome, gap]);
+    if (isRows) return step;
+    return gridRowPitch(
+      layout,
+      links.slice(index * columns, index * columns + columns),
+      columnWidth,
+      gap,
+      chrome,
+    );
+  }, [isRows, step, links, columns, layout, columnWidth, gap, chrome]);
 
   const virtualizer = useVirtualizer({
     count: Math.ceil(links.length / columns),
