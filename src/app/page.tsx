@@ -19,7 +19,8 @@ import { useAppearanceDraftSync } from "@/hooks/use-appearance-draft-sync";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
-import { CollectionGrid, GRID_MARGIN, type DragPoint } from "@/components/collection-grid";
+import { CollectionGrid, type DragPoint } from "@/components/collection-grid";
+import { DEFAULT_DENSITY, normalizeDensity, TOP_BAR_HEIGHT, GRID_UNIT, type Density } from "@/lib/grid-unit";
 import { resolveBoardShortcut, resolveDashboardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -232,6 +233,9 @@ export default function Home() {
     backgroundTintStrength: 0,      // 0-100 color wash over the image
   });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
+  const [pendingDensity, setPendingDensity] = useState<Density>(DEFAULT_DENSITY);
+  const [originalDensity, setOriginalDensity] = useState<Density>(DEFAULT_DENSITY);
+  const density = normalizeDensity(settingsData?.density);
   // Appearance edits apply to every dashboard ("global") or only the active one.
   const activeDashboard = useMemo(() => dashboards.find((d) => d.id === activeDashboardId), [dashboards, activeDashboardId]);
   const [appearanceScope, setAppearanceScope] = useState<AppearanceScope>("global");
@@ -251,7 +255,9 @@ export default function Home() {
     setAppearanceScope(scope);
     setOriginalScope(scope);
     setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
-  }, [activeDashboard, pendingGlass, pendingBg]);
+    setPendingDensity(density);
+    setOriginalDensity(density);
+  }, [activeDashboard, pendingGlass, pendingBg, density]);
   const changeAppearanceScope = useCallback((scope: AppearanceScope) => {
     setAppearanceScope(scope);
     // Switching to "all dashboards" previews the global look; a new page override starts from the current look.
@@ -386,22 +392,9 @@ export default function Home() {
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
 
-  // A page is always PAGE_COLS × PAGE_ROWS cells stretched to the viewport, so it never scrolls.
+  // A page is a fixed PAGE_COLS × PAGE_ROWS grid. Card rows use the shared
+  // grid unit instead of stretching to the viewport, so spacing stays even.
   const gridCols = PAGE_COLS;
-  const pageRef = useRef<HTMLDivElement>(null);
-  const [pageHeight, setPageHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = pageRef.current;
-    if (!el) return;
-    const update = () => { if (el.clientHeight > 0) setPageHeight(el.clientHeight); };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [collections.length === 0]);
-  const rowHeight = pageHeight > 0
-    ? Math.max(20, (pageHeight - GRID_MARGIN * (PAGE_ROWS - 1)) / PAGE_ROWS)
-    : 48;
 
   // Sync stored settings + apply the appearance. Guarded by
   // useAppearanceDraftSync: while the settings panel is open, background
@@ -651,6 +644,9 @@ export default function Home() {
           ref={headerRef}
           className="fixed top-0 left-0 right-0 z-20 flex items-center gap-x-4 gap-y-3 px-5 py-3 mx-4 mt-4 sm:px-8 sm:mx-6"
           style={{ 
+            minHeight: TOP_BAR_HEIGHT,
+            paddingTop: GRID_UNIT * 2,
+            paddingBottom: GRID_UNIT * 2,
             textShadow: "0 1px 3px rgba(0,0,0,0.5)",
             isolation: "isolate",
             transform: "translateZ(0)"
@@ -875,8 +871,8 @@ export default function Home() {
             </div>
           </main>
         ) : (
-          <main data-testid="dashboard-main" className={`sb-view-fade flex-1 min-h-0 px-8 pb-6 overflow-hidden`} ref={containerRef}>
-           <div ref={pageRef} className="h-full" data-testid="dashboard-page">
+          <main data-testid="dashboard-main" className={`sb-view-fade flex-1 min-h-0 px-8 pb-6 overflow-y-auto custom-scrollbar`} ref={containerRef}>
+           <div className="h-full" data-testid="dashboard-page">
             <CollectionGrid
               collections={collections}
               onEdit={handleEditCollection}
@@ -884,7 +880,6 @@ export default function Home() {
               glass={glass}
               gridWidth={gridWidth}
               gridCols={gridCols}
-              rowHeight={rowHeight}
               maxRows={PAGE_ROWS}
               collectionLayouts={collectionLayouts}
               saveLayoutDebounced={saveLayoutDebounced}
@@ -897,6 +892,7 @@ export default function Home() {
               onDisplayChange={handleCardDisplayChange}
               onDuplicate={handleDuplicateCollection}
               onRename={handleRenameCollection}
+              density={density}
             />
            </div>
           </main>
@@ -919,10 +915,14 @@ export default function Home() {
                 backgroundTintColor: pendingBg.backgroundTintColor,
                 backgroundTintStrength: pendingBg.backgroundTintStrength,
               };
-              saveSettings(appearanceSavePayload(appearanceScope, appearance, dashboards, activeDashboardId));
+              saveSettings({
+                ...appearanceSavePayload(appearanceScope, appearance, dashboards, activeDashboardId),
+                density: pendingDensity,
+              });
             }
           setShowSettings(false);
           setOriginalSettings(null);
+          setOriginalDensity(pendingDensity);
         }}
         onOpen={openSettings}
         scope={appearanceScope}
@@ -935,6 +935,9 @@ export default function Home() {
         original={originalSettings}
         bg={pendingBg}
         onChangeBg={(partial) => setPendingBg((p) => ({ ...p, ...partial }))}
+        density={pendingDensity}
+        originalDensity={originalDensity}
+        onChangeDensity={setPendingDensity}
       />}
 
       {/* Link edit panel */}

@@ -65,6 +65,7 @@ export type SettingsRecord = {
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  density?: number;
   dashboards?: Dashboard[] | null;
   /** Present on server rows; local synthetic rows may omit it. */
   updatedAt?: string;

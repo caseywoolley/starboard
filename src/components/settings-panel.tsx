@@ -6,6 +6,7 @@ import { BackgroundPicker, filledTrack, type BackgroundValue } from "@/component
 import type { GlassTheme } from "@/lib/glass-theme";
 import type { AppearanceScope } from "@/lib/dashboards";
 import { useIsNewTabContext } from "@/lib/embed-context";
+import { DENSITY_LEVELS, densityLabel, type Density } from "@/lib/grid-unit";
 
 type GlassSettings = {
   theme: "glass-dark" | "glass-light";
@@ -31,6 +32,9 @@ type SettingsPanelProps = {
   originalScope?: AppearanceScope;
   onScopeChange?: (scope: AppearanceScope) => void;
   dashboardName?: string;
+  density?: Density;
+  originalDensity?: Density;
+  onChangeDensity?: (density: Density) => void;
 };
 
 export function SettingsPanel({
@@ -47,6 +51,9 @@ export function SettingsPanel({
   originalScope = "global",
   onScopeChange,
   dashboardName = "this dashboard",
+  density = 2,
+  originalDensity = 2,
+  onChangeDensity,
 }: SettingsPanelProps) {
   const isNewTabContext = useIsNewTabContext();
   const hasChanges = original
@@ -55,6 +62,7 @@ export function SettingsPanel({
       glass.opacity !== original.glass.opacity ||
       glass.blur !== original.glass.blur ||
       glass.shadow !== original.glass.shadow ||
+      density !== originalDensity ||
       (Object.keys(bg) as Array<keyof BgSettings>).some((k) => bg[k] !== original.bg[k])
     : false;
 
@@ -63,6 +71,7 @@ export function SettingsPanel({
       if (scope !== originalScope) onScopeChange?.(originalScope);
       onChangeGlass({ theme: original.glass.theme, opacity: original.glass.opacity, blur: original.glass.blur, shadow: original.glass.shadow });
       onChangeBg({ ...original.bg });
+      onChangeDensity?.(originalDensity);
     }
   }
 
@@ -230,6 +239,35 @@ export function SettingsPanel({
                 background: filledTrack(glassTheme, (glass.shadow / 100)),
               }}
             />
+          </div>
+
+          {/* Density */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-[11px] uppercase tracking-wider font-semibold" style={{ color: glassTheme.panelTextSecondary }}>Density</h3>
+              <span className="text-[11px] tabular-nums" style={{ color: glassTheme.panelTextSecondary }}>{densityLabel(density)}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={DENSITY_LEVELS.length - 1}
+              step={1}
+              value={density}
+              data-testid="density-control"
+              aria-label="Density"
+              onChange={(e) => onChangeDensity?.(Number(e.target.value) as Density)}
+              className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+              style={{
+                background: filledTrack(glassTheme, density / (DENSITY_LEVELS.length - 1)),
+              }}
+            />
+            <div className="flex justify-between mt-1.5">
+              <span className="text-[10px]" style={{ color: glassTheme.panelTextMuted }}>Loose</span>
+              <span className="text-[10px]" style={{ color: glassTheme.panelTextMuted }}>Nearly touching</span>
+            </div>
+            <p className="text-[10px] mt-1.5" style={{ color: glassTheme.panelTextMuted }}>
+              Scales gaps between cards and links. Type size stays the same.
+            </p>
           </div>
 
           {/* Board section: open this board in another tab, or pull in bookmarks */}

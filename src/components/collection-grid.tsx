@@ -10,6 +10,7 @@ import {
 import { absoluteStrategy } from "react-grid-layout/core";
 import { CollectionCard } from "@/components/collection-card";
 import { reflowLayout } from "@/lib/grid-reflow";
+import { CARD_ROW_HEIGHT, cardGridGap, DEFAULT_DENSITY, normalizeDensity, type Density } from "@/lib/grid-unit";
 import type { GlassTheme } from "@/lib/glass-theme";
 import {
   searchLinksRaw,
@@ -36,7 +37,7 @@ type CardEntry = {
 export const GRID_MARGIN = 16;
 export const COL_UNIT = 64;
 export const REFERENCE_COLS = 24;
-export const ROW_HEIGHT = 80;
+export const ROW_HEIGHT = CARD_ROW_HEIGHT;
 
 /**
  * No auto-compaction: cards stay where they're dropped, but while a card is
@@ -117,6 +118,7 @@ export const CollectionGrid = memo(function CollectionGrid({
   onDisplayChange,
   onDuplicate,
   onRename,
+  density = DEFAULT_DENSITY,
 }: {
   /** Pointer position while a card is dragged (for dashboard-tab drop targets). */
   onCardDrag?: (id: string, point: DragPoint) => void;
@@ -126,6 +128,8 @@ export const CollectionGrid = memo(function CollectionGrid({
   onDuplicate?: (id: string) => void;
   /** Commits a renamed collection. */
   onRename?: (id: string, name: string) => void;
+  /** Spacing density (5 steps, 2 = balanced). */
+  density?: Density;
   collections: any[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -146,6 +150,7 @@ export const CollectionGrid = memo(function CollectionGrid({
   // so load every matching link to keep the card scrollable through its full
   // content. -1 means "unlimited" in searchLinksRaw.
   const PREVIEW_LIMIT = -1;
+  const gridMargin = cardGridGap(normalizeDensity(density));
 
   // The reflow compactor reflows from the layout captured at drag/resize start.
   // `activeIdRef` is set while a drag/resize is in flight and cleared only after
@@ -242,7 +247,7 @@ export const CollectionGrid = memo(function CollectionGrid({
         cols: gridCols,
         rowHeight,
         maxRows,
-        margin: [GRID_MARGIN, GRID_MARGIN],
+        margin: [gridMargin, gridMargin],
         containerPadding: [0, 0],
       }}
       dragConfig={{ handle: ".collection-drag-handle", cancel: ".collection-no-drag" }}
@@ -308,6 +313,7 @@ export const CollectionGrid = memo(function CollectionGrid({
               onDisplayChange={onDisplayChange}
               onDuplicate={onDuplicate}
               onRename={onRename}
+              density={normalizeDensity(density)}
             />
         </div>
       ))}

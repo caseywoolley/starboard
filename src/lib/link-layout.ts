@@ -1,5 +1,12 @@
 import type { DisplaySettings } from "@/types";
 import { getSize } from "@/types";
+import {
+  DEFAULT_DENSITY,
+  quantizeUnit,
+  scaledLinkScale,
+  type Density,
+  type LinkSize,
+} from "@/lib/grid-unit";
 
 /**
  * Link-item layout rules.
@@ -52,7 +59,7 @@ export type LinkField =
 export type TextField = "title" | "url" | "description";
 export type MetaField = "rating" | "added" | "visited" | "visits" | "source";
 export type LinkView = "row" | "card" | "masonry";
-export type LinkSize = "sm" | "md" | "lg";
+export type { LinkSize } from "@/lib/grid-unit";
 export type LayoutKind = "text" | "meta" | "glyph";
 export type LayoutFlow = "rows" | "grid" | "columns";
 export type MetaPlacement = "trailing" | "below" | "inline" | "footer" | "stack";
@@ -112,13 +119,10 @@ export type LayoutOptions = {
   width?: number;
   /** Gap between tiles in the container. */
   gap?: number;
+  /** Spacing density (5 steps, 2 = balanced). */
+  density?: Density;
 };
 
-const SCALE = {
-  sm: { title: 12, body: 10, meta: 9, chip: 9, star: 15, starGap: 1.5, padV: 6, padH: 10, gap: 4, rowLead: 16, inlineLead: 16, stackLead: 28, glyphLead: 24 },
-  md: { title: 13, body: 11, meta: 10, chip: 9, star: 18, starGap: 2, padV: 8, padH: 12, gap: 6, rowLead: 20, inlineLead: 20, stackLead: 36, glyphLead: 36 },
-  lg: { title: 15, body: 12, meta: 11, chip: 10, star: 22, starGap: 2.5, padV: 10, padH: 14, gap: 8, rowLead: 28, inlineLead: 24, stackLead: 48, glyphLead: 56 },
-} as const;
 
 /** Line budget per text slot: [row, card, masonry]. */
 const LINES: Record<TextField, Record<LinkSize, [number, number, number]>> = {
@@ -207,7 +211,7 @@ export function resolveLinkLayout(input: Iterable<LinkField>, view: LinkView, si
   const set = new Set(input);
   if (set.size === 0) set.add("favicon"); // R1
   const fields = ALL_FIELDS.filter((f) => set.has(f));
-  const s = SCALE[size];
+  const s = scaledLinkScale(size, opts.density ?? DEFAULT_DENSITY);
 
   const textFields = TEXT_ORDER.filter((f) => set.has(f));
   const metaFields = META_ORDER.filter((f) => set.has(f));
@@ -361,7 +365,7 @@ export function measureHeight(layout: LinkLayout, linesUsed?: Partial<Record<Tex
       ? Math.max(meta.fields.includes("rating") ? metrics.star : 0, chips ? metrics.chipLine : 0) + Math.round(metrics.gap / 2) + metrics.metaLine
       : factsLine;
     const content = below ? stack + Math.round(metrics.gap / 2) + belowH : Math.max(stack, factsLine);
-    return Math.ceil(metrics.padV * 2 + Math.max(lead?.size ?? 0, content));
+    return quantizeUnit(Math.ceil(metrics.padV * 2 + Math.max(lead?.size ?? 0, content)));
   }
 
   const sections: number[] = [];
@@ -391,7 +395,7 @@ export function measureHeight(layout: LinkLayout, linesUsed?: Partial<Record<Tex
     if (chips) sections.push(metrics.chipLine);
   }
   const gaps = Math.max(0, sections.length - 1) * metrics.gap;
-  return Math.ceil(metrics.padV * 2 + sections.reduce((a, b) => a + b, 0) + gaps + 2);
+  return quantizeUnit(Math.ceil(metrics.padV * 2 + sections.reduce((a, b) => a + b, 0) + gaps + 2));
 }
 
 function measureMinWidth(layout: LinkLayout, metaFields: MetaField[], hasChips: boolean): number {

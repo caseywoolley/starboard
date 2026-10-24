@@ -194,6 +194,8 @@ export const userSettings = pgTable(
     glassOpacity: integer("glass_opacity").notNull().default(75),
     glassBlur: integer("glass_blur").notNull().default(20),
     glassShadow: integer("glass_shadow").notNull().default(30),
+    /** Spacing density: 0 = Loose … 4 = Nearly touching. */
+    density: integer("density").notNull().default(2),
     /** Ordered dashboard pages [{ id, name }]; null until the legacy board is migrated. */
     dashboards: jsonb("dashboards"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })

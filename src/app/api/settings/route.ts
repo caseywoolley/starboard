@@ -73,6 +73,7 @@ export async function PATCH(request: NextRequest) {
       "glassOpacity",
       "glassBlur",
       "glassShadow",
+      "density",
       "dashboards",
     ] as const;
 

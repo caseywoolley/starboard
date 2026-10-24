@@ -96,6 +96,7 @@ export type SettingsData = {
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  density?: number;
   dashboards?: Dashboard[] | null;
 };
 
@@ -147,6 +148,7 @@ function settingsToData(s: SettingsRecord | null): SettingsData | null {
     glassOpacity: s.glassOpacity,
     glassBlur: s.glassBlur,
     glassShadow: s.glassShadow,
+    density: s.density ?? 2,
     dashboards: s.dashboards ?? null,
   };
 }
@@ -162,6 +164,7 @@ function isDefaultSettings(s: any): boolean {
     (s.glassOpacity ?? 75) === 75 &&
     (s.glassBlur ?? 20) === 20 &&
     (s.glassShadow ?? 30) === 30 &&
+    (s.density ?? 2) === 2 &&
     (s.backgroundOverlayOpacity ?? 0) === 0 &&
     (s.backgroundBlur ?? 0) === 0 &&
     (s.backgroundTintStrength ?? 0) === 0 &&
@@ -678,6 +681,7 @@ export function StarboardProvider({ children }: { children: ReactNode }) {
       glassOpacity: s.glassOpacity ?? 75,
       glassBlur: s.glassBlur ?? 20,
       glassShadow: s.glassShadow ?? 30,
+      density: s.density ?? 2,
     };
     const res = await fetch("/api/settings", {
       method: "PATCH",

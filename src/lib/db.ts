@@ -164,6 +164,7 @@ export const bootstrapStatements: string[] = [
     glass_opacity INTEGER NOT NULL DEFAULT 75,
     glass_blur INTEGER NOT NULL DEFAULT 20,
     glass_shadow INTEGER NOT NULL DEFAULT 30,
+    density INTEGER NOT NULL DEFAULT 2,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
@@ -270,6 +271,7 @@ export const bootstrapStatements: string[] = [
   'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS glass_opacity INTEGER NOT NULL DEFAULT 75',
   'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS glass_blur INTEGER NOT NULL DEFAULT 20',
   'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS glass_shadow INTEGER NOT NULL DEFAULT 30',
+  'ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS density INTEGER NOT NULL DEFAULT 2',
   'ALTER TABLE domain_favicons ADD COLUMN IF NOT EXISTS favicon_source TEXT NOT NULL DEFAULT \'default\'',
   'ALTER TABLE domain_favicons ADD COLUMN IF NOT EXISTS favicon_data TEXT',
   'ALTER TABLE domain_favicons ADD COLUMN IF NOT EXISTS last_fetched_at TIMESTAMPTZ',

@@ -5,6 +5,15 @@ import type { DisplaySettings, FilterRules } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
 import { LinkFlow } from "@/components/link-flow";
 import { layoutFromDisplay } from "@/lib/link-layout";
+import {
+  CARD_HEADER_HEIGHT,
+  cardLinkPadding,
+  DEFAULT_DENSITY,
+  fitWholeRows,
+  linkGap,
+  normalizeDensity,
+  type Density,
+} from "@/lib/grid-unit";
 import { OmnibarDisplayControls, CompactDisplayMenu } from "@/components/omnibar/omnibar-display-controls";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 
@@ -35,11 +44,14 @@ export const CollectionCard = memo(function CollectionCard({
   onDisplayChange,
   onDuplicate,
   onRename,
+  density = DEFAULT_DENSITY,
 }: {
   onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
   onDuplicate?: (id: string) => void;
   /** Commits a renamed collection (double-click on the title). */
   onRename?: (id: string, name: string) => void;
+  /** Spacing density (5 steps, 2 = balanced). */
+  density?: Density;
   collection: CollectionData;
   onEdit: (id: string) => void;
   onDelete?: (id: string) => void;
@@ -56,6 +68,7 @@ export const CollectionCard = memo(function CollectionCard({
   onLinkContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
 }) {
   const previewLinks = links;
+  const densityLevel = normalizeDensity(density);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const closeConfirm = useCallback(() => setConfirmDelete(false), []);
   const totalCount = totalCountProp ?? links.length;
@@ -101,8 +114,10 @@ export const CollectionCard = memo(function CollectionCard({
   const displayTotal = totalCount;
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const getScrollElement = useCallback(() => scrollRef.current, []);
   const [contentWidth, setContentWidth] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -116,11 +131,30 @@ export const CollectionCard = memo(function CollectionCard({
     return () => ro.disconnect();
   }, []);
 
-  const gap = isList ? 0 : 6;
-  const padding = isList ? 0 : 8;
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    // The available box is the card minus its header; its height is a whole
+    // multiple of the grid unit only after snapping, so measure it directly.
+    const update = () => { if (el.clientHeight > 0) setContentHeight(el.clientHeight); };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const gap = isList ? 0 : linkGap(densityLevel);
+  const padding = isList ? 0 : cardLinkPadding(densityLevel);
   const flowWidth = Math.max(0, contentWidth - padding * 2);
-  const layout = useMemo(() => layoutFromDisplay(ds, { width: flowWidth || undefined, gap }), [ds, flowWidth, gap]);
+  const layout = useMemo(
+    () => layoutFromDisplay(ds, { width: flowWidth || undefined, gap, density: densityLevel }),
+    [ds, flowWidth, gap, densityLevel],
+  );
   const leadSize = layout.lead?.size ?? 16;
+  const wholeRows = layout.flow === "columns" || layout.height == null
+    ? null
+    : fitWholeRows(contentHeight, layout.height, gap, isList ? 0 : padding);
+  const linkViewportHeight = wholeRows ? wholeRows.height : contentHeight;
 
   const shimmerGradient = isLight
     ? "linear-gradient(90deg, rgba(0,0,0,0.04) 25%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.04) 75%)"
@@ -158,7 +192,7 @@ export const CollectionCard = memo(function CollectionCard({
         className="@container collection-drag-handle flex items-center justify-between gap-1 px-4 py-2.5"
           title="Drag to move (drop on a dashboard tab to move it there) · double-click to rename"
         onDoubleClick={() => setIsRenaming(true)}
-        style={{ borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
+        style={{ height: CARD_HEADER_HEIGHT, boxSizing: "border-box", borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
         <div className="flex items-center gap-2 min-w-0">
           {isRenaming ? (
             <input
@@ -294,7 +328,7 @@ export const CollectionCard = memo(function CollectionCard({
         />
       )}
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar" style={{ background: cardContentBg }}>
+      <div ref={contentRef} className="flex-1 min-h-0 overflow-hidden" style={{ background: cardContentBg }}>
         {!linksReady ? (
           <SkeletonRows />
         ) : previewLinks.length === 0 ? (
@@ -302,18 +336,25 @@ export const CollectionCard = memo(function CollectionCard({
             <span className="text-[12px]" style={{ color: isLight ? "rgba(0,0,0,0.3)" : "rgba(255,255,255,0.5)" }}>No matching links</span>
           </div>
         ) : (
-          <LinkFlow
-            links={previewLinks}
-            layout={layout}
-            glass={glass!}
-            getScrollElement={getScrollElement}
-            width={flowWidth}
-            gap={gap}
-            padding={padding}
-            onRatingChange={onRatingChange ?? noopRating}
-            onEditLink={onEditLink}
-            onLinkContextMenu={onLinkContextMenu}
-          />
+          <div
+            ref={scrollRef}
+            data-whole-rows="true"
+            className="overflow-y-auto custom-scrollbar"
+            style={{ height: linkViewportHeight > 0 ? linkViewportHeight : undefined }}
+          >
+            <LinkFlow
+              links={previewLinks}
+              layout={layout}
+              glass={glass!}
+              getScrollElement={getScrollElement}
+              width={flowWidth}
+              gap={gap}
+              padding={padding}
+              onRatingChange={onRatingChange ?? noopRating}
+              onEditLink={onEditLink}
+              onLinkContextMenu={onLinkContextMenu}
+            />
+          </div>
         )}
       </div>
     </div>

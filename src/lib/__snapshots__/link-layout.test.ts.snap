@@ -2,70 +2,70 @@
 
 exports[`named combinations > everything: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "text:grid:start:inline:footer:199",
-  "card/md": "text:grid:start:inline:footer:154",
-  "card/sm": "text:grid:start:inline:footer:116",
+  "card/lg": "text:grid:start:inline:footer:204",
+  "card/md": "text:grid:start:inline:footer:164",
+  "card/sm": "text:grid:start:inline:footer:120",
   "masonry/lg": "text:columns:start:inline:footer:auto",
   "masonry/md": "text:columns:start:inline:footer:auto",
   "masonry/sm": "text:columns:start:inline:footer:auto",
-  "row/lg": "text:rows:start:inline:below:116",
-  "row/md": "text:rows:start:inline:below:84",
-  "row/sm": "text:rows:start:inline:below:73",
+  "row/lg": "text:rows:start:inline:below:120",
+  "row/md": "text:rows:start:inline:below:88",
+  "row/sm": "text:rows:start:inline:below:80",
 }
 `;
 
 exports[`named combinations > favicon + name: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "text:grid:start:inline:-:64",
-  "card/md": "text:grid:start:inline:-:54",
-  "card/sm": "text:grid:start:inline:-:31",
+  "card/lg": "text:grid:start:inline:-:68",
+  "card/md": "text:grid:start:inline:-:56",
+  "card/sm": "text:grid:start:inline:-:36",
   "masonry/lg": "text:columns:start:inline:-:auto",
   "masonry/md": "text:columns:start:inline:-:auto",
   "masonry/sm": "text:columns:start:inline:-:auto",
-  "row/lg": "text:rows:start:inline:-:48",
+  "row/lg": "text:rows:start:inline:-:52",
   "row/md": "text:rows:start:inline:-:36",
-  "row/sm": "text:rows:start:inline:-:29",
+  "row/sm": "text:rows:start:inline:-:36",
 }
 `;
 
 exports[`named combinations > favicon + visited + rating: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "meta:grid:center:stack:stack:123",
-  "card/md": "meta:grid:center:stack:stack:98",
-  "card/sm": "meta:grid:center:stack:stack:78",
-  "masonry/lg": "meta:grid:center:stack:stack:123",
-  "masonry/md": "meta:grid:center:stack:stack:98",
-  "masonry/sm": "meta:grid:center:stack:stack:78",
-  "row/lg": "meta:rows:start:inline:inline:48",
+  "card/lg": "meta:grid:center:stack:stack:128",
+  "card/md": "meta:grid:center:stack:stack:104",
+  "card/sm": "meta:grid:center:stack:stack:84",
+  "masonry/lg": "meta:grid:center:stack:stack:128",
+  "masonry/md": "meta:grid:center:stack:stack:104",
+  "masonry/sm": "meta:grid:center:stack:stack:84",
+  "row/lg": "meta:rows:start:inline:inline:52",
   "row/md": "meta:rows:start:inline:inline:36",
-  "row/sm": "meta:rows:start:inline:inline:28",
+  "row/sm": "meta:rows:start:inline:inline:32",
 }
 `;
 
 exports[`named combinations > favicon only: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "glyph:grid:center:stack:-:78",
-  "card/md": "glyph:grid:center:stack:-:54",
-  "card/sm": "glyph:grid:center:stack:-:38",
-  "masonry/lg": "glyph:grid:center:stack:-:78",
-  "masonry/md": "glyph:grid:center:stack:-:54",
-  "masonry/sm": "glyph:grid:center:stack:-:38",
-  "row/lg": "glyph:grid:center:stack:-:78",
-  "row/md": "glyph:grid:center:stack:-:54",
-  "row/sm": "glyph:grid:center:stack:-:38",
+  "card/lg": "glyph:grid:center:stack:-:84",
+  "card/md": "glyph:grid:center:stack:-:56",
+  "card/sm": "glyph:grid:center:stack:-:44",
+  "masonry/lg": "glyph:grid:center:stack:-:84",
+  "masonry/md": "glyph:grid:center:stack:-:56",
+  "masonry/sm": "glyph:grid:center:stack:-:44",
+  "row/lg": "glyph:grid:center:stack:-:84",
+  "row/md": "glyph:grid:center:stack:-:56",
+  "row/sm": "glyph:grid:center:stack:-:44",
 }
 `;
 
 exports[`named combinations > name + added: stable shape across views and sizes 1`] = `
 {
-  "card/lg": "text:grid:start:-:footer:87",
-  "card/md": "text:grid:start:-:footer:74",
-  "card/sm": "text:grid:start:-:footer:48",
+  "card/lg": "text:grid:start:-:footer:92",
+  "card/md": "text:grid:start:-:footer:76",
+  "card/sm": "text:grid:start:-:footer:52",
   "masonry/lg": "text:columns:start:-:footer:auto",
   "masonry/md": "text:columns:start:-:footer:auto",
   "masonry/sm": "text:columns:start:-:footer:auto",
-  "row/lg": "text:rows:start:-:trailing:41",
-  "row/md": "text:rows:start:-:trailing:34",
-  "row/sm": "text:rows:start:-:trailing:29",
+  "row/lg": "text:rows:start:-:trailing:48",
+  "row/md": "text:rows:start:-:trailing:36",
+  "row/sm": "text:rows:start:-:trailing:36",
 }
 `;
