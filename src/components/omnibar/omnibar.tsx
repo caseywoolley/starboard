@@ -41,6 +41,8 @@ type OmnibarProps = {
   dynamicSuggestions?: (param: OmnibarParam, query: string) => OmnibarParamOption[];
   /** Filled with a function that commits typed text as pills and returns all tokens. */
   commitRef?: React.RefObject<(() => OmnibarToken[]) | null>;
+  /** Clean view treats Escape as modal dismissal; see the effect below. */
+  cleanView?: boolean;
 };
 
 export function Omnibar({
@@ -58,6 +60,7 @@ export function Omnibar({
   active,
   dynamicSuggestions,
   commitRef,
+  cleanView,
 }: OmnibarProps) {
   const [tokens, setTokens] = useState<OmnibarToken[]>(initialTokens ?? []);
   const [inputValue, setInputValue] = useState("");
@@ -111,6 +114,23 @@ export function Omnibar({
   // The suggestion panel is portaled to <body>: inside the search modal it
   // would be painted under the modal's own panels.
   const suggestionRect = useAnchorRect(suggestionsOpen, barRef);
+
+  // In clean view Escape dismisses the quick-search modal. If the suggestion
+  // dropdown is open, the first Escape only closes that so the second Escape
+  // can close the modal. Capture phase keeps the board shortcut from also
+  // consuming this key press.
+  useEffect(() => {
+    if (!cleanView || !suggestionsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setIsFocused(false);
+      inputRef.current?.blur();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [cleanView, suggestionsOpen]);
   // The top suggestion is highlighted by default; arrowing marks an explicit choice.
   const [keyNavigated, setKeyNavigated] = useState(false);
 

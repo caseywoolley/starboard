@@ -309,6 +309,43 @@ describe("clean view", () => {
     await waitFor(() => expect(screen.queryByTestId("quick-search")).toBeNull());
   });
 
+  it("closes quick search with Escape after a query was entered", async () => {
+    await renderBoard();
+    fireEvent.click(screen.getByTestId("clean-view-toggle"));
+
+    fireEvent.keyDown(window, { key: "/" });
+    await waitFor(() => expect(screen.getByTestId("quick-search")).toBeTruthy());
+
+    fireEvent.change(omnibarInput(), { target: { value: "react" } });
+    fireEvent.keyDown(window, { key: "Enter" });
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByTestId("quick-search")).toBeNull());
+    expect(screen.queryByTestId("unsaved-dialog")).toBeNull();
+  });
+
+  it("closes an open suggestions dropdown first, then quick search on the next Escape", async () => {
+    await renderBoard();
+    fireEvent.click(screen.getByTestId("clean-view-toggle"));
+
+    fireEvent.keyDown(window, { key: "/" });
+    await waitFor(() => expect(screen.getByTestId("quick-search")).toBeTruthy());
+
+    fireEvent.change(omnibarInput(), { target: { value: "t" } });
+    await waitFor(() => expect(screen.getByTestId("omnibar-suggestions")).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByTestId("omnibar-suggestions")).toBeNull());
+    expect(screen.getByTestId("quick-search")).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByTestId("quick-search")).toBeNull());
+    expect(screen.queryByTestId("unsaved-dialog")).toBeNull();
+  });
+
   it("does not open quick search when / is typed in an input", async () => {
     await renderBoard();
     fireEvent.click(screen.getByTestId("clean-view-toggle"));

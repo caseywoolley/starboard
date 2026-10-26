@@ -486,7 +486,10 @@ export default function Home() {
           saveSearchRef.current();
           break;
         case "exit":
-          session.requestExit();
+          // Quick search in clean view is an ephemeral overlay: Escape closes
+          // it straight back to the grid instead of asking about unsaved work.
+          if (cleanView) session.confirmExit();
+          else session.requestExit();
           break;
         case "cancelExit":
           session.cancelExit();
@@ -495,7 +498,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [startNewCollection, session.openSaveModal, session.requestExit, session.cancelExit, selectDashboard]);
+  }, [startNewCollection, session.openSaveModal, session.requestExit, session.confirmExit, session.cancelExit, selectDashboard, cleanView]);
 
   const handleOmnibarChange = useCallback(
     ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
@@ -827,6 +830,7 @@ export default function Home() {
                     glassStyle={glass}
                     dynamicSuggestions={omnibarSuggestions}
                     commitRef={omnibarCommitRef}
+                    cleanView={cleanView}
                   />
                 </div>
                 {session.isDirty && (
