@@ -84,3 +84,24 @@ describe("collection card rename", () => {
     expect(nameInput().className).toContain("collection-no-drag");
   });
 });
+
+describe("clean view and snap to fit", () => {
+  it("exposes the card header and a one-shot snap action", () => {
+    const onSnapToFit = vi.fn();
+    render(
+      <CollectionCard
+        collection={{ id: "c1", name: "Reading", displaySettings: DEFAULT_DISPLAY_SETTINGS }}
+        onEdit={() => {}}
+        links={[]}
+        linksReady
+        onSnapToFit={onSnapToFit}
+        cleanView
+      />,
+    );
+
+    expect(screen.getByTestId("card-header")).toBeTruthy();
+    expect(document.querySelector(".sb-clean-card")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("snap-to-fit"));
+    expect(onSnapToFit).toHaveBeenCalledWith("c1");
+  });
+});

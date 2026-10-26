@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useRef, useSyncExternalStore } from "react";
+import { memo, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   ReactGridLayout,
   type Layout,
@@ -10,7 +10,18 @@ import {
 import { absoluteStrategy } from "react-grid-layout/core";
 import { CollectionCard } from "@/components/collection-card";
 import { reflowLayout } from "@/lib/grid-reflow";
-import { CARD_ROW_HEIGHT, cardGridGap, DEFAULT_DENSITY, normalizeDensity, type Density } from "@/lib/grid-unit";
+import { fitToContent } from "@/lib/card-fit";
+import { columnsFor, estimateTileHeight, layoutFromDisplay } from "@/lib/link-layout";
+import {
+  CARD_HEADER_HEIGHT,
+  CARD_ROW_HEIGHT,
+  cardGridGap,
+  cardLinkPadding,
+  DEFAULT_DENSITY,
+  linkGap,
+  normalizeDensity,
+  type Density,
+} from "@/lib/grid-unit";
 import type { GlassTheme } from "@/lib/glass-theme";
 import {
   searchLinksRaw,
@@ -20,6 +31,7 @@ import {
   filtersUseRating,
   subscribeLinksChanges,
   getLinksVersion,
+  getLinkTagCount,
 } from "@/lib/starboard-db";
 
 import "react-grid-layout/css/styles.css";
@@ -82,10 +94,21 @@ function pointOf(e: Event): DragPoint {
   return typeof t?.clientX === "number" ? { x: t.clientX, y: t.clientY } : null;
 }
 
-/** While a card is dragged or resized, nothing on the page may get text-selected. */
+/** While a card is dragged or resized, nothing on the page may get text-selected.
+ *  The page stops clipping so the card can travel to a dashboard tab; reserve
+ *  the scrollbar's width as padding so the grid does not re-measure (and shift)
+ *  when the scrollbar disappears. */
 function setDragging(on: boolean) {
-  document.documentElement.classList.toggle("sb-dragging", on);
-  if (on) window.getSelection()?.removeAllRanges();
+  const root = document.documentElement;
+  if (on) {
+    const main = document.querySelector<HTMLElement>('[data-testid="dashboard-main"]');
+    const gutter = main ? Math.max(0, main.offsetWidth - main.clientWidth) : 0;
+    root.style.setProperty("--sb-drag-gutter", `${gutter}px`);
+    window.getSelection()?.removeAllRanges();
+  } else {
+    root.style.removeProperty("--sb-drag-gutter");
+  }
+  root.classList.toggle("sb-dragging", on);
 }
 
 /**
@@ -96,6 +119,49 @@ function isAltDrag(event: unknown): boolean {
   const e = event as { altKey?: boolean; nativeEvent?: { altKey?: boolean } } | null | undefined;
   if (!e) return false;
   return !!(e.altKey || e.nativeEvent?.altKey);
+}
+
+/** Total height the links need inside a card at a given inner width. */
+function contentHeightFor(links: any[], display: any, innerWidth: number, density: Density): number {
+  if (links.length === 0) return 0;
+  const isList = layoutFromDisplay(display).flow === "rows";
+  const gap = isList ? 0 : linkGap(density);
+  const padding = isList ? 0 : cardLinkPadding(density);
+  const layout = layoutFromDisplay(display, { width: innerWidth || undefined, gap, density });
+  if (layout.flow === "rows") return links.length * (layout.height ?? 0);
+
+  const columns = columnsFor(layout, innerWidth, gap);
+  const columnWidth = columns > 0 ? (innerWidth - gap * (columns - 1)) / columns : layout.minWidth;
+  const heightOf = (link: any) => estimateTileHeight(layout, {
+    title: link.title,
+    url: link.url,
+    description: link.description,
+    tagCount: getLinkTagCount(link.id),
+  }, columnWidth);
+
+  if (layout.flow === "columns") {
+    const heights: number[] = Array.from({ length: columns }, () => 0);
+    const counts: number[] = Array.from({ length: columns }, () => 0);
+    links.forEach((link) => {
+      let c = 0;
+      for (let k = 1; k < heights.length; k++) if (heights[k] < heights[c]) c = k;
+      heights[c] += heightOf(link);
+      counts[c]++;
+    });
+    const tallest = heights.reduce((max, h, i) => Math.max(max, h + Math.max(0, counts[i] - 1) * gap), 0);
+    return padding * 2 + tallest;
+  }
+
+  let height = padding * 2;
+  for (let i = 0; i < links.length; i += columns) {
+    const row = links.slice(i, i + columns);
+    const rowHeight = layout.flow === "grid" && layout.kind === "text"
+      ? Math.max(...row.map(heightOf))
+      : layout.height ?? 0;
+    height += rowHeight;
+    if (i + columns < links.length) height += gap;
+  }
+  return height;
 }
 
 export const CollectionGrid = memo(function CollectionGrid({
@@ -118,6 +184,7 @@ export const CollectionGrid = memo(function CollectionGrid({
   onDisplayChange,
   onDuplicate,
   onRename,
+  cleanView = false,
   density = DEFAULT_DENSITY,
 }: {
   /** Pointer position while a card is dragged (for dashboard-tab drop targets). */
@@ -130,6 +197,8 @@ export const CollectionGrid = memo(function CollectionGrid({
   onRename?: (id: string, name: string) => void;
   /** Spacing density (5 steps, 2 = balanced). */
   density?: Density;
+  /** Link-first presentation: hidden headers, large Google-style favicon tiles. */
+  cleanView?: boolean;
   collections: any[];
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
@@ -239,6 +308,35 @@ export const CollectionGrid = memo(function CollectionGrid({
     return [...next.values()];
   }, [collections, linksReady, facetVersion, linksVersion]);
 
+  /** One-shot grow: make every link in the card visible, no overlap, no pushing. */
+  const handleSnapToFit = useCallback((id: string) => {
+    const entry = cards.find((c) => c.key === id);
+    const item = collectionLayouts.find((l) => l.i === id);
+    if (!entry || !item) return;
+    const level = normalizeDensity(density);
+    const containerWidth = gridWidth || 1200;
+    const cellWidth = (containerWidth - gridMargin * (gridCols - 1)) / gridCols;
+    const isList = layoutFromDisplay(entry.collection.displaySettings).flow === "rows";
+    const heightForWidth = (w: number) => {
+      const cardWidth = Math.round(cellWidth * w + gridMargin * (w - 1));
+      const innerWidth = Math.max(0, cardWidth - (isList ? 0 : 2 * cardLinkPadding(level)));
+      const contentHeight = contentHeightFor(entry.previewLinks, entry.collection.displaySettings, innerWidth, level);
+      return Math.ceil((CARD_HEADER_HEIGHT + contentHeight + gridMargin) / (rowHeight + gridMargin));
+    };
+    const result = fitToContent({
+      box: { x: item.x, y: item.y, w: item.w, h: item.h },
+      obstacles: collectionLayouts.filter((l) => l.i !== id).map(({ x, y, w, h }) => ({ x, y, w, h })),
+      cols: gridCols,
+      rows: Number.isFinite(maxRows) ? maxRows : 1000,
+      minW: item.minW ?? 2,
+      minH: item.minH ?? 2,
+      heightForWidth,
+    });
+    saveLayoutDebounced(collectionLayouts.map((l) =>
+      l.i === id ? { ...l, w: result.box.w, h: result.box.h } : l,
+    ));
+  }, [cards, collectionLayouts, density, gridWidth, gridMargin, gridCols, rowHeight, maxRows, saveLayoutDebounced]);
+
   return (
     <ReactGridLayout
       className="collection-grid"
@@ -313,6 +411,8 @@ export const CollectionGrid = memo(function CollectionGrid({
               onDisplayChange={onDisplayChange}
               onDuplicate={onDuplicate}
               onRename={onRename}
+              onSnapToFit={handleSnapToFit}
+              cleanView={cleanView}
               density={normalizeDensity(density)}
             />
         </div>

@@ -301,6 +301,30 @@ input, textarea, select {
   height: 100%;
 }
 
+/* Clean view: the page gets a quiet, image-free surface and cards lose their
+   chrome. The card header becomes an absolute overlay that only appears on
+   hover, so revealing it never moves the grid. */
+.sb-clean-view .sb-bg-layer {
+  opacity: 0 !important;
+}
+.sb-clean-card {
+  position: relative;
+}
+.sb-clean-card .sb-clean-card-header {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+.sb-clean-card:hover .sb-clean-card-header,
+.sb-clean-card:focus-within .sb-clean-card-header {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sb-clean-tile:hover,
+.sb-clean-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+}
+
 /* While a card is dragged/resized: no text selection anywhere, and the page
    may show the card outside its bounds (e.g. over a dashboard tab). */
 .sb-dragging,
@@ -310,6 +334,8 @@ input, textarea, select {
 }
 .sb-dragging [data-testid="dashboard-main"] {
   overflow: visible !important;
+  /* Keep the content box the same width after the scrollbar vanishes. */
+  padding-right: calc(2rem + var(--sb-drag-gutter, 0px)) !important;
 }
 /* Over a dashboard tab the dragged card turns translucent so the drop target reads clearly. */
 .sb-drop-armed .collection-grid .react-grid-item.react-draggable-dragging {

@@ -131,3 +131,12 @@ export function fitWholeRows(
   const rows = Math.floor(Math.max(0, budget - lead) / pitch);
   return { rows, height: lead + rows * pitch, pitch };
 }
+
+/**
+ * The density the board should render. While the settings panel is open the
+ * pending slider value is used immediately (live preview); otherwise the
+ * persisted value wins.
+ */
+export function previewDensity(stored: unknown, pending: Density, previewing: boolean): Density {
+  return previewing ? normalizeDensity(pending) : normalizeDensity(stored);
+}

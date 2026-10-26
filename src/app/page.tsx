@@ -20,7 +20,7 @@ import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
 import { CollectionGrid, type DragPoint } from "@/components/collection-grid";
-import { DEFAULT_DENSITY, normalizeDensity, TOP_BAR_HEIGHT, GRID_UNIT, type Density } from "@/lib/grid-unit";
+import { DEFAULT_DENSITY, previewDensity, TOP_BAR_HEIGHT, GRID_UNIT, type Density } from "@/lib/grid-unit";
 import { resolveBoardShortcut, resolveDashboardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -35,6 +35,7 @@ import { useBootReveal } from "@/hooks/use-boot-reveal";
 import { useModalPresence } from "@/hooks/use-modal-presence";
 
 const ACTIVE_DASHBOARD_KEY = "sb-active-dashboard";
+const CLEAN_VIEW_KEY = "sb-clean-view";
 
 // Overlays are not needed for first paint; they load at idle (or on first use)
 // so their code — including the Unsplash picker — stays out of the boot bundle.
@@ -224,6 +225,17 @@ export default function Home() {
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [showSettings, setShowSettings] = useState(false);
+  const [cleanView, setCleanView] = useState(false);
+  useEffect(() => {
+    try { setCleanView(localStorage.getItem(CLEAN_VIEW_KEY) === "1"); } catch {}
+  }, []);
+  const toggleCleanView = useCallback(() => {
+    setCleanView((current) => {
+      const next = !current;
+      try { localStorage.setItem(CLEAN_VIEW_KEY, next ? "1" : "0"); } catch {}
+      return next;
+    });
+  }, []);
   const [pendingGlass, setPendingGlass] = useState({ theme: "glass-dark" as "glass-dark" | "glass-light", opacity: 75, blur: 20, shadow: 30 });
   const [pendingBg, setPendingBg] = useState({ 
     backgroundImage: null as string | null, 
@@ -235,7 +247,9 @@ export default function Home() {
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
   const [pendingDensity, setPendingDensity] = useState<Density>(DEFAULT_DENSITY);
   const [originalDensity, setOriginalDensity] = useState<Density>(DEFAULT_DENSITY);
-  const density = normalizeDensity(settingsData?.density);
+  // While the settings panel is open the pending slider value drives the board
+  // immediately; closing (save or cancel) falls back to the persisted density.
+  const density = previewDensity(settingsData?.density, pendingDensity, showSettings);
   // Appearance edits apply to every dashboard ("global") or only the active one.
   const activeDashboard = useMemo(() => dashboards.find((d) => d.id === activeDashboardId), [dashboards, activeDashboardId]);
   const [appearanceScope, setAppearanceScope] = useState<AppearanceScope>("global");
@@ -609,7 +623,10 @@ export default function Home() {
 
 
   return (
-    <div className="relative w-full h-screen overflow-hidden" style={{ background: "var(--sb-bg-deep)" }}>
+    <div
+      className={`relative w-full h-screen overflow-hidden${cleanView ? " sb-clean-view" : ""}`}
+      style={{ background: cleanView ? (isGlassLight ? "#f8f9fa" : "var(--sb-bg-deep)") : "var(--sb-bg-deep)" }}
+    >
       {/* Shared SVG defs for star rating gradients (one per document) */}
       <StarRatingDefs />
       <div className="sb-bg-layer fixed inset-0 z-0 pointer-events-none" style={{ opacity: bgReady ? 1 : 0 }}>
@@ -707,6 +724,33 @@ export default function Home() {
                 {editMode ? "Done" : "Edit"}
               </button>
               <button
+                type="button"
+                data-testid="clean-view-toggle"
+                aria-pressed={cleanView}
+                aria-label={cleanView ? "Exit clean view" : "Clean view"}
+                title={cleanView ? "Exit clean view" : "Clean view — links first"}
+                onClick={toggleCleanView}
+                className="sb-hover-btn cursor-pointer rounded-full h-9 px-3 flex items-center justify-center gap-1.5 transition-colors text-[12px] font-medium"
+                style={{
+                  "--hbg": cleanView ? "rgba(59,130,246,0.85)" : glass.btnBg,
+                  "--htext": cleanView ? "#fff" : glass.btnText,
+                  "--hbg-hover": cleanView ? "rgba(59,130,246,1)" : glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                  "--htext-hover": cleanView ? "#fff" : glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                  border: `1px solid ${cleanView ? "rgba(147,197,253,0.8)" : glass.btnBorder}`,
+                  backdropFilter: `blur(${glass.blur}px)`,
+                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                  textShadow: "none",
+                } as React.CSSProperties}
+              >
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                  <rect x="2" y="2" width="5" height="5" rx="1" />
+                  <rect x="9" y="2" width="5" height="5" rx="1" />
+                  <rect x="2" y="9" width="5" height="5" rx="1" />
+                  <rect x="9" y="9" width="5" height="5" rx="1" />
+                </svg>
+                <span className="hidden sm:inline">Clean</span>
+              </button>
+              <button
                 onClick={() => {
                   if (!showSettings) openSettings();
                   setShowSettings(!showSettings);
@@ -762,7 +806,7 @@ export default function Home() {
 
         {/* Search mode — now opens as modal overlay */}
         {searchMode && (
-          <div data-testid="search-view" className="sb-view-fade fixed inset-0 z-40 flex flex-col">
+          <div data-testid={cleanView ? "quick-search" : "search-view"} className="sb-view-fade fixed inset-0 z-40 flex flex-col">
             <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.6)" }} onClick={() => session.requestExit()} />
             <div className="relative z-10 flex flex-col h-full pt-6 px-4 sm:px-8">
               <div className="flex items-center gap-3 mb-4 max-w-4xl mx-auto w-full">
@@ -892,6 +936,7 @@ export default function Home() {
               onDisplayChange={handleCardDisplayChange}
               onDuplicate={handleDuplicateCollection}
               onRename={handleRenameCollection}
+              cleanView={cleanView}
               density={density}
             />
            </div>

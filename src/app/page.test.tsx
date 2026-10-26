@@ -281,3 +281,44 @@ describe("omnibar dropdowns", () => {
     expect(dropdown.parentElement).toBe(document.body);
   });
 });
+
+describe("clean view", () => {
+  it("toggles the link-first view and persists the choice", async () => {
+    await renderBoard();
+    const toggle = screen.getByTestId("clean-view-toggle");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("sb-clean-view")).toBe("1");
+    expect(document.querySelector(".sb-clean-view")).toBeTruthy();
+  });
+
+  it("opens quick search with / and closes it with Escape", async () => {
+    await renderBoard();
+    fireEvent.click(screen.getByTestId("clean-view-toggle"));
+
+    fireEvent.keyDown(window, { key: "/" });
+
+    await waitFor(() => expect(screen.getByTestId("quick-search")).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(omnibarInput()));
+
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByTestId("quick-search")).toBeNull());
+  });
+
+  it("does not open quick search when / is typed in an input", async () => {
+    await renderBoard();
+    fireEvent.click(screen.getByTestId("clean-view-toggle"));
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+
+    fireEvent.keyDown(input, { key: "/" });
+
+    expect(screen.queryByTestId("quick-search")).toBeNull();
+    input.remove();
+  });
+});

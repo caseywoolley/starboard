@@ -4,6 +4,7 @@ import { memo, useRef, useState, useEffect, useLayoutEffect, useCallback, useMem
 import type { DisplaySettings, FilterRules } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
 import { LinkFlow } from "@/components/link-flow";
+import { CleanLinkGrid } from "@/components/clean-link-grid";
 import { layoutFromDisplay } from "@/lib/link-layout";
 import {
   CARD_HEADER_HEIGHT,
@@ -43,12 +44,18 @@ export const CollectionCard = memo(function CollectionCard({
   onDisplayChange,
   onDuplicate,
   onRename,
+  onSnapToFit,
+  cleanView = false,
   density = DEFAULT_DENSITY,
 }: {
   onDisplayChange?: (id: string, setting: "viewMode" | "size", value: string) => void;
   onDuplicate?: (id: string) => void;
   /** Commits a renamed collection (double-click on the title). */
   onRename?: (id: string, name: string) => void;
+  /** Grows this card once so every link is visible without moving its neighbours. */
+  onSnapToFit?: (id: string) => void;
+  /** Link-first presentation: hidden headers and large favicon tiles. */
+  cleanView?: boolean;
   /** Spacing density (5 steps, 2 = balanced). */
   density?: Density;
   collection: CollectionData;
@@ -163,6 +170,10 @@ export const CollectionCard = memo(function CollectionCard({
     const measure = () => {
       const available = container?.clientHeight ?? 0;
       if (available <= 0) return;
+      if (cleanView) {
+        setLinkViewportHeight((prev) => (prev === available ? prev : available));
+        return;
+      }
       if (layout.flow === "columns") {
         setLinkViewportHeight((prev) => (prev === available ? prev : available));
         return;
@@ -189,7 +200,7 @@ export const CollectionCard = memo(function CollectionCard({
     if (container) ro.observe(container);
     scroller.querySelectorAll<HTMLElement>("[data-link-item]").forEach((item) => ro.observe(item));
     return () => ro.disconnect();
-  }, [layout, previewLinks.length, contentHeight, contentWidth, densityLevel, isList]);
+  }, [layout, previewLinks.length, contentHeight, contentWidth, densityLevel, isList, cleanView]);
 
   const shimmerGradient = isLight
     ? "linear-gradient(90deg, rgba(0,0,0,0.04) 25%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.04) 75%)"
@@ -222,12 +233,38 @@ export const CollectionCard = memo(function CollectionCard({
   }
 
   return (
-    <div className="glass rounded-2xl overflow-hidden flex flex-col h-full" style={{ background: cardBg, borderColor: cardBorder, boxShadow: cardShadow, backdropFilter: `blur(${blurValue}px)`, WebkitBackdropFilter: `blur(${blurValue}px)` }}>
+    <div
+      className={`collection-card glass rounded-2xl overflow-hidden flex flex-col h-full${cleanView ? " sb-clean-card" : ""}`}
+      style={{
+        background: cleanView ? "transparent" : cardBg,
+        borderColor: cleanView ? "transparent" : cardBorder,
+        boxShadow: cleanView ? "none" : cardShadow,
+        backdropFilter: cleanView ? "none" : `blur(${blurValue}px)`,
+        WebkitBackdropFilter: cleanView ? "none" : `blur(${blurValue}px)`,
+      }}
+    >
       <div
-        className="@container collection-drag-handle flex items-center justify-between gap-1 px-4 py-2.5"
+        data-testid="card-header"
+        className={`@container collection-drag-handle flex items-center justify-between gap-1 px-4 py-2.5${cleanView ? " sb-clean-card-header" : ""}`}
           title="Drag to move (drop on a dashboard tab to move it there) · double-click to rename"
         onDoubleClick={() => setIsRenaming(true)}
-        style={{ height: CARD_HEADER_HEIGHT, boxSizing: "border-box", borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`, cursor: "grab" }}>
+        style={{
+          height: CARD_HEADER_HEIGHT,
+          boxSizing: "border-box",
+          borderBottom: `1px solid ${isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)"}`,
+          cursor: "grab",
+          ...(cleanView ? {
+            position: "absolute" as const,
+            top: 0,
+            left: 0,
+            right: 0,
+            zIndex: 20,
+            borderRadius: "16px 16px 0 0",
+            background: isLight ? "rgba(255,255,255,0.92)" : "rgba(11,14,20,0.9)",
+            backdropFilter: `blur(${blurValue}px)`,
+            WebkitBackdropFilter: `blur(${blurValue}px)`,
+          } : null),
+        }}>
         <div className="flex items-center gap-2 min-w-0">
           {isRenaming ? (
             <input
@@ -300,6 +337,31 @@ export const CollectionCard = memo(function CollectionCard({
           </div>
         )}
         <div className="ml-auto flex items-center gap-1 shrink-0">
+          {onSnapToFit && (
+            <button
+              type="button"
+              title="Snap to fit · grow this card so every link is visible"
+              aria-label={`Snap to fit ${collection.name}`}
+              data-testid="snap-to-fit"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSnapToFit(collection.id);
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              className="collection-no-drag sb-hover-btn p-1 rounded-md transition-colors shrink-0"
+              style={{
+                "--hbg": "transparent",
+                "--htext": isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.35)",
+                "--hbg-hover": isLight ? "rgba(0,0,0,0.05)" : "rgba(255,255,255,0.05)",
+                "--htext-hover": isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.7)",
+              } as React.CSSProperties}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+                <path d="M8 12h8M12 8v8" />
+              </svg>
+            </button>
+          )}
           {onDuplicate && (
             <button
               type="button"
@@ -363,7 +425,7 @@ export const CollectionCard = memo(function CollectionCard({
         />
       )}
 
-      <div ref={contentRef} className="flex-1 min-h-0 overflow-hidden" style={{ background: cardContentBg }}>
+      <div ref={contentRef} className="flex-1 min-h-0 overflow-hidden" style={{ background: cleanView ? "transparent" : cardContentBg }}>
         {!linksReady ? (
           <SkeletonRows />
         ) : previewLinks.length === 0 ? (
@@ -377,18 +439,26 @@ export const CollectionCard = memo(function CollectionCard({
             className="overflow-y-auto custom-scrollbar"
             style={{ height: linkViewportHeight > 0 ? linkViewportHeight : undefined }}
           >
-            <LinkFlow
-              links={previewLinks}
-              layout={layout}
-              glass={glass!}
-              getScrollElement={getScrollElement}
-              width={flowWidth}
-              gap={gap}
-              padding={padding}
-              onRatingChange={onRatingChange ?? noopRating}
-              onEditLink={onEditLink}
-              onLinkContextMenu={onLinkContextMenu}
-            />
+            {cleanView ? (
+              <CleanLinkGrid
+                links={previewLinks}
+                glass={glass!}
+                onLinkContextMenu={onLinkContextMenu}
+              />
+            ) : (
+              <LinkFlow
+                links={previewLinks}
+                layout={layout}
+                glass={glass!}
+                getScrollElement={getScrollElement}
+                width={flowWidth}
+                gap={gap}
+                padding={padding}
+                onRatingChange={onRatingChange ?? noopRating}
+                onEditLink={onEditLink}
+                onLinkContextMenu={onLinkContextMenu}
+              />
+            )}
           </div>
         )}
       </div>

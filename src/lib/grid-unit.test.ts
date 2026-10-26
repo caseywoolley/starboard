@@ -148,3 +148,17 @@ describe("unified grid unit", () => {
     expect(fitWholeRows(available, layout.height!, gap, padding).height).not.toBe(actualBoundary);
   });
 });
+
+describe("live density preview", () => {
+  it("uses the pending slider value while settings are open", async () => {
+    const { previewDensity } = await import("./grid-unit");
+    expect(previewDensity(2, 4, true)).toBe(4);
+    expect(previewDensity(2, 0, true)).toBe(0);
+  });
+
+  it("falls back to the persisted value once settings close", async () => {
+    const { previewDensity } = await import("./grid-unit");
+    expect(previewDensity(3, 1, false)).toBe(3);
+    expect(previewDensity(undefined, 1, false)).toBe(2);
+  });
+});
