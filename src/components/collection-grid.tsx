@@ -10,7 +10,7 @@ import {
 import { absoluteStrategy } from "react-grid-layout/core";
 import { CollectionCard } from "@/components/collection-card";
 import { reflowLayout } from "@/lib/grid-reflow";
-import { fitToContent, rowsForContentHeight } from "@/lib/card-fit";
+import { fitToContent, rowsForContentHeight, rowsForVisiblePage } from "@/lib/card-fit";
 import { columnsFor, estimateTileHeight, layoutFromDisplay } from "@/lib/link-layout";
 import {
   CARD_HEADER_HEIGHT,
@@ -338,11 +338,35 @@ export const CollectionGrid = memo(function CollectionGrid({
         headerHeight: CARD_HEADER_HEIGHT,
       });
     };
+    // The grid element is only as tall as its current content, so it cannot be
+    // the page limit. Use the visible page bottom instead: a bottom-row card
+    // may use the free rows below the grid while still ending on screen.
+    const gridEl = typeof document === "undefined"
+      ? null
+      : cardEl?.closest<HTMLElement>(".react-grid-layout")
+        ?? document.querySelector<HTMLElement>(".react-grid-layout");
+    const mainRect = typeof document === "undefined"
+      ? null
+      : document.querySelector<HTMLElement>('[data-testid="dashboard-main"]')?.getBoundingClientRect() ?? null;
+    const gridRect = gridEl?.getBoundingClientRect() ?? null;
+    const visibleRows = mainRect && gridRect
+      ? rowsForVisiblePage({
+          gridTop: gridRect.top,
+          pageBottom: mainRect.bottom,
+          rowHeight,
+          gap: gridMargin,
+        })
+      : 0;
+    const pageRows = visibleRows > 0
+      ? visibleRows
+      : Number.isFinite(maxRows)
+        ? maxRows
+        : 1000;
     const result = fitToContent({
       box: { x: item.x, y: item.y, w: item.w, h: item.h },
       obstacles: collectionLayouts.filter((l) => l.i !== id).map(({ x, y, w, h }) => ({ x, y, w, h })),
       cols: gridCols,
-      rows: Number.isFinite(maxRows) ? maxRows : 1000,
+      rows: pageRows,
       minW: item.minW ?? 2,
       minH: item.minH ?? 2,
       heightForWidth,

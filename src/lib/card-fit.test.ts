@@ -4,6 +4,7 @@ import {
   cardViewportHeight,
   fitToContent,
   rowsForContentHeight,
+  rowsForVisiblePage,
   type CardBox,
 } from "./card-fit";
 
@@ -177,6 +178,56 @@ describe("snap to fit regressions", () => {
 
     expect(out.box).toEqual(C(6, 8, 6, 7));
     expect(out.fits).toBe(true);
+  });
+
+  it("grows a bottom-row card into the free space below the grid container", () => {
+    // 1440x900: the grid starts at y=80 and the visible main ends at y=900.
+    // Twelve rows only reach y=832, so the grid's current height is not the cap.
+    const rows = rowsForVisiblePage({
+      gridTop: 80,
+      pageBottom: 900,
+      rowHeight: ROW,
+      gap: GAP,
+    });
+    expect(rows).toBe(13);
+
+    const box = C(6, 8, 6, 4);
+    const out = fitToContent({
+      box,
+      obstacles: [],
+      cols: 24,
+      rows,
+      heightForWidth: () => rowsFor(10_000),
+    });
+
+    expect(out.box).toEqual(C(6, 8, 6, 5));
+    expect(out.box.y + out.box.h).toBe(13);
+    expect(out.fits).toBe(false);
+  });
+
+  it("still stops at the next card below in an overlapping column", () => {
+    const box = C(6, 8, 6, 4);
+    const below = C(6, 13, 6, 2);
+    const out = fitToContent({
+      box,
+      obstacles: [below],
+      cols: 24,
+      rows: 13,
+      heightForWidth: () => rowsFor(10_000),
+    });
+
+    expect(out.box).toEqual(C(6, 8, 6, 5));
+    expectValid(out.box, [below], 24, 13);
+  });
+
+  it("honours bottom padding when a page reserves it", () => {
+    expect(rowsForVisiblePage({
+      gridTop: 80,
+      pageBottom: 900,
+      rowHeight: ROW,
+      gap: GAP,
+      bottomPadding: 24,
+    })).toBe(12);
   });
 });
 

@@ -20,7 +20,17 @@ import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
 import { CollectionGrid, type DragPoint } from "@/components/collection-grid";
-import { DEFAULT_DENSITY, previewDensity, TOP_BAR_HEIGHT, GRID_UNIT, type Density } from "@/lib/grid-unit";
+import {
+  CARD_ROW_HEIGHT,
+  DEFAULT_DENSITY,
+  cardGridGap,
+  normalizeDensity,
+  previewDensity,
+  TOP_BAR_HEIGHT,
+  GRID_UNIT,
+  type Density,
+} from "@/lib/grid-unit";
+import { rowsForVisiblePage } from "@/lib/card-fit";
 import { resolveBoardShortcut, resolveDashboardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -282,6 +292,30 @@ export default function Home() {
   const gridWidthRef = useRef(width);
   if (width > 0) gridWidthRef.current = width;
   const gridWidth = width > 0 ? width : gridWidthRef.current;
+
+  // A page has its nominal rows, but a taller viewport can show more. Track the
+  // rows that actually fit so snapping a bottom-row card can use the free space
+  // without being clamped back to the nominal page height when the layout saves.
+  const [pageRows, setPageRows] = useState(PAGE_ROWS);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const rows = rowsForVisiblePage({
+        gridTop: rect.top,
+        pageBottom: rect.bottom,
+        rowHeight: CARD_ROW_HEIGHT,
+        gap: cardGridGap(normalizeDensity(density)),
+      });
+      const next = Math.max(PAGE_ROWS, rows);
+      setPageRows((prev) => (prev === next ? prev : next));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [containerRef, density, collections.length, activeDashboardId]);
 
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
   const [overlaysReady, setOverlaysReady] = useState(false);
@@ -568,16 +602,16 @@ export default function Home() {
 
   const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
     const box = col.layoutPosition
-      ? fitToPage(col.layoutPosition)
-      : fitToPage({ x: (i * 6) % gridCols, y: Math.floor((i * 6) / gridCols) * 5, w: 6, h: 5 });
+      ? fitToPage(col.layoutPosition, pageRows)
+      : fitToPage({ x: (i * 6) % gridCols, y: Math.floor((i * 6) / gridCols) * 5, w: 6, h: 5 }, pageRows);
     return { i: col.id, ...box, minW: 2, minH: 2 };
-  }), [collections, gridCols]);
+  }), [collections, gridCols, pageRows]);
 
   const collectionLayouts = dragLayouts ?? computedLayouts;
 
   const saveLayoutDebounced = useCallback(
     (layout: Layout) => {
-      const updates = layout.map((l) => ({ id: l.i, layoutPosition: fitToPage(l) }));
+      const updates = layout.map((l) => ({ id: l.i, layoutPosition: fitToPage(l, pageRows) }));
 
       setDragLayouts([...layout]);
 
@@ -588,7 +622,7 @@ export default function Home() {
         }
       }, 300);
     },
-    [saveLayoutMutation]
+    [saveLayoutMutation, pageRows]
   );
 
   const bgImage = pendingBg.backgroundImage || settingsData?.backgroundImage || DEFAULT_BG;
@@ -928,7 +962,7 @@ export default function Home() {
               glass={glass}
               gridWidth={gridWidth}
               gridCols={gridCols}
-              maxRows={PAGE_ROWS}
+              maxRows={pageRows}
               collectionLayouts={collectionLayouts}
               saveLayoutDebounced={saveLayoutDebounced}
               linksReady={linksReady}

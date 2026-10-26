@@ -123,6 +123,37 @@ export type CardHeightMetrics = {
 };
 
 /**
+ * How many whole grid rows fit between the grid's top edge and the bottom of
+ * the visible page. The grid container itself only spans its current content,
+ * so it cannot be used as the page boundary: a bottom-row card may grow into
+ * the free space below it as long as every row still ends on screen.
+ *
+ * Rows are `rowHeight` tall with a `gap` between them; the last row does not
+ * need a trailing gap. `bottomPadding` reserves breathing room below the last
+ * row when the caller's page has it.
+ */
+export function rowsForVisiblePage({
+  gridTop,
+  pageBottom,
+  rowHeight,
+  gap,
+  bottomPadding = 0,
+}: {
+  /** Top edge of the grid in viewport coordinates. */
+  gridTop: number;
+  /** Visible bottom edge of the page in viewport coordinates. */
+  pageBottom: number;
+  rowHeight: number;
+  gap: number;
+  bottomPadding?: number;
+}): number {
+  const pitch = rowHeight + gap;
+  const available = pageBottom - Math.max(0, bottomPadding) - gridTop;
+  if (!(pitch > 0) || !(available > 0)) return 0;
+  return Math.max(0, Math.floor((available + Math.max(0, gap) + 0.5) / pitch));
+}
+
+/**
  * Rows needed to show a measured content height (the link list's full
  * `scrollHeight`, never the clipped viewport). Grid rows are whole units, so
  * round up and include the gap after the last row, matching react-grid-layout's

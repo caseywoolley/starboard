@@ -132,14 +132,19 @@ export function nextDashboardName(dashboards: Dashboard[]): string {
   for (let n = dashboards.length + 1; ; n++) if (!names.has(`page ${n}`)) return `Page ${n}`;
 }
 
-/** Clamp a box inside one page. */
-export function fitToPage(box: GridBox): GridBox {
+/**
+ * Clamp a box inside one page. `rows` defaults to the nominal page height; the
+ * dashboard passes the rows that actually fit on screen so a snapped
+ * bottom-row card can keep the extra row it grew into.
+ */
+export function fitToPage(box: GridBox, rows: number = PAGE_ROWS): GridBox {
+  const maxRows = Math.max(2, Math.floor(rows));
   const w = Math.max(1, Math.min(PAGE_COLS, Math.round(box.w)));
-  const h = Math.max(2, Math.min(PAGE_ROWS, Math.round(box.h)));
+  const h = Math.max(2, Math.min(maxRows, Math.round(box.h)));
   return {
     w, h,
     x: Math.max(0, Math.min(PAGE_COLS - w, Math.round(box.x))),
-    y: Math.max(0, Math.min(PAGE_ROWS - h, Math.round(box.y))),
+    y: Math.max(0, Math.min(maxRows - h, Math.round(box.y))),
   };
 }
 
