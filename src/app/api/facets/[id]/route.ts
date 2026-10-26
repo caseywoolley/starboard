@@ -2,20 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { facetDefinitions } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const facet = db
+  const facet = await db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!facet) {
     return NextResponse.json({ error: "Facet not found" }, { status: 404 });
@@ -28,14 +30,17 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const body = await request.json();
 
-  const existing = db
+  const existing = await db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json({ error: "Facet not found" }, { status: 404 });
@@ -65,12 +70,12 @@ export async function PATCH(
     );
   }
 
-  const updated = db
+  const updated = await db
     .update(facetDefinitions)
     .set(updates)
-    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, TEMP_USER_ID)))
+    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, userId)))
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return NextResponse.json(updated);
 }
@@ -79,21 +84,24 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const existing = db
+  const existing = await db
     .select()
     .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json({ error: "Facet not found" }, { status: 404 });
   }
 
-  db.delete(facetDefinitions)
-    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, TEMP_USER_ID)))
-    .run();
+  await db.delete(facetDefinitions)
+    .where(and(eq(facetDefinitions.id, id), eq(facetDefinitions.userId, userId)))
+    .execute();
 
   return NextResponse.json({ deleted: true });
 }

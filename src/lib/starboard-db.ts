@@ -7,6 +7,7 @@ import type {
   LinkSource,
 } from "@/types";
 import type { OmnibarToken } from "@/types/omnibar";
+import type { Dashboard } from "@/lib/dashboards";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -32,6 +33,8 @@ export type CollectionRecord = {
   displaySettings: DisplaySettings;
   omnibarTokens: OmnibarToken[];
   layoutPosition: LayoutPosition | null;
+  /** Dashboard page; null/unknown → first page. */
+  dashboardId?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -56,10 +59,16 @@ export type SettingsRecord = {
   backgroundImage: string | null;
   backgroundOverlayOpacity: number;
   backgroundBlur: number;
+  backgroundTintColor?: string | null;
+  backgroundTintStrength?: number;
   theme: string;
   glassOpacity: number;
   glassBlur: number;
   glassShadow: number;
+  density?: number;
+  dashboards?: Dashboard[] | null;
+  /** Present on server rows; local synthetic rows may omit it. */
+  updatedAt?: string;
 };
 
 export type DomainFaviconRecord = {
@@ -158,12 +167,72 @@ function getState<T extends object>(collection: Collection<T, string>) {
   };
 }
 
+// ─── Deleted-collection tombstones ─────────────────────────────────────────
+// Deleting a collection removes it from memory and localStorage, but the
+// IndexedDB preload snapshot, a stale server payload or a delta merge can all
+// still carry the row. Every delete therefore leaves a tombstone behind and
+// every collection hydration drops tombstoned ids, so no snapshot can bring a
+// deleted collection back. The tombstones are tiny, so they live in
+// localStorage and survive a reload.
+const COLLECTION_TOMBSTONES_KEY = "sb-collection-tombstones";
+let collectionTombstones = new Set<string>();
+
+export function loadCollectionTombstones(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const raw = localStorage.getItem(COLLECTION_TOMBSTONES_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      collectionTombstones = new Set(parsed.filter((id): id is string => typeof id === "string"));
+    }
+  } catch (e) {
+    console.warn("[sb-db] tombstone load failed", e);
+  }
+}
+
+export function tombstoneCollection(id: string): void {
+  if (!id) return;
+  collectionTombstones.add(id);
+  persistCollectionTombstones();
+}
+
+export function untombstoneCollection(id: string): void {
+  if (!collectionTombstones.delete(id)) return;
+  persistCollectionTombstones();
+}
+
+export function isCollectionTombstoned(id: string): boolean {
+  return collectionTombstones.has(id);
+}
+
+export function clearCollectionTombstones(): void {
+  collectionTombstones.clear();
+  persistCollectionTombstones();
+}
+
+function persistCollectionTombstones(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(COLLECTION_TOMBSTONES_KEY, JSON.stringify([...collectionTombstones]));
+  } catch (e) {
+    console.warn("[sb-db] tombstone persist failed", e);
+  }
+}
+
 export function hydrateLinks(items: LinkRecord[]) {
   bulkLoad(linksCollection, items);
 }
 
 export function hydrateCollections(items: CollectionRecord[]) {
-  bulkLoad(collectionsCollection, items);
+  // Tombstoned (deleted) collections are dropped from every snapshot: the
+  // incoming set is authoritative for everything else, and bulkLoad evicts
+  // whatever is missing from it — so a deleted collection stays deleted even
+  // when a stale cache or an out-of-date server payload still lists it.
+  bulkLoad(
+    collectionsCollection,
+    items.filter((c) => !collectionTombstones.has(c.id)),
+  );
 }
 
 export function hydrateFacets(items: FacetRecord[]) {
@@ -181,6 +250,22 @@ export function hydrateSettings(item: SettingsRecord | null) {
 
 export function hydrateDomainFavicons(items: DomainFaviconRecord[]) {
   bulkLoad(domainFaviconsCollection, items);
+}
+
+/** Merge a partial set of records without evicting anything (unlike bulkLoad,
+ *  which treats its input as a full authoritative snapshot). */
+export function upsertMany<T extends object>(collection: Collection<T, string>, items: T[]) {
+  if (items.length === 0) return;
+  const state = getState<T>(collection);
+  const getKey = (collection as any).config.getKey as (item: T) => string;
+  for (const item of items) {
+    const key = getKey(item);
+    state.pendingOptimisticUpserts.set(key, item);
+    state.pendingOptimisticDirectUpserts.add(key);
+    state.pendingOptimisticDeletes.delete(key);
+    state.pendingOptimisticDirectDeletes.delete(key);
+  }
+  state.recomputeOptimisticState(true);
 }
 
 export function bulkLoad<T extends object>(collection: Collection<T, string>, items: T[]) {
@@ -201,6 +286,9 @@ export function bulkLoad<T extends object>(collection: Collection<T, string>, it
     const key = getKey(item);
     state.pendingOptimisticUpserts.set(key, item);
     state.pendingOptimisticDirectUpserts.add(key);
+    // A key evicted by an earlier (staler) snapshot must come back.
+    state.pendingOptimisticDeletes.delete(key);
+    state.pendingOptimisticDirectDeletes.delete(key);
   }
   for (const key of stale) {
     // Mirror the canonical delete-mutation bookkeeping (mutations.ts `case 'delete'`):
@@ -217,6 +305,9 @@ export function hydrateEssentialsFromLocalStorage(): boolean {
   try {
     let hadData = false;
 
+    // Tombstones first: they decide which collections survive a hydration.
+    loadCollectionTombstones();
+
     // Settings — always try to hydrate if present (this is the fast path for theme + background)
     const s = localStorage.getItem("sb-settings");
     if (s) {
@@ -231,7 +322,15 @@ export function hydrateEssentialsFromLocalStorage(): boolean {
     const c = localStorage.getItem("sb-collections");
     if (c) {
       const cols = JSON.parse(c);
-      if (Array.isArray(cols) && cols.length > 0) { bulkLoad(collectionsCollection, cols); hadData = true; }
+      // Tombstoned (deleted) collections are dropped here too: the
+      // localStorage snapshot can be one write behind the delete.
+      if (Array.isArray(cols) && cols.length > 0) {
+        bulkLoad(
+          collectionsCollection,
+          cols.filter((col) => !collectionTombstones.has(col?.id)),
+        );
+        hadData = true;
+      }
     }
 
     const f = localStorage.getItem("sb-facets");
@@ -332,6 +431,34 @@ export function notifyLinkFacetChange(linkId?: string) {
   _linkFacetVersion++;
   if (linkId) _linkVersions.set(linkId, (_linkVersions.get(linkId) ?? 0) + 1);
   _linkFacetListeners.forEach(cb => cb());
+}
+
+// Links-collection change signal, shared by every subscriber through a single
+// TanStack subscription (versions only advance while someone is listening).
+let _linksVersion = 0;
+const _linksListeners = new Set<() => void>();
+let _linksUnsub: (() => void) | null = null;
+
+export function getLinksVersion(): number {
+  return _linksVersion;
+}
+
+export function subscribeLinksChanges(callback: () => void): () => void {
+  _linksListeners.add(callback);
+  if (!_linksUnsub) {
+    const sub = linksCollection.subscribeChanges(() => {
+      _linksVersion++;
+      _linksListeners.forEach((cb) => cb());
+    });
+    _linksUnsub = () => sub.unsubscribe();
+  }
+  return () => {
+    _linksListeners.delete(callback);
+    if (_linksListeners.size === 0 && _linksUnsub) {
+      _linksUnsub();
+      _linksUnsub = null;
+    }
+  };
 }
 
 function ensureIndexes() {
@@ -497,7 +624,10 @@ function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBound
       return false;
   }
 
-  if (filters.tags && filters.tags.length > 0) {
+  if (filters.tagGroups && filters.tagGroups.length > 0) {
+    const linkTags = getLinkTags(link.id);
+    if (!filters.tagGroups.every((group) => group.some((t) => linkTags.includes(t)))) return false;
+  } else if (filters.tags && filters.tags.length > 0) {
     const linkTags = getLinkTags(link.id);
     if (!filters.tags.some((t) => linkTags.includes(t))) return false;
   }
@@ -511,8 +641,10 @@ function matchLink(link: LinkRecord, filters: FilterRules, dateBounds: DateBound
     for (const rf of filters.ratingFilters) {
       const linkRating = getLinkRating(link.id, rf.facetName);
       if (linkRating === null) return false;
-      if (rf.min !== undefined && linkRating < rf.min) return false;
-      if (rf.max !== undefined && linkRating > rf.max) return false;
+      const min = starBound(rf.min);
+      const max = starBound(rf.max);
+      if (min !== undefined && linkRating < min) return false;
+      if (max !== undefined && linkRating > max) return false;
     }
   }
 
@@ -526,6 +658,15 @@ export function getLinkFacetsForLink(linkId: string): LinkFacetRecord[] {
   return linkFacetsByLinkId!.get(linkId) ?? [];
 }
 
+export function getLinkTagCount(linkId: string): number {
+  ensureIndexes();
+  const facets = linkFacetsByLinkId!.get(linkId);
+  if (!facets) return 0;
+  let n = 0;
+  for (const lf of facets) if (tagDefIds!.has(lf.facetDefinitionId)) n++;
+  return n;
+}
+
 function getLinkTags(linkId: string): string[] {
   ensureIndexes();
   const facets = linkFacetsByLinkId!.get(linkId) ?? [];
@@ -535,7 +676,17 @@ function getLinkTags(linkId: string): string[] {
     .filter(Boolean);
 }
 
+/** The generic "rating" facet name (what typed `rating:` filters produce). */
+const GENERIC_RATING = "rating";
+
+/**
+ * Star rating (0-5) a rating filter compares against. The generic "rating"
+ * name means "the link's rating" whatever the facet is called (imports use
+ * "Starmarks Rating") and honors user overrides; unrated links count as 0 so
+ * `rating:0` finds them. Other names target that specific rating facet.
+ */
 function getLinkRating(linkId: string, facetName: string): number | null {
+  if (!facetName || facetName.toLowerCase() === GENERIC_RATING) return getLinkRatingValue(linkId);
   ensureIndexes();
   const facets = linkFacetsByLinkId!.get(linkId) ?? [];
   const lf = facets.find((f) => {
@@ -544,6 +695,12 @@ function getLinkRating(linkId: string, facetName: string): number | null {
   });
   if (!lf || lf.numericValue === null) return null;
   return Math.round(lf.numericValue / RATING_SCALE);
+}
+
+/** Saved filters from older imports stored bounds on the 0-100 scale. */
+function starBound(n: number | undefined): number | undefined {
+  if (n === undefined) return undefined;
+  return n > 5 ? Math.round(n / RATING_SCALE) : n;
 }
 
 /** Filter + sort + slice WITHOUT enrichment. Callers that render rows should
@@ -628,4 +785,21 @@ export function getCollectionLinks(
   const col = collectionsCollection.get(collectionId);
   if (!col) return { links: [], total: 0 };
   return searchLinks(col.filterRules, limit, offset);
+}
+
+/**
+ * Counts a click on a bookmark: bumps visit count / last visited locally right
+ * away, then persists. `keepalive` lets the request outlive the click that
+ * navigates away (or opens a tab), so the count isn't lost.
+ */
+export function recordVisit(linkId: string): void {
+  const link = linksCollection.get(linkId);
+  if (!link) return;
+  const now = new Date().toISOString();
+  linksCollection.update(linkId, (draft) => {
+    draft.visitCount = (draft.visitCount ?? 0) + 1;
+    draft.lastVisitedAt = now;
+  });
+  if (typeof fetch !== "function") return;
+  fetch(`/api/links/${encodeURIComponent(linkId)}/visit`, { method: "POST", keepalive: true }).catch(() => {});
 }

@@ -14,10 +14,12 @@
   --sb-text-primary: #e2e8f0;
   --sb-text-secondary: #8494a7;
   --sb-text-tertiary: #576170;
+  --sb-text-muted: #94a3b8;
   --sb-text-inverse: #0b0e14;
 
   --sb-accent: #3b82f6;
   --sb-accent-muted: #2563eb;
+  --sb-accent-blue: var(--sb-accent-muted);
   --sb-accent-subtle: rgba(59, 130, 246, 0.12);
 
   --sb-teal: #2dd4bf;
@@ -113,9 +115,29 @@ input, textarea, select {
   background: var(--hbg);
   color: var(--htext);
 }
-.sb-hover-btn:hover {
+.sb-hover-btn:hover,
+.sb-hover-btn:focus-visible {
   background: var(--hbg-hover);
   color: var(--htext-hover);
+}
+
+.sb-hover-btn:focus-visible,
+.sb-focus:focus-visible {
+  outline: 2px solid rgba(96, 165, 250, 0.8);
+  outline-offset: 2px;
+}
+
+.sb-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.4em;
+  padding: 0 0.35em;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 10px;
+  line-height: 1.5;
+  opacity: 0.75;
 }
 
 /* Card-mode link item hover (replaces JS inline-style background swap) */
@@ -227,13 +249,13 @@ input, textarea, select {
 
 .toggle-chip-off {
   background: rgba(255, 255, 255, 0.04);
-  color: var(--sb-text-tertiary);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: var(--sb-text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .toggle-chip-off:hover {
   background: rgba(255, 255, 255, 0.08);
-  color: var(--sb-text-secondary);
+  color: var(--sb-text-primary);
 }
 
 /* Filter bar pointer cursors */
@@ -277,6 +299,48 @@ input, textarea, select {
 
 .collection-grid-item {
   height: 100%;
+}
+
+/* Clean view: the page gets a quiet, image-free surface and cards lose their
+   chrome. The card header becomes an absolute overlay that only appears on
+   hover, so revealing it never moves the grid. */
+.sb-clean-view .sb-bg-layer {
+  opacity: 0 !important;
+}
+.sb-clean-card {
+  position: relative;
+}
+.sb-clean-card .sb-clean-card-header {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+.sb-clean-card:hover .sb-clean-card-header,
+.sb-clean-card:focus-within .sb-clean-card-header {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sb-clean-tile:hover,
+.sb-clean-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* While a card is dragged/resized: no text selection anywhere, and the page
+   may show the card outside its bounds (e.g. over a dashboard tab). */
+.sb-dragging,
+.sb-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+.sb-dragging [data-testid="dashboard-main"] {
+  overflow: visible !important;
+  /* Keep the content box the same width after the scrollbar vanishes. */
+  padding-right: calc(2rem + var(--sb-drag-gutter, 0px)) !important;
+}
+/* Over a dashboard tab the dragged card turns translucent so the drop target reads clearly. */
+.sb-drop-armed .collection-grid .react-grid-item.react-draggable-dragging {
+  opacity: 0.45 !important;
+  transition: opacity 120ms ease-out;
 }
 
 /* === Collection Card Resize === */
@@ -376,4 +440,56 @@ input, textarea, select {
 }
 .search-result-link:hover {
   background: var(--search-card-item-hover-bg, transparent) !important;
+}
+
+/* First paint: the app fades in once theme, data and background are ready
+   (see useBootReveal), collections staggering in just behind it. */
+.sb-bg-layer { transition: opacity 400ms ease-out; }
+.sb-boot { opacity: 0; }
+.sb-boot.sb-boot-in { opacity: 1; transition: opacity 280ms ease-out; }
+.sb-boot-in:not(.sb-boot-settled) .collection-grid-item { animation: sb-boot-item 320ms ease-out both; }
+.sb-boot-in .collection-grid-item:nth-child(2) { animation-delay: 40ms; }
+.sb-boot-in .collection-grid-item:nth-child(3) { animation-delay: 80ms; }
+.sb-boot-in .collection-grid-item:nth-child(4) { animation-delay: 120ms; }
+.sb-boot-in .collection-grid-item:nth-child(5) { animation-delay: 150ms; }
+.sb-boot-in .collection-grid-item:nth-child(n + 6) { animation-delay: 180ms; }
+@keyframes sb-boot-item {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+/* Dashboard <-> search: both views stay mounted and toggle display, which
+   restarts this animation on the incoming view. */
+.sb-view-fade { animation: sb-view-in 200ms ease-out; }
+@keyframes sb-view-in {
+  from { opacity: 0; }
+}
+/* Favicon placeholder: a faint neutral tile that only fades in when an icon is
+   slow, so fast/cached icons never flash it. The image fades in over it at the
+   same size (no layout shift). */
+.sb-favicon-skeleton,
+.sb-favicon-placeholder {
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+.sb-favicon-skeleton { animation: sb-favicon-skeleton-in 300ms ease-out 250ms both; }
+@keyframes sb-favicon-skeleton-in { from { opacity: 0; } }
+.sb-favicon-img { opacity: 0; transition: opacity 220ms ease-out; }
+.sb-favicon-img[data-loaded] { opacity: 1; }
+
+/* Modals and dialogs: fade + lift in, fade out (see useModalPresence). */
+.sb-modal-backdrop { animation: sb-backdrop-in 180ms ease-out both; }
+.sb-modal-backdrop[data-state="closing"] { animation: sb-backdrop-out 160ms ease-in both; pointer-events: none; }
+.sb-modal-panel { animation: sb-modal-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.sb-modal-panel[data-state="closing"] { animation: sb-modal-out 160ms ease-in both; }
+@keyframes sb-backdrop-in { from { opacity: 0; } }
+@keyframes sb-backdrop-out { to { opacity: 0; } }
+@keyframes sb-modal-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@keyframes sb-modal-out { to { opacity: 0; transform: translateY(4px) scale(0.98); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-favicon-skeleton { animation: none; opacity: 0; }
+  .sb-favicon-img { transition: none; }
+  .sb-modal-backdrop, .sb-modal-panel,
+  .sb-modal-backdrop[data-state="closing"], .sb-modal-panel[data-state="closing"] { animation: none; }
+  .sb-bg-layer, .sb-boot.sb-boot-in { transition: none; }
+  .sb-boot-in .collection-grid-item, .sb-view-fade { animation: none; }
 }

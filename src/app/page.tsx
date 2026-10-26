@@ -3,13 +3,11 @@
 import { useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect, useDeferredValue, useSyncExternalStore } from "react";
 import { useContainerWidth, type Layout, type LayoutItem } from "react-grid-layout";
 import {
-  SearchIcon, SettingsIcon, ArrowLeftIcon, SaveIcon, ImportIcon,
+  SearchIcon, SettingsIcon, XIcon, SaveIcon,
 } from "@/components/icons";
-import { SettingsPanel } from "@/components/settings-panel";
-import { LinkEditPanel } from "@/components/link-edit-panel";
-import { LinkContextMenu } from "@/components/link-context-menu";
+import dynamic from "next/dynamic";
 import type { DisplaySettings, FilterRules } from "@/types";
-import { useStarboard } from "@/lib/starboard-context";
+import { useStarboard, type SettingsData } from "@/lib/starboard-context";
 import { searchLinksRaw, linksCollection, linkFacetsCollection, facetsCollection, collectionsCollection, getRatingOverride, getLinkFacetVersion, subscribeLinkFacetChanges, filtersUseRating } from "@/lib/starboard-db";
 import { Omnibar } from "@/components/omnibar/omnibar";
 import type { OmnibarParam, OmnibarParamOption } from "@/lib/omnibar-parameters";
@@ -17,10 +15,46 @@ import { SaveCollectionModal } from "@/components/save-collection-modal";
 import { StarRatingDefs } from "@/components/star-rating";
 import { useGlassTheme, type GlassTheme } from "@/lib/glass-theme";
 import { useSearchSession } from "@/hooks/use-search-session";
+import { useAppearanceDraftSync } from "@/hooks/use-appearance-draft-sync";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
 import type { OmnibarToken } from "@/types/omnibar";
 import { DashboardResultsList } from "@/components/dashboard-results-list";
-import { CollectionGrid, GRID_MARGIN, COL_UNIT, REFERENCE_COLS } from "@/components/collection-grid";
+import { CollectionGrid, type DragPoint } from "@/components/collection-grid";
+import {
+  CARD_ROW_HEIGHT,
+  DEFAULT_DENSITY,
+  cardGridGap,
+  normalizeDensity,
+  previewDensity,
+  TOP_BAR_HEIGHT,
+  GRID_UNIT,
+  type Density,
+} from "@/lib/grid-unit";
+import { rowsForVisiblePage } from "@/lib/card-fit";
+import { resolveBoardShortcut, resolveDashboardShortcut, isTypingTarget } from "@/lib/board-shortcuts";
+import { DashboardTabs } from "@/components/dashboard-tabs";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import {
+  PAGE_COLS, PAGE_ROWS, dashboardOf, findFreeSpot, fitToPage, getDashboards, nextDashboardName, type Dashboard,
+  effectiveAppearance, appearanceSavePayload, type AppearanceScope, type DashboardAppearance,
+} from "@/lib/dashboards";
+import type { CreateCollectionPayload } from "@/lib/starboard-context";
+import { isDisplayControlToken, withViewSetting, type ViewSettingKey } from "@/lib/display-tokens";
+import { duplicateCollection } from "@/lib/collection-duplicate";
+import { useBootReveal } from "@/hooks/use-boot-reveal";
+import { useModalPresence } from "@/hooks/use-modal-presence";
+
+const ACTIVE_DASHBOARD_KEY = "sb-active-dashboard";
+const CLEAN_VIEW_KEY = "sb-clean-view";
+
+// Overlays are not needed for first paint; they load at idle (or on first use)
+// so their code — including the Unsplash picker — stays out of the boot bundle.
+const SettingsPanel = dynamic(() => import("@/components/settings-panel").then((m) => m.SettingsPanel), { ssr: false });
+const LinkEditPanel = dynamic(() => import("@/components/link-edit-panel").then((m) => m.LinkEditPanel), { ssr: false });
+const LinkContextMenu = dynamic(() => import("@/components/link-context-menu").then((m) => m.LinkContextMenu), { ssr: false });
+
+const subscribeNoop = () => () => {};
+const getIsMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
 
 type Settings = {
   backgroundImage: string | null;
@@ -52,29 +86,250 @@ export default function Home() {
 
   const linkFacetVersion = useSyncExternalStore(subscribeLinkFacetChanges, getLinkFacetVersion, getLinkFacetVersion);
 
-  // Use context collections directly — mirroring them into local state added an
-  // extra render cycle on every change for no benefit.
-  const collections = queryCollections;
+  // ── Dashboards: fixed pages; the board shows only the active page's cards.
+  const dashboards = useMemo(() => getDashboards(settingsData), [settingsData]);
+  const dashboardsRef = useRef(dashboards);
+  dashboardsRef.current = dashboards;
+  const [storedDashboardId, setStoredDashboardId] = useState<string | null>(null);
+  useEffect(() => { setStoredDashboardId(localStorage.getItem(ACTIVE_DASHBOARD_KEY)); }, []);
+  const activeDashboardId = dashboards.some((d) => d.id === storedDashboardId) ? storedDashboardId! : dashboards[0].id;
+  const selectDashboard = useCallback((id: string) => {
+    setStoredDashboardId(id);
+    localStorage.setItem(ACTIVE_DASHBOARD_KEY, id);
+  }, []);
+  const collections = useMemo(
+    () => queryCollections.filter((c) => dashboardOf(c, dashboards) === activeDashboardId),
+    [queryCollections, dashboards, activeDashboardId],
+  );
+  const cardCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of queryCollections) { const d = dashboardOf(c, dashboards); counts[d] = (counts[d] ?? 0) + 1; }
+    return counts;
+  }, [queryCollections, dashboards]);
 
   const [dragLayouts, setDragLayouts] = useState<LayoutItem[] | null>(null);
-  useEffect(() => { setDragLayouts(null); }, [queryCollections]);
+  useEffect(() => { setDragLayouts(null); }, [queryCollections, activeDashboardId]);
+
+  const createDashboard = useCallback((): Dashboard => {
+    const page = { id: crypto.randomUUID(), name: nextDashboardName(dashboards) };
+    saveSettings({ dashboards: [...dashboards, page] });
+    selectDashboard(page.id);
+    return page;
+  }, [dashboards, saveSettings, selectDashboard]);
+  const renameDashboard = useCallback((id: string, name: string) => {
+    saveSettings({ dashboards: dashboards.map((d) => (d.id === id ? { ...d, name } : d)) });
+  }, [dashboards, saveSettings]);
+  const [pendingDashboardDelete, setPendingDashboardDelete] = useState<string | null>(null);
+  const cancelDashboardDelete = useCallback(() => setPendingDashboardDelete(null), []);
+  const requestDeleteDashboard = useCallback((id: string) => {
+    if (dashboards.length > 1) setPendingDashboardDelete(id);
+  }, [dashboards.length]);
+  const deleteDashboard = useCallback((id: string) => {
+    setPendingDashboardDelete(null);
+    if (dashboards.length <= 1) return;
+    const cards = queryCollections.filter((c) => dashboardOf(c, dashboards) === id);
+    for (const c of cards) deleteCollection(c.id);
+    const rest = dashboards.filter((d) => d.id !== id);
+    saveSettings({ dashboards: rest });
+    if (id === activeDashboardId) selectDashboard(rest[Math.max(0, dashboards.findIndex((d) => d.id === id) - 1)].id);
+  }, [dashboards, queryCollections, deleteCollection, saveSettings, activeDashboardId, selectDashboard]);
+
+  // Dragging a collection onto another dashboard's tab moves it to that dashboard.
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const dropTargetRef = useRef<string | null>(null);
+  const [draggingCard, setDraggingCard] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const tabAt = useCallback((point: DragPoint): string | null => {
+    if (!point) return null;
+    for (const el of document.querySelectorAll<HTMLElement>('[data-testid="dashboard-tabs"] [data-dashboard-id]')) {
+      const r = el.getBoundingClientRect();
+      // Generous hit area: the pointer is usually under the dragged card's header, not exactly on the tab.
+      if (point.x >= r.left - 12 && point.x <= r.right + 12 && point.y >= r.top - 20 && point.y <= r.bottom + 20) {
+        const id = el.dataset.dashboardId!;
+        return id === activeDashboardId ? null : id;
+      }
+    }
+    return null;
+  }, [activeDashboardId]);
+  const handleCardDrag = useCallback((_id: string, point: DragPoint) => {
+    setDraggingCard(true);
+    const id = tabAt(point);
+    if (id !== dropTargetRef.current) {
+      dropTargetRef.current = id;
+      setDropTarget(id);
+      document.documentElement.classList.toggle("sb-drop-armed", !!id);
+    }
+  }, [tabAt]);
+  const handleCardDrop = useCallback((cardId: string, point: DragPoint): boolean => {
+    const target = tabAt(point);
+    dropTargetRef.current = null;
+    setDropTarget(null);
+    setDraggingCard(false);
+    document.documentElement.classList.remove("sb-drop-armed");
+    if (!target) return false;
+    const card = queryCollections.find((c) => c.id === cardId);
+    const size = card?.layoutPosition ? { w: card.layoutPosition.w, h: card.layoutPosition.h } : undefined;
+    const taken = queryCollections
+      .filter((c) => c.id !== cardId && dashboardOf(c, dashboards) === target)
+      .flatMap((c) => (c.layoutPosition ? [c.layoutPosition] : []));
+    const spot = findFreeSpot(taken, size) ?? fitToPage({ x: 0, y: 0, w: size?.w ?? 6, h: size?.h ?? 5 });
+    setDragLayouts(null);
+    updateCollection(cardId, { dashboardId: target, layoutPosition: spot });
+    return true;
+  }, [tabAt, queryCollections, dashboards, updateCollection]);
+
+  // Header view/size toggles: persisted on the collection (tokens too, so editing keeps them).
+  const handleCardDisplayChange = useCallback((id: string, setting: ViewSettingKey, value: string) => {
+    const c = collectionsCollection.get(id);
+    if (!c) return;
+    const current = (typeof c.displaySettings === "string" ? JSON.parse(c.displaySettings) : c.displaySettings) ?? DEFAULT_DISPLAY_SETTINGS;
+    updateCollection(id, {
+      omnibarTokens: withViewSetting(c.omnibarTokens ?? [], setting, value),
+      displaySettings: { ...current, [setting]: value },
+    });
+  }, [updateCollection]);
+
+  // New cards land in the first free spot of the active page, or on a new page when it's full.
+  const placementRef = useRef({ collections, activeDashboardId, createDashboard });
+  placementRef.current = { collections, activeDashboardId, createDashboard };
+  const createCard = useCallback(async (payload: CreateCollectionPayload) => {
+    const { collections: onPage, activeDashboardId: pageId, createDashboard: addPage } = placementRef.current;
+    const taken = onPage.flatMap((c) => (c.layoutPosition ? [c.layoutPosition] : []));
+    const spot = findFreeSpot(taken);
+    const dashboardId = spot ? pageId : addPage().id;
+    await createCollection({ ...payload, dashboardId, layoutPosition: spot ?? findFreeSpot([])! });
+  }, [createCollection]);
+  // Renaming a card (double-click on its title) goes through the same
+  // state/persistence path as any other collection update.
+  const handleRenameCollection = useCallback((id: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    void updateCollection(id, { name: trimmed });
+  }, [updateCollection]);
+
+  // Duplicating a card copies it onto the same page with a free "… copy" name.
+  const handleDuplicateCollection = useCallback((id: string) => {
+    const c = collectionsCollection.get(id);
+    if (!c) return;
+    const taken = collections.flatMap((cc) => (cc.layoutPosition ? [cc.layoutPosition] : []));
+    const spot = findFreeSpot(taken) ?? findFreeSpot([])!;
+    const copy = duplicateCollection(
+      {
+        ...c,
+        dashboardId: dashboardOf(c, dashboards),
+      },
+      {
+        existingNames: queryCollections.map((cc) => cc.name),
+        layoutPosition: spot,
+      },
+    );
+    void createCollection({
+      name: copy.name,
+      filterRules: copy.filterRules,
+      displaySettings: copy.displaySettings ?? DEFAULT_DISPLAY_SETTINGS,
+      omnibarTokens: copy.omnibarTokens,
+      dashboardId: copy.dashboardId,
+      layoutPosition: copy.layoutPosition,
+    });
+  }, [collections, queryCollections, dashboards, createCollection]);
 
   const [settings, setSettings] = useState<Settings>({ backgroundImage: null, backgroundOverlayOpacity: 55 });
   const [showSettings, setShowSettings] = useState(false);
+  const [cleanView, setCleanView] = useState(false);
+  useEffect(() => {
+    try { setCleanView(localStorage.getItem(CLEAN_VIEW_KEY) === "1"); } catch {}
+  }, []);
+  const toggleCleanView = useCallback(() => {
+    setCleanView((current) => {
+      const next = !current;
+      try { localStorage.setItem(CLEAN_VIEW_KEY, next ? "1" : "0"); } catch {}
+      return next;
+    });
+  }, []);
   const [pendingGlass, setPendingGlass] = useState({ theme: "glass-dark" as "glass-dark" | "glass-light", opacity: 75, blur: 20, shadow: 30 });
   const [pendingBg, setPendingBg] = useState({ 
     backgroundImage: null as string | null, 
     backgroundOverlayOpacity: 0,    // signed: >0 = darken with black, <0 = lighten with white, 0 = no tint
-    backgroundBlur: 0               // px of blur applied to the background image
+    backgroundBlur: 0,              // px of blur applied to the background image
+    backgroundTintColor: null as string | null,
+    backgroundTintStrength: 0,      // 0-100 color wash over the image
   });
   const [originalSettings, setOriginalSettings] = useState<{ glass: typeof pendingGlass; bg: typeof pendingBg } | null>(null);
+  const [pendingDensity, setPendingDensity] = useState<Density>(DEFAULT_DENSITY);
+  const [originalDensity, setOriginalDensity] = useState<Density>(DEFAULT_DENSITY);
+  // While the settings panel is open the pending slider value drives the board
+  // immediately; closing (save or cancel) falls back to the persisted density.
+  const density = previewDensity(settingsData?.density, pendingDensity, showSettings);
+  // Appearance edits apply to every dashboard ("global") or only the active one.
+  const activeDashboard = useMemo(() => dashboards.find((d) => d.id === activeDashboardId), [dashboards, activeDashboardId]);
+  const [appearanceScope, setAppearanceScope] = useState<AppearanceScope>("global");
+  const [originalScope, setOriginalScope] = useState<AppearanceScope>("global");
+  const applyAppearance = useCallback((a: DashboardAppearance) => {
+    setPendingGlass({ theme: a.theme, opacity: a.glassOpacity, blur: a.glassBlur, shadow: a.glassShadow });
+    setPendingBg({
+      backgroundImage: a.backgroundImage,
+      backgroundOverlayOpacity: a.backgroundOverlayOpacity,
+      backgroundBlur: a.backgroundBlur,
+      backgroundTintColor: a.backgroundTintColor,
+      backgroundTintStrength: a.backgroundTintStrength,
+    });
+  }, []);
+  const openSettings = useCallback(() => {
+    const scope: AppearanceScope = activeDashboard?.appearance ? "dashboard" : "global";
+    setAppearanceScope(scope);
+    setOriginalScope(scope);
+    setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
+    setPendingDensity(density);
+    setOriginalDensity(density);
+  }, [activeDashboard, pendingGlass, pendingBg, density]);
+  const changeAppearanceScope = useCallback((scope: AppearanceScope) => {
+    setAppearanceScope(scope);
+    // Switching to "all dashboards" previews the global look; a new page override starts from the current look.
+    if (scope === "global") applyAppearance(effectiveAppearance(settingsData, undefined));
+  }, [applyAppearance, settingsData]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, containerRef } = useContainerWidth();
   const gridWidthRef = useRef(width);
   if (width > 0) gridWidthRef.current = width;
   const gridWidth = width > 0 ? width : gridWidthRef.current;
 
+  // A page has its nominal rows, but a taller viewport can show more. Track the
+  // rows that actually fit so snapping a bottom-row card can use the free space
+  // without being clamped back to the nominal page height when the layout saves.
+  const [pageRows, setPageRows] = useState(PAGE_ROWS);
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      const rows = rowsForVisiblePage({
+        gridTop: rect.top,
+        pageBottom: rect.bottom,
+        rowHeight: CARD_ROW_HEIGHT,
+        gap: cardGridGap(normalizeDensity(density)),
+      });
+      const next = Math.max(PAGE_ROWS, rows);
+      setPageRows((prev) => (prev === next ? prev : next));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [containerRef, density, collections.length, activeDashboardId]);
+
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [overlaysReady, setOverlaysReady] = useState(false);
+  useEffect(() => {
+    const ric = typeof requestIdleCallback === "function"
+      ? requestIdleCallback(() => setOverlaysReady(true), { timeout: 2500 })
+      : (setTimeout(() => setOverlaysReady(true), 1200) as unknown as number);
+    return () => {
+      if (typeof cancelIdleCallback === "function") cancelIdleCallback(ric);
+      else clearTimeout(ric);
+    };
+  }, []);
+  const isMac = useSyncExternalStore(subscribeNoop, getIsMac, () => true);
+  const modLabel = isMac ? "⌘" : "Ctrl+";
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; linkId: string; linkUrl: string } | null>(null);
 
   const session = useSearchSession({
@@ -82,10 +337,26 @@ export default function Home() {
       const c = collectionsCollection.get(id);
       return c ? { id: c.id, name: c.name, omnibarTokens: c.omnibarTokens ?? [] } : null;
     }, []),
-    onCreate: useCallback(async (payload) => { await createCollection(payload); }, [createCollection]),
+    onCreate: createCard,
     onUpdate: useCallback(async (id, payload) => { await updateCollection(id, payload); }, [updateCollection]),
   });
 
+  // Updating an existing collection saves straight away and returns to the
+  // dashboard; only a brand-new collection asks for a name.
+  const omnibarCommitRef = useRef<(() => OmnibarToken[]) | null>(null);
+  const saveSearch = useCallback(() => {
+    const tokens = omnibarCommitRef.current?.() ?? session.tokens;
+    if (session.editingId) {
+      void session.save(session.collectionName || "Untitled collection", tokens);
+      return;
+    }
+    session.setTokens(tokens);
+    session.openSaveModal();
+  }, [session]);
+  const saveSearchRef = useRef(saveSearch);
+  useLayoutEffect(() => { saveSearchRef.current = saveSearch; });
+
+  const exitPresence = useModalPresence(session.exitModalOpen);
   const searchMode = session.searchMode;
   const editingId = session.editingId;
   const collectionName = session.collectionName;
@@ -98,6 +369,19 @@ export default function Home() {
 
   const headerRef = useRef<HTMLDivElement>(null);
   const searchbarRef = useRef<HTMLDivElement>(null);
+
+  // Header wraps to two rows on small screens; track its real height so the
+  // spacer/shadow positions move with it instead of hardcoding a single size.
+  const [headerHeight, setHeaderHeight] = useState(72);
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const update = () => setHeaderHeight(el.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const [debouncedFilters, setDebouncedFilters] = useState<FilterRules>({});
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -156,30 +440,29 @@ export default function Home() {
   const searchTotal = searchResultsData.total;
   const searchLoading = false;
 
-  const gridCols = gridWidth > 0
-    ? Math.max(4, Math.floor((gridWidth - GRID_MARGIN) / COL_UNIT))
-    : REFERENCE_COLS;
-  const gridColsRef = useRef(gridCols);
-  gridColsRef.current = gridCols;
+  // A page is a fixed PAGE_COLS × PAGE_ROWS grid. Card rows use the shared
+  // grid unit instead of stretching to the viewport, so spacing stays even.
+  const gridCols = PAGE_COLS;
 
-  useEffect(() => {
-    if (!settingsData) return;
-    const themeStr = settingsData.theme ?? "glass-dark";
-    const themeVal = (themeStr === "glass-light" ? "glass-light" : "glass-dark") as "glass-dark" | "glass-light";
+  // Sync stored settings + apply the appearance. Guarded by
+  // useAppearanceDraftSync: while the settings panel is open, background
+  // refreshes (new settingsData/activeDashboard references) must not
+  // overwrite the user's unsaved draft via applyAppearance.
+  const syncStoredSettings = useCallback((s: SettingsData) => {
+    const themeStr = s.theme ?? "glass-dark";
     setSettings({
-      backgroundImage: settingsData.backgroundImage,
-      backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 55,
+      backgroundImage: s.backgroundImage,
+      backgroundOverlayOpacity: s.backgroundOverlayOpacity ?? 55,
       theme: themeStr as "glass-dark" | "glass-light",
-      glassOpacity: settingsData.glassOpacity ?? 75,
-      glassBlur: settingsData.glassBlur ?? 20,
+      glassOpacity: s.glassOpacity ?? 75,
+      glassBlur: s.glassBlur ?? 20,
     });
-    setPendingGlass({ theme: themeVal, opacity: settingsData.glassOpacity ?? 75, blur: settingsData.glassBlur ?? 20, shadow: settingsData.glassShadow ?? 30 });
-    setPendingBg({ 
-      backgroundImage: settingsData.backgroundImage, 
-      backgroundOverlayOpacity: settingsData.backgroundOverlayOpacity ?? 0,
-      backgroundBlur: settingsData.backgroundBlur ?? 0,
-    });
-  }, [settingsData]);
+  }, []);
+  const applyDraftAppearance = useCallback(
+    (s: SettingsData, d: Dashboard | undefined) => applyAppearance(effectiveAppearance(s, d)),
+    [applyAppearance],
+  );
+  useAppearanceDraftSync(settingsData, activeDashboard, showSettings, syncStoredSettings, applyDraftAppearance);
 
   // Deep link ?edit=<id>
   useEffect(() => {
@@ -189,15 +472,67 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Escape exits search (unless the save modal is open) — no click-outside.
+  const focusOmnibar = useCallback(() => {
+    searchbarRef.current?.querySelector<HTMLInputElement>("[data-omnibar-input]")?.focus();
+  }, []);
+
+  // New collection: the floating "+" button and the N shortcut share this
+  // handler. The omnibar only exists inside the search modal, so opening it
+  // and focusing the input are two steps — the focus waits for the next
+  // render, when the omnibar is mounted.
+  const pendingOmnibarFocusRef = useRef(false);
+  const startNewCollection = useCallback(() => {
+    pendingOmnibarFocusRef.current = true;
+    session.enterSearch();
+  }, [session.enterSearch]);
   useEffect(() => {
-    if (!searchMode) return;
+    if (!pendingOmnibarFocusRef.current || !searchMode) return;
+    pendingOmnibarFocusRef.current = false;
+    focusOmnibar();
+  }, [searchMode, focusOmnibar]);
+
+  // Board keyboard shortcuts: "/" or Mod+K search, N new card, Mod+S save,
+  // Esc exits search (never click-outside).
+  const shortcutCtx = { searchMode, saveModalOpen: session.saveModalOpen, exitModalOpen: session.exitModalOpen };
+  const shortcutCtxRef = useRef(shortcutCtx);
+  useLayoutEffect(() => { shortcutCtxRef.current = shortcutCtx; });
+  useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !session.saveModalOpen) session.requestExit();
+      if (e.defaultPrevented || e.isComposing) return;
+      const pageIndex = resolveDashboardShortcut({ key: e.key, code: e.code, altKey: e.altKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }, shortcutCtxRef.current);
+      if (pageIndex !== null) {
+        const page = dashboardsRef.current[pageIndex];
+        if (page) { e.preventDefault(); selectDashboard(page.id); }
+        return;
+      }
+      const action = resolveBoardShortcut(
+        { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, typing: isTypingTarget(e.target) },
+        shortcutCtxRef.current,
+      );
+      if (!action) return;
+      e.preventDefault();
+      switch (action) {
+        case "focusSearch":
+        case "newCard":
+          startNewCollection();
+          break;
+        case "save":
+          saveSearchRef.current();
+          break;
+        case "exit":
+          // Quick search in clean view is an ephemeral overlay: Escape closes
+          // it straight back to the grid instead of asking about unsaved work.
+          if (cleanView) session.confirmExit();
+          else session.requestExit();
+          break;
+        case "cancelExit":
+          session.cancelExit();
+          break;
+      }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchMode, session.saveModalOpen, session.requestExit]);
+  }, [startNewCollection, session.openSaveModal, session.requestExit, session.confirmExit, session.cancelExit, selectDashboard, cleanView]);
 
   const handleOmnibarChange = useCallback(
     ({ filters, display }: { filters: FilterRules; display: DisplaySettings }) => {
@@ -210,6 +545,12 @@ export default function Home() {
   const handleTokensChange = useCallback((tokens: OmnibarToken[]) => {
     session.setTokens(tokens);
   }, [session.setTokens]);
+
+  // Text typed in the omnibar is not a pill yet, but it is unsaved work: the
+  // session needs it to know that dismissing the search would lose it.
+  const handleOmnibarInputChange = useCallback((text: string) => {
+    session.setLiveText(text);
+  }, [session.setLiveText]);
 
   const handleEditCollection = useCallback((id: string) => {
     session.editCollection(id);
@@ -245,13 +586,13 @@ export default function Home() {
       if (param.suggest === "tags") {
         return allTags
           .filter((t) => t.toLowerCase().includes(q))
-          .slice(0, 8)
+          .slice(0, 50)
           .map((t) => ({ value: t, label: t }));
       }
       if (param.suggest === "domains") {
         return suggestDomains
           .filter((d) => d.toLowerCase().includes(q))
-          .slice(0, 8)
+          .slice(0, 50)
           .map((d) => ({ value: d, label: d }));
       }
       return [];
@@ -260,38 +601,17 @@ export default function Home() {
   );
 
   const computedLayouts: LayoutItem[] = useMemo(() => collections.map((col: any, i: number) => {
-    if (col.layoutPosition) {
-      const scale = gridCols / REFERENCE_COLS;
-      return {
-        i: col.id,
-        x: Math.round(col.layoutPosition.x * scale),
-        y: col.layoutPosition.y,
-        w: Math.max(1, Math.round(col.layoutPosition.w * scale)),
-        h: col.layoutPosition.h,
-        minW: 1,
-        minH: 2,
-      };
-    }
-    return {
-      i: col.id,
-      x: (i * 3) % gridCols,
-      y: Math.floor((i * 3) / gridCols) * 3,
-      w: Math.min(3, gridCols),
-      h: 3,
-      minW: 1,
-      minH: 2,
-    };
-  }), [collections, gridCols]);
+    const box = col.layoutPosition
+      ? fitToPage(col.layoutPosition, pageRows)
+      : fitToPage({ x: (i * 6) % gridCols, y: Math.floor((i * 6) / gridCols) * 5, w: 6, h: 5 }, pageRows);
+    return { i: col.id, ...box, minW: 2, minH: 2 };
+  }), [collections, gridCols, pageRows]);
 
   const collectionLayouts = dragLayouts ?? computedLayouts;
 
   const saveLayoutDebounced = useCallback(
     (layout: Layout) => {
-      const scale = gridColsRef.current / REFERENCE_COLS;
-      const updates = layout.map((l) => ({
-        id: l.i,
-        layoutPosition: { x: Math.round(l.x / scale), y: l.y, w: Math.max(1, Math.round(l.w / scale)), h: l.h },
-      }));
+      const updates = layout.map((l) => ({ id: l.i, layoutPosition: fitToPage(l, pageRows) }));
 
       setDragLayouts([...layout]);
 
@@ -302,7 +622,7 @@ export default function Home() {
         }
       }, 300);
     },
-    [saveLayoutMutation]
+    [saveLayoutMutation, pageRows]
   );
 
   const bgImage = pendingBg.backgroundImage || settingsData?.backgroundImage || DEFAULT_BG;
@@ -323,7 +643,9 @@ export default function Home() {
       ? `rgba(255, 255, 255, ${overlayAmount})` 
       : 'transparent';
 
+  const { revealed, bgReady, settled } = useBootReveal(collections.length > 0 || linksReady);
   const bgBlur = pendingBg.backgroundBlur ?? 0;
+  const tintStrength = pendingBg.backgroundTintStrength ?? 0;
   const glassOpacity = pendingGlass.opacity ?? 75;
   const glassBlur = pendingGlass.blur ?? 20;
   const glassShadow = (pendingGlass.shadow ?? 30) / 100;
@@ -338,9 +660,13 @@ export default function Home() {
 
 
   return (
-    <div className="relative w-full h-screen overflow-hidden" style={{ background: "var(--sb-bg-deep)" }}>
+    <div
+      className={`relative w-full h-screen overflow-hidden${cleanView ? " sb-clean-view" : ""}`}
+      style={{ background: cleanView ? (isGlassLight ? "#f8f9fa" : "var(--sb-bg-deep)") : "var(--sb-bg-deep)" }}
+    >
       {/* Shared SVG defs for star rating gradients (one per document) */}
       <StarRatingDefs />
+      <div className="sb-bg-layer fixed inset-0 z-0 pointer-events-none" style={{ opacity: bgReady ? 1 : 0 }}>
       {/* Background image */}
       <div
         suppressHydrationWarning
@@ -356,28 +682,31 @@ export default function Home() {
         className="fixed inset-0 pointer-events-none z-0"
         style={{ background: overlayColor }}
       />
+      {tintStrength > 0 && pendingBg.backgroundTintColor && (
+        <div
+          data-testid="bg-tint-overlay"
+          className="fixed inset-0 pointer-events-none z-0"
+          style={{ background: pendingBg.backgroundTintColor, opacity: (tintStrength / 100) * 0.85 }}
+        />
+      )}
+      </div>
 
       {/* Content */}
-      <div className="relative z-10 h-full flex flex-col">
+      <div className={`sb-boot relative z-10 h-full flex flex-col ${revealed ? "sb-boot-in" : ""} ${settled ? "sb-boot-settled" : ""}`} data-revealed={revealed || undefined}>
         {/* Header — fixed, always visible */}
         <header
           ref={headerRef}
-          className="fixed top-0 left-0 right-0 z-20 flex items-center gap-4 px-8 py-4 mx-6 mt-4"
+          className="fixed top-0 left-0 right-0 z-20 flex items-center gap-x-4 gap-y-3 px-5 py-3 mx-4 mt-4 sm:px-8 sm:mx-6"
           style={{ 
+            minHeight: TOP_BAR_HEIGHT,
+            paddingTop: GRID_UNIT * 2,
+            paddingBottom: GRID_UNIT * 2,
             textShadow: "0 1px 3px rgba(0,0,0,0.5)",
             isolation: "isolate",
-            transform: "translateZ(0)"   // helps contain backdrop-filter repaints from children
+            transform: "translateZ(0)"
           }}>
-          {/* Left: back, starboard name, collection name */}
-          <div className="flex items-center gap-3 self-start">
-            <button
-              onClick={() => session.requestExit()}
-              className={`cursor-pointer p-1 rounded-lg transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
-               style={{ color: glass.textSecondary }}
-              title="Back to Dashboard"
-            >
-              <ArrowLeftIcon className="w-4 h-4" />
-            </button>
+          {/* Left: Starboard text */}
+          <div className="flex items-center gap-3 self-center shrink-0">
             <button
               onClick={() => {
                 if (searchMode) session.requestExit();
@@ -386,143 +715,231 @@ export default function Home() {
               className="text-[22px] font-normal text-white tracking-tight transition-colors cursor-pointer"
               style={{ fontFamily: "var(--font-display)", textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
             >
-              starboard
+              Starboard
             </button>
-            {editingId && collectionName && (
-              <span
-                className="text-[15px] font-normal opacity-60 text-white hidden sm:inline"
-                style={{ textShadow: "0 1px 3px rgba(0,0,0,0.5)" }}
-              >
-                {collectionName}
-              </span>
-            )}
           </div>
 
-          {/* Center: omnibar */}
-          <div className="flex-1 flex justify-center">
-              <Omnibar
-                key={session.sessionKey}
-                initialTokens={editingId ? (collectionsCollection.get(editingId)?.omnibarTokens ?? []) : []}
-                searchbarRef={searchbarRef}
-                active={searchMode}
-                onChange={handleOmnibarChange}
-                onSearchModeChange={handleSearchModeChange}
-                onTokensChange={handleTokensChange}
-                totalCount={searchMode ? searchTotal : undefined}
-                activeAreaRef={headerRef}
-                isModalOpen={session.saveModalOpen}
-                className="w-full max-w-2xl"
-                glassStyle={glass}
-                dynamicSuggestions={omnibarSuggestions}
+          {/* Right: page tabs moved into this bar */}
+          {!searchMode && (
+            <div className="flex items-center gap-3 flex-1 min-w-0">
+              <DashboardTabs
+                dashboards={dashboards}
+                activeId={activeDashboardId}
+                glass={glass}
+                cardCounts={cardCounts}
+                onSelect={selectDashboard}
+                onCreate={createDashboard}
+                onRename={renameDashboard}
+                onDelete={requestDeleteDashboard}
+                dropTarget={dropTarget}
+                dragging={draggingCard}
+                editMode={editMode}
               />
-          </div>
-
-          {/* Right: save, import and settings buttons */}
-          <div className="flex items-center gap-2 self-start">
-            <button
-              onClick={() => session.openSaveModal()}
-              className={`sb-hover-btn cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${searchMode ? '' : 'invisible pointer-events-none'}`}
+              <button
+                type="button"
+                data-testid="toggle-edit-mode"
+                aria-pressed={editMode}
+                title={editMode ? "Done editing" : "Edit dashboard pages"}
+                onClick={() => setEditMode((v) => !v)}
+                className="sb-hover-btn ml-auto shrink-0 h-7 px-3 rounded-full flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-colors"
                 style={{
-                   "--hbg": glass.btnBg,
-                   "--htext": glass.btnText,
-                   "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                   "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-                   borderColor: glass.btnBorder,
-                   borderWidth: "1px",
-                   boxShadow: glass.glassShadowStyle,
-                   backdropFilter: `blur(${glass.blur}px)`,
-                   WebkitBackdropFilter: `blur(${glass.blur}px)`,
-                 } as React.CSSProperties}
-                title={editingId ? "Update Collection" : "Save as Collection"}
+                  "--hbg": editMode ? "rgba(59,130,246,0.85)" : glass.btnBg,
+                  "--htext": editMode ? "#fff" : glass.btnText,
+                  "--hbg-hover": editMode ? "rgba(59,130,246,1)" : glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                  "--htext-hover": editMode ? "#fff" : glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                  border: `1px solid ${editMode ? "rgba(147,197,253,0.8)" : glass.btnBorder}`,
+                  backdropFilter: `blur(${glass.blur}px)`,
+                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                  textShadow: "none",
+                } as React.CSSProperties}
               >
-                <SaveIcon className="w-3 h-3" />
-                {editingId ? "Update" : "Save"}
+                {editMode ? (
+                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 8.5 6.5 12 13 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                ) : (
+                  <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" strokeLinejoin="round" /></svg>
+                )}
+                {editMode ? "Done" : "Edit"}
               </button>
-            <button
-              onClick={() => window.location.href = "/import"}
-              className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
-               style={{
-                 "--hbg": glass.btnBg,
-                 "--htext": glass.btnText,
-                 "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-                 "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-                 borderColor: glass.btnBorder,
-                 borderWidth: "1px",
-                 boxShadow: glass.glassShadowStyle,
-                 backdropFilter: `blur(${glass.blur}px)`,
-                 WebkitBackdropFilter: `blur(${glass.blur}px)`,
-               } as React.CSSProperties}
-               title="Import"
-            >
-              <ImportIcon className="w-4.5 h-4.5" />
-            </button>
-            <button
-              onClick={() => {
-                if (!showSettings) {
-                  setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } });
-                }
-                setShowSettings(!showSettings);
-              }}
-            className="sb-hover-btn cursor-pointer rounded-full w-10 h-10 flex items-center justify-center transition-colors"
+              <button
+                type="button"
+                data-testid="clean-view-toggle"
+                aria-pressed={cleanView}
+                aria-label={cleanView ? "Exit clean view" : "Clean view"}
+                title={cleanView ? "Exit clean view" : "Clean view — links first"}
+                onClick={toggleCleanView}
+                className="sb-hover-btn cursor-pointer rounded-full h-9 px-3 flex items-center justify-center gap-1.5 transition-colors text-[12px] font-medium"
+                style={{
+                  "--hbg": cleanView ? "rgba(59,130,246,0.85)" : glass.btnBg,
+                  "--htext": cleanView ? "#fff" : glass.btnText,
+                  "--hbg-hover": cleanView ? "rgba(59,130,246,1)" : glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                  "--htext-hover": cleanView ? "#fff" : glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                  border: `1px solid ${cleanView ? "rgba(147,197,253,0.8)" : glass.btnBorder}`,
+                  backdropFilter: `blur(${glass.blur}px)`,
+                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                  textShadow: "none",
+                } as React.CSSProperties}
+              >
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+                  <rect x="2" y="2" width="5" height="5" rx="1" />
+                  <rect x="9" y="2" width="5" height="5" rx="1" />
+                  <rect x="2" y="9" width="5" height="5" rx="1" />
+                  <rect x="9" y="9" width="5" height="5" rx="1" />
+                </svg>
+                <span className="hidden sm:inline">Clean</span>
+              </button>
+              <button
+                onClick={() => {
+                  if (!showSettings) openSettings();
+                  setShowSettings(!showSettings);
+                }}
+                className="sb-hover-btn cursor-pointer rounded-full w-9 h-9 flex items-center justify-center transition-colors"
+                style={{
+                  "--hbg": glass.btnBg,
+                  "--htext": glass.btnText,
+                  "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                  "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
+                  borderColor: glass.btnBorder,
+                  borderWidth: "1px",
+                  boxShadow: glass.glassShadowStyle,
+                  backdropFilter: `blur(${glass.blur}px)`,
+                  WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                } as React.CSSProperties}
+                title="Settings"
+                aria-label="Settings"
+              >
+                <SettingsIcon className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </header>
+
+        {/* Spacer for fixed header */}
+        <div className={`shrink-0`} style={{ height: headerHeight + 24 }}>
+        </div>
+
+        {/* Floating new collection button */}
+        {!searchMode && (
+          <button
+            type="button"
+            data-testid="new-collection"
+            onClick={startNewCollection}
+            className="fixed bottom-6 right-6 z-30 w-12 h-12 rounded-full flex items-center justify-center shadow-lg sb-hover-btn"
             style={{
               "--hbg": glass.btnBg,
               "--htext": glass.btnText,
               "--hbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
-              "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-              borderColor: glass.btnBorder,
-              borderWidth: "1px",
+              "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+              border: `1px solid ${glass.btnBorder}`,
               boxShadow: glass.glassShadowStyle,
               backdropFilter: `blur(${glass.blur}px)`,
               WebkitBackdropFilter: `blur(${glass.blur}px)`,
             } as React.CSSProperties}
-            title="Settings"
+            title="New collection (N, /)"
+            aria-label="New collection"
           >
-            <SettingsIcon className="w-4.5 h-4.5" />
-            </button>
-          </div>
-        </header>
-
-        {/* Spacer for fixed header */}
-        <div className="shrink-0" style={{ height: "150px" }} />
-
-        {/* Shadow bar — only visible in search mode */}
-        {searchMode && (
-          <div
-            className="fixed left-0 right-0 pointer-events-none"
-            style={{
-              top: "100px",
-              height: "50px",
-              zIndex: 14,
-              boxShadow: glass.glassShadowStyle,
-            }}
-          />
+            <span className="text-[22px] leading-none">+</span>
+          </button>
         )}
 
-        {/* Search mode */}
-        <div className={`flex-1 overflow-y-auto custom-scrollbar ${searchMode ? '' : 'hidden'}`}
-          style={{ paddingTop: "10px" }}
-        >
-          <DashboardResultsList
-            results={searchResults}
-            hasSearched={hasSearched}
-            textQuery={liveFilters.textQuery ?? ""}
-            display={liveDisplay}
-            glass={glass}
-            onRatingChange={updateRating}
-            onEditLink={setEditingLinkId}
-            onLinkContextMenu={handleLinkContextMenu}
-          />
-        </div>
+        {/* Search mode — now opens as modal overlay */}
+        {searchMode && (
+          <div data-testid={cleanView ? "quick-search" : "search-view"} className="sb-view-fade fixed inset-0 z-40 flex flex-col">
+            <div className="absolute inset-0" style={{ background: "rgba(0,0,0,0.6)" }} onClick={() => session.requestExit()} />
+            <div className="relative z-10 flex flex-col h-full pt-6 px-4 sm:px-8">
+              <div className="flex items-center gap-3 mb-4 max-w-4xl mx-auto w-full">
+                <div className="flex-1">
+                  <Omnibar
+                    key={session.sessionKey}
+                    initialTokens={editingId ? (collectionsCollection.get(editingId)?.omnibarTokens ?? []) : []}
+                    searchbarRef={searchbarRef}
+                    active={searchMode}
+                    onChange={handleOmnibarChange}
+                    onSearchModeChange={handleSearchModeChange}
+                    onTokensChange={handleTokensChange}
+                    onInputChange={handleOmnibarInputChange}
+                    totalCount={searchMode ? searchTotal : undefined}
+                    activeAreaRef={headerRef}
+                    isModalOpen={session.saveModalOpen}
+                    className="w-full max-w-2xl"
+                    glassStyle={glass}
+                    dynamicSuggestions={omnibarSuggestions}
+                    commitRef={omnibarCommitRef}
+                    cleanView={cleanView}
+                  />
+                </div>
+                {session.isDirty && (
+                  <button
+                    type="button"
+                    onClick={saveSearch}
+                    data-testid="save-search"
+                    className="sb-hover-btn cursor-pointer shrink-0 flex items-center gap-1.5 px-3 h-10 rounded-full text-[12px] font-medium transition-colors"
+                    style={{
+                       "--hbg": glass.btnBg,
+                       "--htext": glass.btnText,
+                       "--htbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                       "--htext-hover": glass.isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
+                       borderColor: glass.btnBorder,
+                       borderWidth: "1px",
+                       boxShadow: glass.glassShadowStyle,
+                       backdropFilter: `blur(${glass.blur}px)`,
+                       WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                     } as React.CSSProperties}
+                     title={`${editingId ? "Update collection" : "Save as collection"} (${modLabel}S)`}
+                  >
+                    <SaveIcon className="w-3.5 h-3.5" />
+                    {editingId ? "Update" : "Save"}
+                    <kbd className="sb-kbd hidden md:inline-flex">{modLabel}S</kbd>
+                  </button>
+                )}
+                {/* Closing works like clicking outside: unsaved work is confirmed first. */}
+                <button
+                  type="button"
+                  onClick={() => session.requestExit()}
+                  className="sb-hover-btn cursor-pointer shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-colors"
+                  style={{
+                    "--hbg": glass.btnBg,
+                    "--htext": glass.btnText,
+                    "--htbg-hover": glass.isLight ? `rgba(255,255,255,${glass.opacity})` : `rgba(11,14,20,${glass.opacity})`,
+                    "--htext-hover": glass.isLight ? "rgba(0,0,0,0.85)" : "#fff",
+                    border: `1px solid ${glass.btnBorder}`,
+                    boxShadow: glass.glassShadowStyle,
+                    backdropFilter: `blur(${glass.blur}px)`,
+                    WebkitBackdropFilter: `blur(${glass.blur}px)`,
+                    textShadow: "none",
+                  } as React.CSSProperties}
+                  title="Close (Esc)"
+                  aria-label="Close"
+                  data-testid="close-modal"
+                >
+                  <XIcon className="w-4.5 h-4.5" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 max-w-4xl mx-auto w-full rounded-t-2xl overflow-hidden" style={{ background: glass.cardBg, border: `1px solid ${glass.cardBorder}`, backdropFilter: `blur(${glass.blur}px)` }}>
+                <DashboardResultsList
+                  results={searchResults}
+                  hasSearched={hasSearched}
+                  textQuery={liveFilters.textQuery ?? ""}
+                  display={liveDisplay}
+                  glass={glass}
+                  topInset={16}
+                  onRatingChange={updateRating}
+                  onEditLink={setEditingLinkId}
+                  onLinkContextMenu={handleLinkContextMenu}
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
-        {/* Collection grid — ALWAYS mounted; search mode just hides it via CSS.
-            Switching dashboard ↔ search is a pure visibility toggle: no remount,
-            no virtualizer/grid-layout teardown, no preview re-query. */}
+        {/* Collection grid */}
         {collections.length === 0 ? (
-          <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main className={`sb-view-fade flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar`} ref={containerRef}>
             <div className="flex flex-col items-center justify-center h-[60vh]">
               <button
-                onClick={() => session.setSearchMode(true)}
-                className="rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
+                type="button"
+                aria-label="Create your first collection"
+                onClick={startNewCollection}
+                className="sb-focus rounded-2xl w-20 h-20 flex items-center justify-center mb-4 hover:scale-105 transition-transform"
                 style={{ background: glass.btnBg, border: `1px solid ${glass.btnBorder}`, boxShadow: glass.glassShadowStyle, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)` }}
               >
                 <SearchIcon className="w-8 h-8" style={{ color: glass.btnText }} />
@@ -531,12 +948,13 @@ export default function Home() {
                 Create your first collection
               </p>
               <p className="text-[12px] mt-1" style={{ color: glass.isLight ? "rgba(0,0,0,0.25)" : "rgba(255,255,255,0.25)" }}>
-                Search your links and save as a collection
+                Press <kbd className="sb-kbd">N</kbd> or <kbd className="sb-kbd">/</kbd>, filter your links, then <kbd className="sb-kbd">{modLabel}S</kbd> to save
               </p>
             </div>
           </main>
         ) : (
-          <main className={`flex-1 px-8 pt-[10] pb-8 overflow-y-auto custom-scrollbar ${searchMode ? 'hidden' : ''}`} ref={containerRef}>
+          <main data-testid="dashboard-main" className={`sb-view-fade flex-1 min-h-0 px-8 pb-6 overflow-y-auto custom-scrollbar`} ref={containerRef}>
+           <div className="h-full" data-testid="dashboard-page">
             <CollectionGrid
               collections={collections}
               onEdit={handleEditCollection}
@@ -544,23 +962,32 @@ export default function Home() {
               glass={glass}
               gridWidth={gridWidth}
               gridCols={gridCols}
+              maxRows={pageRows}
               collectionLayouts={collectionLayouts}
               saveLayoutDebounced={saveLayoutDebounced}
               linksReady={linksReady}
               onRatingChange={updateRating}
               onEditLink={setEditingLinkId}
               onLinkContextMenu={handleLinkContextMenu}
+              onCardDrag={handleCardDrag}
+              onCardDrop={handleCardDrop}
+              onDisplayChange={handleCardDisplayChange}
+              onDuplicate={handleDuplicateCollection}
+              onRename={handleRenameCollection}
+              cleanView={cleanView}
+              density={density}
             />
+           </div>
           </main>
         )}
       </div>
 
       {/* Settings panel */}
-      <SettingsPanel
+      {(overlaysReady || showSettings) && <SettingsPanel
         open={showSettings}
         onClose={(save) => {
             if (save) {
-              saveSettings({
+              const appearance: DashboardAppearance = {
                 theme: pendingGlass.theme,
                 glassOpacity: pendingGlass.opacity,
                 glassBlur: pendingGlass.blur,
@@ -568,22 +995,36 @@ export default function Home() {
                 backgroundImage: pendingBg.backgroundImage,
                 backgroundOverlayOpacity: pendingBg.backgroundOverlayOpacity,
                 backgroundBlur: pendingBg.backgroundBlur,
-              } as any);
+                backgroundTintColor: pendingBg.backgroundTintColor,
+                backgroundTintStrength: pendingBg.backgroundTintStrength,
+              };
+              saveSettings({
+                ...appearanceSavePayload(appearanceScope, appearance, dashboards, activeDashboardId),
+                density: pendingDensity,
+              });
             }
           setShowSettings(false);
           setOriginalSettings(null);
+          setOriginalDensity(pendingDensity);
         }}
-        onOpen={() => setOriginalSettings({ glass: { ...pendingGlass }, bg: { ...pendingBg } })}
+        onOpen={openSettings}
+        scope={appearanceScope}
+        originalScope={originalScope}
+        onScopeChange={changeAppearanceScope}
+        dashboardName={activeDashboard?.name ?? "this dashboard"}
         glass={pendingGlass}
         glassTheme={glass}
         onChangeGlass={(partial) => setPendingGlass((p) => ({ ...p, ...partial }))}
         original={originalSettings}
         bg={pendingBg}
         onChangeBg={(partial) => setPendingBg((p) => ({ ...p, ...partial }))}
-      />
+        density={pendingDensity}
+        originalDensity={originalDensity}
+        onChangeDensity={setPendingDensity}
+      />}
 
       {/* Link edit panel */}
-      <LinkEditPanel
+      {(overlaysReady || !!editingLinkId) && <LinkEditPanel
         open={!!editingLinkId}
         linkId={editingLinkId}
         linkTitle={editingLinkData?.title ?? ""}
@@ -599,7 +1040,7 @@ export default function Home() {
         onUpdateRating={updateRating}
         onAddTag={addTag}
         onRemoveTag={removeTag}
-      />
+      />}
 
       {/* Link context menu */}
       {contextMenu && (
@@ -615,42 +1056,76 @@ export default function Home() {
       )}
 
       {/* Unsaved changes modal */}
-      {session.exitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: "rgba(0,0,0,0.5)" }}>
+      {exitPresence.mounted && (
+        <div className="sb-modal-backdrop fixed inset-0 z-50 flex items-center justify-center" data-state={exitPresence.state} style={{ background: "rgba(0,0,0,0.5)" }} onPointerDown={() => session.exitModalOpen && session.cancelExit()}>
           <div
-            className="rounded-2xl p-6 w-full max-w-sm mx-4"
+            data-state={exitPresence.state}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unsaved-title"
+            data-testid="unsaved-dialog"
+            className="sb-modal-panel rounded-2xl p-6 w-full max-w-sm mx-4"
+            onPointerDown={(e) => e.stopPropagation()}
             style={{ background: glass.glassBg, backdropFilter: `blur(${glass.blur}px)`, WebkitBackdropFilter: `blur(${glass.blur}px)`, borderColor: glass.glassBorder, borderWidth: "1px", boxShadow: `0 20px 60px rgba(0,0,0,${glass.shadowValue * 0.5})` }}
           >
-            <h3 className="text-[15px] font-semibold mb-2" style={{ color: glass.text }}>Unsaved Changes</h3>
+            <h3 id="unsaved-title" className="text-[15px] font-semibold mb-2" style={{ color: glass.text }}>Unsaved changes</h3>
             <p className="text-[13px] mb-5" style={{ color: glass.textSecondary }}>
-              You have unsaved changes to this collection. Are you sure you want to leave?
+              {editingId
+                ? `Your filter changes to "${collectionName || "this collection"}" haven't been saved.`
+                : "This search hasn't been saved as a collection yet."}
             </p>
             <div className="flex gap-2">
               <button
+                autoFocus
+                data-testid="unsaved-cancel"
                 onClick={() => session.cancelExit()}
-                className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: glass.isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.06)", color: glass.text, border: `1px solid ${glass.isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.08)"}` }}
               >
-                Stay
+                Keep editing
               </button>
               <button
+                data-testid="unsaved-save"
+                onClick={() => { session.cancelExit(); saveSearch(); }}
+                className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                style={{ background: "rgba(59,130,246,0.2)", color: "#60a5fa", border: "1px solid rgba(59,130,246,0.3)" }}
+              >
+                {editingId ? "Update" : "Save"}
+              </button>
+              <button
+                data-testid="unsaved-discard"
                 onClick={() => session.confirmExit()}
-                className="flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
+                className="sb-focus flex-1 py-2.5 rounded-lg text-[13px] font-medium transition-colors"
                 style={{ background: "rgba(239,68,68,0.15)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.25)" }}
               >
-                Leave
+                Discard
               </button>
             </div>
           </div>
         </div>
       )}
 
+      <ConfirmDialog
+        open={!!pendingDashboardDelete}
+        title={`Delete "${dashboards.find((d) => d.id === pendingDashboardDelete)?.name ?? "dashboard"}"?`}
+        message={(() => {
+          const n = pendingDashboardDelete ? cardCounts[pendingDashboardDelete] ?? 0 : 0;
+          return n ? `Its ${n} collection${n === 1 ? "" : "s"} will be deleted too. Your links are kept.` : "This dashboard is empty.";
+        })()}
+        glass={glass}
+        onCancel={cancelDashboardDelete}
+        onConfirm={() => pendingDashboardDelete && deleteDashboard(pendingDashboardDelete)}
+      />
+
       {/* Save collection modal */}
       <SaveCollectionModal
         open={session.saveModalOpen}
         initialName={editingId && collectionName ? collectionName : ""}
         isEditing={!!editingId}
+        filterCount={session.tokens.filter((t) => !isDisplayControlToken(t)).length}
+        matchCount={searchTotal}
         onSave={async (name) => { await session.save(name); }}
+        onSaveAsNew={async (name) => { await session.saveAsNew(name); }}
         onClose={() => session.closeSaveModal()}
         glassStyle={glass}
       />

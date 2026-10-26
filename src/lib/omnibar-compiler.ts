@@ -1,15 +1,18 @@
 import type { OmnibarToken, SortField, DisplayElement, DisplayElementsToken } from "@/types/omnibar";
 import type { FilterRules, DisplaySettings, LinkSource } from "@/types/index";
 import { DEFAULT_DISPLAY_SETTINGS } from "@/lib/display-defaults";
+import { isDisplayControlToken } from "@/lib/display-tokens";
 
 // Maps each addressable display element to its DisplaySettings flag.
 // `all` is handled specially and not part of this map.
 const DISPLAY_ELEMENT_KEYS: Record<Exclude<DisplayElement, "all">, keyof DisplaySettings> = {
   favicon: "showFavicon",
   title: "showTitle",
+  url: "showUrl",
   description: "showDescription",
   rating: "showRating",
   dates: "showDates",
+  visited: "showLastVisited",
   visits: "showVisitCount",
   source: "showSource",
   tags: "showTags",
@@ -55,6 +58,14 @@ function applyDisplayElements(display: DisplaySettings, tokens: OmnibarToken[]):
   for (const tok of hideTokens) setElements(tok.elements, false);
 }
 
+/** Whether an AND/OR choice exists between `token` and the pill before it. */
+export function canJoinOr(prev: OmnibarToken | undefined, token: OmnibarToken): boolean {
+  return (
+    prev?.type === "tag-filter" && !prev.negated &&
+    token.type === "tag-filter" && !token.negated
+  );
+}
+
 export function compileTokens(
   tokens: OmnibarToken[]
 ): { filters: FilterRules; display: DisplaySettings } {
@@ -68,7 +79,14 @@ export function compileTokens(
   const multiSort: Array<{ field: SortField; direction: "asc" | "desc" }> = [];
   const textQueries: string[] = [];
 
+  const tagGroups: string[][] = [];
+  // View/show settings render as controls rather than pills, so they never sit
+  // "between" two pills for AND/OR purposes.
+  let prevPill: OmnibarToken | undefined;
+
   for (const token of tokens) {
+    const prev = prevPill;
+    if (!isDisplayControlToken(token)) prevPill = token;
     switch (token.type) {
       case "text-search":
         if (token.field === "global") {
@@ -84,6 +102,11 @@ export function compileTokens(
           excludedTags.push(...token.tags);
         } else {
           includedTags.push(...token.tags);
+          if (canJoinOr(prev, token) && token.join === "or") {
+            tagGroups[tagGroups.length - 1].push(...token.tags);
+          } else {
+            tagGroups.push([...token.tags]);
+          }
         }
         break;
       case "source-filter":
@@ -142,6 +165,7 @@ export function compileTokens(
   // Assemble final FilterRules
   if (textQueries.length > 0) filters.textQuery = textQueries.join(" ");
   if (includedTags.length > 0) filters.tags = includedTags;
+  if (tagGroups.length > 1) filters.tagGroups = tagGroups;
   if (excludedTags.length > 0) filters.excludedTags = excludedTags;
   if (includedSources.length > 0) filters.sources = includedSources;
   if (excludedSources.length > 0) filters.excludedSources = excludedSources;

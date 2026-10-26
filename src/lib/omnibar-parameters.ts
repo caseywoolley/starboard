@@ -20,9 +20,11 @@ export type OmnibarParam = {
 const ELEMENT_OPTIONS: OmnibarParamOption[] = [
   { value: "favicon", label: "Favicon" },
   { value: "title", label: "Title" },
+  { value: "url", label: "URL" },
   { value: "description", label: "Description" },
   { value: "rating", label: "Rating" },
-  { value: "dates", label: "Dates" },
+  { value: "dates", label: "Date added" },
+  { value: "visited", label: "Date visited" },
   { value: "visits", label: "Visits" },
   { value: "source", label: "Source" },
   { value: "tags", label: "Tags" },
@@ -95,12 +97,63 @@ export function findParamByKey(input: string): OmnibarParam | undefined {
 export function getKeySuggestions(prefix: string): OmnibarParam[] {
   const q = prefix.trim().toLowerCase();
   if (!q) return OMNIBAR_PARAMS;
-  return OMNIBAR_PARAMS.filter(
-    (p) =>
-      p.key.includes(q) ||
-      p.label.toLowerCase().includes(q) ||
-      p.aliases.some((a) => a.includes(q))
-  );
+  // 0 = name starts with the query, 1 = a word in the label does, 2 = contains it.
+  const rank = (p: OmnibarParam) => {
+    const names = [p.key, p.label.toLowerCase(), ...p.aliases];
+    if (names.some((n) => n.startsWith(q))) return 0;
+    if (names.some((n) => n.split(/\s+/).some((w) => w.startsWith(q)))) return 1;
+    if (names.some((n) => n.includes(q))) return 2;
+    return -1;
+  };
+  const ranked = OMNIBAR_PARAMS.map((p, i) => ({ p, i, r: rank(p) })).filter((x) => x.r >= 0);
+  // The dropdown groups by category, so order categories by their best match:
+  // index 0 is then both the best suggestion and the top row on screen.
+  const best: Record<string, number> = {};
+  for (const x of ranked) best[x.p.category] = Math.min(best[x.p.category] ?? 9, x.r);
+  const CAT = { display: 0, filter: 1, sort: 2 } as const;
+  return ranked
+    .sort((a, b) =>
+      best[a.p.category] - best[b.p.category] || CAT[a.p.category] - CAT[b.p.category] || a.r - b.r || a.i - b.i)
+    .map((x) => x.p);
+}
+
+export type ValueSuggestion = { param: OmnibarParam; option: OmnibarParamOption };
+
+/** Cap per key so a library with thousands of tags still renders instantly. */
+const VALUE_SUGGESTION_LIMIT = 50;
+
+/**
+ * Filter values matching what the user is typing. Plain text searches every
+ * filter's values ("re" -> Tag: react, Domain: reddit.com, Source: Reddit
+ * import); `key:partial` lists that key's values, all of them when empty.
+ * Values match anywhere, labels on word starts (so "re" skips "5 or more");
+ * prefix matches rank before ones that merely contain the query.
+ */
+export function getValueSuggestions(
+  input: string,
+  dynamic?: (param: OmnibarParam, query: string) => OmnibarParamOption[],
+): ValueSuggestion[] {
+  const colon = input.indexOf(":");
+  const keyed = colon > 0 ? findParamByKey(input.slice(0, colon)) : undefined;
+  if (colon > 0 && !keyed) return [];
+  const q = (keyed ? input.slice(colon + 1) : input).trim().toLowerCase();
+  if (!keyed && !q) return [];
+  const params = keyed ? [keyed] : OMNIBAR_PARAMS.filter((p) => p.category === "filter");
+
+  const out: Array<ValueSuggestion & { rank: number }> = [];
+  for (const param of params) {
+    const options = param.suggest ? (dynamic?.(param, q) ?? []) : (param.options ?? []);
+    let n = 0;
+    for (const option of options) {
+      const value = option.value.toLowerCase();
+      const label = option.label.toLowerCase();
+      const labelHit = label.startsWith(q) || label.split(/\s+/).some((w) => w.startsWith(q));
+      if (q && !value.includes(q) && !labelHit) continue;
+      out.push({ param, option, rank: !q || value.startsWith(q) || labelHit ? 0 : 1 });
+      if (++n >= VALUE_SUGGESTION_LIMIT) break;
+    }
+  }
+  return out.sort((a, b) => a.rank - b.rank).map(({ param, option }) => ({ param, option }));
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +227,7 @@ export function paramToToken(param: OmnibarParam, rawValue: string): OmnibarToke
     case "show":
     case "hide": {
       const parts = splitValues(value).map((v) => v.toLowerCase());
-      const valid: DisplayElement[] = ["all", "favicon", "title", "description", "rating", "dates", "visits", "source", "tags"];
+      const valid: DisplayElement[] = ["all", "favicon", "title", "url", "description", "rating", "dates", "visited", "visits", "source", "tags"];
       const elements = parts.filter((p): p is DisplayElement => valid.includes(p as DisplayElement));
       if (elements.length === 0) return null;
       const token: DisplayElementsToken = {

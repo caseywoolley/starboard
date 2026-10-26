@@ -10,6 +10,8 @@ export const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   showVisitCount: false,
   showSource: false,
   showTags: true,
+  showUrl: false,
+  showLastVisited: false,
   size: "sm",
 };
 

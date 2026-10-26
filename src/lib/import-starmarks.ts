@@ -1,8 +1,8 @@
-import { db } from "@/lib/db";
+import { db as sharedDb, initializeDatabase, type StarboardDb } from "@/lib/db";
 import { links, facetDefinitions, linkFacets, smartCollections } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
-const TEMP_USER_ID = "dev-user";
+const RATING_FACET_NAME = "Starmarks Rating";
 
 interface StarmarkRow {
   id: number;
@@ -47,12 +47,15 @@ interface CollectionRow {
   $types?: Record<string, string>;
 }
 
-interface ImportResult {
+export interface ImportResult {
   linksImported: number;
   linksSkipped: number;
   ratingFacetCreated: boolean;
   tagFacetsCreated: number;
+  /** Rating rows attached to links. */
   ratingFacetsCreated: number;
+  /** Tag rows attached to links. */
+  tagsAttached: number;
   collectionsImported: number;
   collectionsSkipped: number;
   errors: string[];
@@ -80,31 +83,16 @@ function parseStarmarksExport(raw: string): {
   };
 }
 
-function getOrCreateTagFacet(tagName: string): string | null {
-  const trimmed = tagName.trim();
-  if (!trimmed) return null;
-
-  const existing = db
-    .select()
-    .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, trimmed)))
-    .get();
-
-  if (existing) return existing.id;
-
-  const created = db
-    .insert(facetDefinitions)
-    .values({
-      userId: TEMP_USER_ID,
-      name: trimmed,
-      type: "tag",
-      isPublic: false,
-    })
-    .returning()
-    .get();
-
-  return created.id;
+function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }
+
+// Rows per bulk INSERT. Postgres caps a statement at 65,535 bind parameters;
+// links bind ~10 per row and link facets 4, so both stay far below it.
+const LINK_CHUNK = 500;
+const FACET_CHUNK = 2000;
 
 function allTagNamesFromStarmark(sm: StarmarkRow, starmarkTagMap: Map<number, Set<string>>): Set<string> {
   const names = new Set<string>();
@@ -117,64 +105,33 @@ function allTagNamesFromStarmark(sm: StarmarkRow, starmarkTagMap: Map<number, Se
   return names;
 }
 
-function attachFacetsToLink(
-  linkId: string,
-  sm: StarmarkRow,
-  allTagNames: Set<string>,
-  tagFacetCache: Map<string, string | null>,
-  ratingFacetId: string | null,
-  ratingMap: Record<number, number>
-): void {
-  // Rating facet
-  if (sm.rating > 0 && ratingFacetId) {
-    // Check if already attached
-    const existing = db
-      .select()
-      .from(linkFacets)
-      .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, ratingFacetId)))
-      .get();
-    if (!existing) {
-      const numericValue = ratingMap[sm.rating] ?? 0;
-      db.insert(linkFacets).values({
-        linkId, facetDefinitionId: ratingFacetId, userId: TEMP_USER_ID, numericValue,
-      }).run();
-    }
-  }
-
-  // Tag facets
-  for (const tagName of allTagNames) {
-    let facetId = tagFacetCache.get(tagName);
-    if (facetId === undefined) {
-      facetId = getOrCreateTagFacet(tagName);
-      tagFacetCache.set(tagName, facetId);
-    }
-    if (facetId) {
-      // Check if already attached
-      const existing = db
-        .select()
-        .from(linkFacets)
-        .where(and(eq(linkFacets.linkId, linkId), eq(linkFacets.facetDefinitionId, facetId)))
-        .get();
-      if (!existing) {
-        db.insert(linkFacets).values({
-          linkId, facetDefinitionId: facetId, userId: TEMP_USER_ID,
-        }).run();
-      }
-    }
-  }
-}
-
-export async function importStarmarks(fileContent: string): Promise<ImportResult> {
+/**
+ * Import a Starmarks export.
+ *
+ * Set-based so a large export (thousands of starmarks, ~10k tag links) is a
+ * few dozen round trips instead of one per row: existing links and facets are
+ * read once, then links, tag definitions and link facets are bulk-inserted in
+ * chunks with ON CONFLICT DO NOTHING. Re-running is idempotent — it fills in
+ * whatever a partial run missed without creating duplicates.
+ *
+ * `database` is injectable for tests; production uses the shared Postgres pool.
+ */
+export async function importStarmarks(fileContent: string, userId: string, database?: StarboardDb): Promise<ImportResult> {
   const result: ImportResult = {
     linksImported: 0,
     linksSkipped: 0,
     ratingFacetCreated: false,
     tagFacetsCreated: 0,
     ratingFacetsCreated: 0,
+    tagsAttached: 0,
     collectionsImported: 0,
     collectionsSkipped: 0,
     errors: [],
   };
+
+  // Idempotent schema bootstrap (CREATE ... IF NOT EXISTS) for the shared pool.
+  if (!database) await initializeDatabase();
+  const db = database ?? sharedDb;
 
   let parsed: ReturnType<typeof parseStarmarksExport>;
   try {
@@ -211,103 +168,160 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
     }
   }
 
-  // ── Ensure rating facet definition exists ──
+  const ratingMap: Record<number, number> = { 1: 20, 2: 40, 3: 60, 4: 80, 5: 100 };
 
-  let ratingFacetId: string | null = null;
-  const existingRatingFacet = db
-    .select()
-    .from(facetDefinitions)
-    .where(and(eq(facetDefinitions.userId, TEMP_USER_ID), eq(facetDefinitions.name, "Starmarks Rating")))
-    .get();
+  // ── Facet definitions: rating + every tag name, created in one statement ──
 
-  if (existingRatingFacet) {
-    ratingFacetId = existingRatingFacet.id;
-  } else {
-    const created = db
-      .insert(facetDefinitions)
-      .values({
-        userId: TEMP_USER_ID,
-        name: "Starmarks Rating",
-        type: "rating",
-        color: "#FBBF24",
-        icon: "⭐",
-        description: "Rating imported from Starmarks (1-5 scale)",
-        isPublic: false,
-      })
-      .returning()
-      .get();
-    ratingFacetId = created.id;
-    result.ratingFacetCreated = true;
+  const importable = starmarks.filter((sm) => {
+    if (typeof sm.url !== "string" || !sm.url || sm.url.startsWith("chrome-extension://")) {
+      result.linksSkipped++;
+      return false;
+    }
+    return true;
+  });
+  const tagNamesByStarmark = new Map<StarmarkRow, Set<string>>();
+  const allTagNames = new Set<string>();
+  for (const sm of importable) {
+    const names = allTagNamesFromStarmark(sm, starmarkTagMap);
+    tagNamesByStarmark.set(sm, names);
+    for (const n of names) allTagNames.add(n);
   }
 
-  // ── Import starmarks as links ──
+  const loadFacetDefs = () =>
+    db.select({ id: facetDefinitions.id, name: facetDefinitions.name, type: facetDefinitions.type })
+      .from(facetDefinitions)
+      .where(eq(facetDefinitions.userId, userId))
+      .execute();
+  let defs = await loadFacetDefs();
+  const defByName = () => new Map(defs.map((d) => [d.name, d]));
+  let byName = defByName();
 
-  const ratingMap: Record<number, number> = { 1: 20, 2: 40, 3: 60, 4: 80, 5: 100 };
-  const tagFacetCache = new Map<string, string | null>();
+  const missingDefs: (typeof facetDefinitions.$inferInsert)[] = [];
+  if (!byName.has(RATING_FACET_NAME)) {
+    missingDefs.push({
+      userId, name: RATING_FACET_NAME, type: "rating", color: "#FBBF24", icon: "⭐",
+      description: "Rating imported from Starmarks (1-5 scale)", isPublic: false,
+    });
+    result.ratingFacetCreated = true;
+  }
+  for (const name of allTagNames) {
+    if (!byName.has(name)) missingDefs.push({ userId, name, type: "tag", isPublic: false });
+  }
+  if (missingDefs.length > 0) {
+    for (const part of chunks(missingDefs, LINK_CHUNK)) {
+      const created = await db.insert(facetDefinitions).values(part)
+        .onConflictDoNothing()
+        .returning({ id: facetDefinitions.id, type: facetDefinitions.type })
+        .execute();
+      result.tagFacetsCreated += created.filter((d) => d.type === "tag").length;
+    }
+    defs = await loadFacetDefs();
+    byName = defByName();
+  }
+  const ratingFacetId = byName.get(RATING_FACET_NAME)?.id ?? null;
+  const tagFacetId = (name: string) => {
+    const d = byName.get(name);
+    return d && d.type === "tag" ? d.id : null;
+  };
 
-  for (const sm of starmarks) {
-    if (sm.url.startsWith("chrome-extension://")) {
+  // ── Links: skip URLs the user already has, bulk-insert the rest ──
+
+  const linkIdByUrl = new Map<string, string>();
+  const existingLinks = await db.select({ id: links.id, url: links.url })
+    .from(links).where(eq(links.userId, userId)).execute();
+  for (const l of existingLinks) linkIdByUrl.set(l.url, l.id);
+
+  const seen = new Set<string>();
+  const newRows: (typeof links.$inferInsert)[] = [];
+  for (const sm of importable) {
+    if (linkIdByUrl.has(sm.url) || seen.has(sm.url)) {
       result.linksSkipped++;
       continue;
     }
-
-    const existing = db
-      .select()
-      .from(links)
-      .where(and(eq(links.userId, TEMP_USER_ID), eq(links.url, sm.url)))
-      .get();
-
-    if (existing) {
-      result.linksSkipped++;
-      // Still ensure tags and ratings exist for this link
-      attachFacetsToLink(existing.id, sm, allTagNamesFromStarmark(sm, starmarkTagMap), tagFacetCache, ratingFacetId, ratingMap);
-      continue;
-    }
-
-    const title = sm.originalTitle && sm.originalTitle.trim() ? sm.originalTitle : sm.title || "Untitled";
-    const description = sm.noteText && sm.noteText.trim() ? sm.noteText : null;
-
-    const capturedAt = sm.dateAdded > 0 ? new Date(sm.dateAdded) : undefined;
-    const lastVisitedAt = sm.lastVisited > 0 ? new Date(sm.lastVisited) : undefined;
-    const lastModifiedAt = sm.lastModified > 0 ? new Date(sm.lastModified) : undefined;
-
-    // Combine tags from inline array and junction table
-    const allTagNames = allTagNamesFromStarmark(sm, starmarkTagMap);
-
+    seen.add(sm.url);
+    newRows.push({
+      userId,
+      url: sm.url,
+      title: sm.originalTitle && sm.originalTitle.trim() ? sm.originalTitle : sm.title || "Untitled",
+      description: sm.noteText && sm.noteText.trim() ? sm.noteText : null,
+      source: "import_starmarks",
+      capturedAt: sm.dateAdded > 0 ? new Date(sm.dateAdded) : new Date(),
+      lastVisitedAt: sm.lastVisited > 0 ? new Date(sm.lastVisited) : null,
+      lastModifiedAt: sm.lastModified > 0 ? new Date(sm.lastModified) : null,
+      visitCount: sm.visitCount ?? 0,
+      isPublic: false,
+    });
+  }
+  for (const part of chunks(newRows, LINK_CHUNK)) {
     try {
-      const link = db
-        .insert(links)
-        .values({
-          userId: TEMP_USER_ID,
-          url: sm.url,
-          title,
-          description,
-          source: "import_starmarks",
-          capturedAt: capturedAt ?? new Date(),
-          lastVisitedAt: lastVisitedAt ?? null,
-          lastModifiedAt: lastModifiedAt ?? null,
-          visitCount: sm.visitCount ?? 0,
-          isPublic: false,
-        })
-        .returning()
-        .get();
-
-      result.linksImported++;
-      attachFacetsToLink(link.id, sm, allTagNames, tagFacetCache, ratingFacetId, ratingMap);
+      const inserted = await db.insert(links).values(part)
+        .onConflictDoNothing({ target: [links.userId, links.url] })
+        .returning({ id: links.id, url: links.url })
+        .execute();
+      for (const l of inserted) linkIdByUrl.set(l.url, l.id);
+      result.linksImported += inserted.length;
+      result.linksSkipped += part.length - inserted.length;
     } catch (e) {
-      result.errors.push(`Failed to import starmark ${sm.id}: ${e instanceof Error ? e.message : String(e)}`);
+      result.errors.push(`Failed to import ${part.length} links: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  // A concurrent import may have inserted some of these URLs first; pick up their ids.
+  if (newRows.some((r) => !linkIdByUrl.has(r.url))) {
+    const again = await db.select({ id: links.id, url: links.url })
+      .from(links).where(eq(links.userId, userId)).execute();
+    for (const l of again) linkIdByUrl.set(l.url, l.id);
+  }
+
+  // ── Ratings + tags: one row per (link, facet), never duplicated ──
+
+  const attached = new Set<string>();
+  const existingFacets = await db.select({ linkId: linkFacets.linkId, facetDefinitionId: linkFacets.facetDefinitionId })
+    .from(linkFacets).where(eq(linkFacets.userId, userId)).execute();
+  for (const f of existingFacets) attached.add(`${f.linkId}|${f.facetDefinitionId}`);
+
+  const facetRows: (typeof linkFacets.$inferInsert)[] = [];
+  const attach = (linkId: string, facetDefinitionId: string, numericValue?: number) => {
+    const key = `${linkId}|${facetDefinitionId}`;
+    if (attached.has(key)) return;
+    attached.add(key);
+    facetRows.push(numericValue === undefined
+      ? { linkId, facetDefinitionId, userId }
+      : { linkId, facetDefinitionId, userId, numericValue });
+  };
+  for (const sm of importable) {
+    const linkId = linkIdByUrl.get(sm.url);
+    if (!linkId) continue;
+    if (sm.rating > 0 && ratingFacetId) attach(linkId, ratingFacetId, ratingMap[sm.rating] ?? 0);
+    for (const name of tagNamesByStarmark.get(sm) ?? []) {
+      const id = tagFacetId(name);
+      if (id) attach(linkId, id);
+    }
+  }
+  for (const part of chunks(facetRows, FACET_CHUNK)) {
+    try {
+      const inserted = await db.insert(linkFacets).values(part)
+        .onConflictDoNothing()
+        .returning({ facetDefinitionId: linkFacets.facetDefinitionId })
+        .execute();
+      for (const f of inserted) {
+        if (f.facetDefinitionId === ratingFacetId) result.ratingFacetsCreated++;
+        else result.tagsAttached++;
+      }
+    } catch (e) {
+      result.errors.push(`Failed to attach ${part.length} tags/ratings: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
   // ── Import collections as smart collections ──
 
-  const existingCollections = db
+  const existingCollections = await db
     .select({ name: smartCollections.name })
     .from(smartCollections)
-    .where(eq(smartCollections.userId, TEMP_USER_ID))
-    .all();
+    .where(eq(smartCollections.userId, userId))
+    .execute();
   const existingCollectionNames = new Set(existingCollections.map((c) => c.name));
 
+  const collectionRows: (typeof smartCollections.$inferInsert)[] = [];
   for (const col of collections) {
     if (col.archived) {
       result.collectionsSkipped++;
@@ -345,9 +359,9 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
       if (col.rating) {
         filterRules.ratingFilters = [
           {
-            facetName: "Starmarks Rating",
-            min: col.rating.start > 0 ? ratingMap[col.rating.start] : undefined,
-            max: col.rating.end > 0 ? ratingMap[col.rating.end] : undefined,
+            facetName: "rating",
+            min: col.rating.start > 0 ? col.rating.start : undefined,
+            max: col.rating.end > 0 ? col.rating.end : undefined,
           },
         ];
       }
@@ -365,8 +379,8 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
         filterRules.textQuery = "";
       }
 
-      db.insert(smartCollections).values({
-        userId: TEMP_USER_ID,
+      collectionRows.push({
+        userId,
         name: col.name || "Imported Collection",
         description: `Imported from Starmarks (id: ${col.id})`,
         filterRules,
@@ -380,12 +394,20 @@ export async function importStarmarks(fileContent: string): Promise<ImportResult
           showVisitCount: false,
           showSource: false,
         },
-      }).run();
+      });
 
       existingCollectionNames.add(col.name || "Imported Collection");
-      result.collectionsImported++;
     } catch (e) {
       result.errors.push(`Failed to import collection "${col.name}": ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  if (collectionRows.length > 0) {
+    try {
+      await db.insert(smartCollections).values(collectionRows).execute();
+      result.collectionsImported = collectionRows.length;
+    } catch (e) {
+      result.errors.push(`Failed to import collections: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 

@@ -1,5 +1,6 @@
-import type { OmnibarToken, TextSearchToken } from "@/types/omnibar";
+import type { OmnibarToken } from "@/types/omnibar";
 import { findParamByKey, paramToToken } from "./omnibar-parameters";
+import { naturalTokens } from "./omnibar-natural";
 
 // key:value shorthand, e.g. tag:react, size:lg, domain:github.com
 const KEY_VALUE_RE = /^(\w+):(.+)$/;
@@ -22,13 +23,5 @@ export function parseInput(
     }
   }
 
-  const token: TextSearchToken = {
-    type: "text-search",
-    id: crypto.randomUUID(),
-    field: "global",
-    value: trimmed,
-    exact: false,
-    negated: false,
-  };
-  return { tokens: [...existingTokens, token], remainingText: "" };
+  return { tokens: [...existingTokens, ...naturalTokens(trimmed)], remainingText: "" };
 }

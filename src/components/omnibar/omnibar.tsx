@@ -1,37 +1,26 @@
 "use client";
 
-import { useState, useRef, useCallback, useMemo, useEffect } from "react";
-import {
-  DndContext,
-  PointerSensor,
-  KeyboardSensor,
-  useSensor,
-  useSensors,
-  closestCenter,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  horizontalListSortingStrategy,
-  useSortable,
-  arrayMove,
-  sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-
-import type { OmnibarToken } from "@/types/omnibar";
-import type { DragEndEvent } from "@dnd-kit/core";
+import { useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect } from "react";
+import type { DisplayElement, OmnibarToken } from "@/types/omnibar";
+import { currentSort, isDisplayControlToken, withShownElements, withSort, withViewSetting, type SortChoice, type ViewSettingKey } from "@/lib/display-tokens";
 import type { FilterRules, DisplaySettings } from "@/types/index";
 import { compileTokens } from "@/lib/omnibar-compiler";
 import { parseInput } from "@/lib/omnibar-parser";
+import { naturalTokens } from "@/lib/omnibar-natural";
 import {
   getKeySuggestions,
+  getValueSuggestions,
+  paramToToken,
+  type ValueSuggestion,
   type OmnibarParam,
   type OmnibarParamOption,
 } from "@/lib/omnibar-parameters";
 import { SearchIcon } from "@/components/icons";
 import { OmnibarInput } from "./omnibar-input";
-import { OmnibarPill } from "./omnibar-pill";
+import { OmnibarPillList } from "./omnibar-pill-list";
 import { OmnibarKeyDropdown } from "./omnibar-autocomplete";
+import { OmnibarDisplayControls } from "./omnibar-display-controls";
+import { OmnibarDropdownPortal, useAnchorRect } from "./omnibar-dropdown-portal";
 import type { GlassTheme } from "@/lib/glass-theme";
 
 type OmnibarProps = {
@@ -42,55 +31,19 @@ type OmnibarProps = {
   glassStyle?: GlassTheme;
   onSearchModeChange?: (active: boolean) => void;
   onTokensChange?: (tokens: OmnibarToken[]) => void;
+  /** Reports the raw text typed in the input (not committed to a pill yet). */
+  onInputChange?: (text: string) => void;
   activeAreaRef?: React.RefObject<HTMLElement | null>;
   isModalOpen?: boolean;
   searchbarRef?: React.RefObject<HTMLDivElement | null>;
   active?: boolean;
   /** dynamic value suggestions for text keys (tags/domains) */
   dynamicSuggestions?: (param: OmnibarParam, query: string) => OmnibarParamOption[];
+  /** Filled with a function that commits typed text as pills and returns all tokens. */
+  commitRef?: React.RefObject<(() => OmnibarToken[]) | null>;
+  /** Clean view treats Escape as modal dismissal; see the effect below. */
+  cleanView?: boolean;
 };
-
-function SortablePill({ token, editing, ...props }: {
-  token: OmnibarToken;
-  editing: boolean;
-  onUpdate: (updated: OmnibarToken) => void;
-  onRemove: (id: string) => void;
-  onStartEdit: (id: string) => void;
-  onCommitEdit: () => void;
-  glassStyle?: { isLight: boolean; bg: string; contentBg: string; cardBg: string; cardHoverBg: string; text: string; textSecondary: string; border: string; };
-  dynamicSuggestions?: (param: OmnibarParam, query: string) => OmnibarParamOption[];
-  pendingKey?: string;
-  dropdownPortalRef?: React.RefObject<HTMLDivElement | null>;
-}) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: token.id,
-    disabled: editing,
-  });
-  return (
-    <div
-      ref={setNodeRef}
-      className="inline-flex"
-      style={{
-        // Translate only (no sortable scale distortion); lift the active pill
-        // with a slight scale + shadow instead of fading it to a ghost.
-        transform: CSS.Translate.toString(transform),
-        transition: isDragging ? "none" : transition,
-        opacity: editing ? 0.5 : 1,
-        zIndex: isDragging ? 30 : undefined,
-        position: "relative",
-        scale: isDragging ? "1.05" : undefined,
-        boxShadow: isDragging ? "0 8px 24px rgba(0,0,0,0.35)" : undefined,
-        borderRadius: 9999,
-        cursor: editing ? "text" : isDragging ? "grabbing" : "grab",
-        touchAction: "none",
-      }}
-      {...attributes}
-      {...listeners}
-    >
-      <OmnibarPill token={token} editing={editing} {...props} />
-    </div>
-  );
-}
 
 export function Omnibar({
   onChange,
@@ -100,11 +53,14 @@ export function Omnibar({
   glassStyle,
   onSearchModeChange,
   onTokensChange,
+  onInputChange,
   activeAreaRef,
   isModalOpen,
   searchbarRef,
   active,
   dynamicSuggestions,
+  commitRef,
+  cleanView,
 }: OmnibarProps) {
   const [tokens, setTokens] = useState<OmnibarToken[]>(initialTokens ?? []);
   const [inputValue, setInputValue] = useState("");
@@ -116,22 +72,31 @@ export function Omnibar({
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const dropdownPortalRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { if (!active) setIsFocused(false); }, [active]);
+  useEffect(() => {
+    if (active) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsFocused(false);
+  }, [active]);
   useEffect(() => { onTokensChange?.(tokens); }, [tokens, onTokensChange]);
+  // Typed text that is not a pill yet is still unsaved work: report it so the
+  // session knows the search is dirty before the modal is dismissed.
+  useEffect(() => { onInputChange?.(inputValue); }, [inputValue, onInputChange]);
 
   // Live filtering: unparsed input text is a temp global query token
+  // Live filtering previews exactly what Enter will commit (natural-language pills + text).
   const compiled = useMemo(() => {
-    const tempTokens = inputValue.trim()
-      ? [...tokens, {
-          type: "text-search" as const, id: "__live__", field: "global" as const,
-          value: inputValue.trim(), exact: false, negated: false,
-        }]
-      : tokens;
-    return compileTokens(tempTokens);
+    const text = inputValue.trim();
+    return compileTokens(text && !text.includes(":") ? [...tokens, ...naturalTokens(text)] : text
+      ? [...tokens, { type: "text-search" as const, id: "__live__", field: "global" as const, value: text, exact: false, negated: false }]
+      : tokens);
   }, [tokens, inputValue]);
 
   useEffect(() => { onChange(compiled); }, [compiled, onChange]);
+
+  // View/size/show/sort live in the display controls, not as pills.
+  const pillTokens = useMemo(() => tokens.filter((t) => !isDisplayControlToken(t)), [tokens]);
 
   // Key suggestions — only show when the user is actively typing a query.
   // An empty input (e.g. after all pills are completed) yields no live
@@ -140,7 +105,34 @@ export function Omnibar({
     () => (isFocused && inputValue.trim() ? getKeySuggestions(inputValue) : []),
     [isFocused, inputValue]
   );
-  useEffect(() => { setKeySel(0); }, [keySuggestions.length]);
+  const valueSuggestions = useMemo(
+    () => (isFocused && inputValue.trim() ? getValueSuggestions(inputValue, dynamicSuggestions) : []),
+    [isFocused, inputValue, dynamicSuggestions]
+  );
+  const suggestionCount = keySuggestions.length + valueSuggestions.length;
+  const suggestionsOpen = isFocused && suggestionCount > 0 && !editingId;
+  // The suggestion panel is portaled to <body>: inside the search modal it
+  // would be painted under the modal's own panels.
+  const suggestionRect = useAnchorRect(suggestionsOpen, barRef);
+
+  // In clean view Escape dismisses the quick-search modal. If the suggestion
+  // dropdown is open, the first Escape only closes that so the second Escape
+  // can close the modal. Capture phase keeps the board shortcut from also
+  // consuming this key press.
+  useEffect(() => {
+    if (!cleanView || !suggestionsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setIsFocused(false);
+      inputRef.current?.blur();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [cleanView, suggestionsOpen]);
+  // The top suggestion is highlighted by default; arrowing marks an explicit choice.
+  const [keyNavigated, setKeyNavigated] = useState(false);
 
   // Insert a new editing pill for a chosen key (empty value)
   const insertKey = useCallback((param: OmnibarParam) => {
@@ -155,7 +147,25 @@ export function Omnibar({
     inputRef.current?.blur();
   }, []);
 
-  const handleInputChange = useCallback((value: string) => setInputValue(value), []);
+  const insertValue = useCallback(({ param, option }: ValueSuggestion) => {
+    const token = paramToToken(param, option.value);
+    if (!token) return;
+    setTokens((prev) => [...prev, token]);
+    setInputValue("");
+    setKeySel(0);
+    setKeyNavigated(false);
+  }, []);
+
+  const pick = useCallback((i: number) => {
+    if (i < keySuggestions.length) insertKey(keySuggestions[i]);
+    else if (valueSuggestions[i - keySuggestions.length]) insertValue(valueSuggestions[i - keySuggestions.length]);
+  }, [keySuggestions, valueSuggestions, insertKey, insertValue]);
+
+  const handleInputChange = useCallback((value: string) => {
+    setInputValue(value);
+    setKeySel(0);
+    setKeyNavigated(false);
+  }, []);
 
   // Enter on plain input: key:value shorthand or free text -> token
   const handleParse = useCallback(() => {
@@ -165,28 +175,49 @@ export function Omnibar({
     setInputValue(result.remainingText);
   }, [inputValue, tokens]);
 
+  // Saving commits half-typed text as a pill first, so what the user sees in
+  // the results is exactly what the collection stores. Synchronous, so the
+  // caller can save (or open the dialog) with the final tokens in one render.
+  const commitInput = useCallback((): OmnibarToken[] => {
+    if (!inputValue.trim()) return tokens;
+    const result = parseInput(inputValue, tokens);
+    setTokens(result.tokens);
+    setInputValue(result.remainingText);
+    return result.tokens;
+  }, [inputValue, tokens]);
+  useLayoutEffect(() => {
+    if (!commitRef) return;
+    commitRef.current = commitInput;
+    return () => { commitRef.current = null; };
+  }, [commitRef, commitInput]);
+
   const handleKeyDropdownKeys = useCallback((e: React.KeyboardEvent): boolean => {
     // Backspace-to-edit must work whether or not the suggestion dropdown is
     // open: when the input is empty, focus the last pill for editing.
-    if (e.key === "Backspace" && inputValue === "" && tokens.length > 0) {
+    if (e.key === "Backspace" && inputValue === "" && pillTokens.length > 0) {
       e.preventDefault();
-      setEditingId(tokens[tokens.length - 1].id);
+      setEditingId(pillTokens[pillTokens.length - 1].id);
       return true;
     }
-    if (keySuggestions.length === 0) return false;
+    if (suggestionCount === 0) return false;
     switch (e.key) {
-      case "ArrowDown": e.preventDefault(); setKeySel((i) => (i + 1) % keySuggestions.length); return true;
-      case "ArrowUp": e.preventDefault(); setKeySel((i) => (i - 1 + keySuggestions.length) % keySuggestions.length); return true;
-      case "Tab": e.preventDefault(); insertKey(keySuggestions[0]); return true;
-      case "Enter":
-        // Enter selects a key ONLY if the input does not look like free text / shorthand.
-        if (!inputValue.includes(":") && inputValue.trim() && keySuggestions.length > 0) {
-          e.preventDefault(); insertKey(keySuggestions[0]); return true;
-        }
+      case "ArrowDown": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i + 1) % suggestionCount); return true;
+      case "ArrowUp": e.preventDefault(); setKeyNavigated(true); setKeySel((i) => (i - 1 + suggestionCount) % suggestionCount); return true;
+      case "Tab":
+        if (e.shiftKey) return false;
+        e.preventDefault(); pick(keySel < suggestionCount ? keySel : 0); return true;
+      case "Enter": {
+        // Tab accepts a suggestion; Enter commits what was typed (parsed as
+        // natural language) unless the user picked a suggestion or typed a key name.
+        const typed = inputValue.trim().toLowerCase();
+        const exact = keySuggestions.find((p) => p.key === typed || p.label.toLowerCase() === typed || p.aliases.includes(typed));
+        if (keyNavigated) { e.preventDefault(); pick(keySel); return true; }
+        if (exact) { e.preventDefault(); insertKey(exact); return true; }
         return false;
+      }
     }
     return false;
-  }, [keySuggestions, keySel, inputValue, tokens, insertKey]);
+  }, [suggestionCount, keySuggestions, keySel, keyNavigated, inputValue, pillTokens, insertKey, pick]);
 
   const clearPendingKey = useCallback((id: string) => {
     setPendingKey((prev) => {
@@ -215,21 +246,27 @@ export function Omnibar({
     inputRef.current?.focus();
   }, []);
 
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
+  const handleSetDisplay = useCallback((setting: ViewSettingKey, value: string) => {
+    setTokens((prev) => withViewSetting(prev, setting, value));
+  }, []);
+  const handleSetShown = useCallback((elements: DisplayElement[]) => {
+    setTokens((prev) => withShownElements(prev, elements));
+  }, []);
+  const handleSetSort = useCallback((sort: SortChoice) => {
+    setTokens((prev) => withSort(prev, sort));
+  }, []);
+  const sort = useMemo(() => currentSort(tokens), [tokens]);
 
-  const handleDragEnd = useCallback((event: DragEndEvent) => {
-    const { active, over } = event;
-    if (over && active.id !== over.id) {
-      setTokens((prev) => {
-        const oldIndex = prev.findIndex((t) => t.id === active.id);
-        const newIndex = prev.findIndex((t) => t.id === over.id);
-        if (oldIndex === -1 || newIndex === -1) return prev;
-        return arrayMove(prev, oldIndex, newIndex);
-      });
-    }
+  const handleMoveToken = useCallback((activeId: string, overId: string) => {
+    setTokens((prev) => {
+      const oldIndex = prev.findIndex((t) => t.id === activeId);
+      const newIndex = prev.findIndex((t) => t.id === overId);
+      if (oldIndex === -1 || newIndex === -1) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(oldIndex, 1);
+      next.splice(newIndex, 0, moved);
+      return next;
+    });
   }, []);
 
   const handleFocus = useCallback(() => {
@@ -244,7 +281,9 @@ export function Omnibar({
       const target = e.target as Node;
       const insideOmnibar = containerRef.current?.contains(target);
       const insideActiveArea = activeAreaRef?.current?.contains(target);
-      if (!insideOmnibar && !insideActiveArea) setIsFocused(false);
+      // Dropdowns are portaled to <body>, so they live outside the omnibar.
+      const insideDropdown = !!(target as Element)?.closest?.("[data-omnibar-dropdown]");
+      if (!insideOmnibar && !insideActiveArea && !insideDropdown) setIsFocused(false);
     };
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
@@ -265,13 +304,17 @@ export function Omnibar({
   return (
     <div
       ref={(el) => {
-        (containerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-        if (searchbarRef) (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        containerRef.current = el;
+        if (searchbarRef) {
+          (searchbarRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        }
       }}
       className="relative w-full">
       <div className={`mx-auto relative ${className ?? "w-full"}`}>
-        <div className={`flex items-center flex-wrap gap-2 px-4 py-2.5 min-h-[46px] border rounded-t-xl ${
-            isFocused && keySuggestions.length > 0 ? "border-b-0" : "rounded-xl"
+        <div
+          ref={barRef}
+          className={`flex items-center flex-wrap gap-2 px-4 py-2.5 min-h-[46px] border rounded-t-xl ${
+            isFocused && suggestionCount > 0 ? "border-b-0" : "rounded-xl"
           }`}
           style={{
             background: glassStyle?.bg ?? "rgba(0,0,0,0.2)",
@@ -284,25 +327,19 @@ export function Omnibar({
         >
           <SearchIcon className="w-4 h-4 shrink-0" style={{ color: glassStyle?.textSecondary ?? "rgba(255,255,255,0.4)" }} />
 
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={tokens.map((t) => t.id)} strategy={horizontalListSortingStrategy}>
-              {tokens.map((token) => (
-                <SortablePill
-                  key={token.id}
-                  token={token}
-                  editing={editingId === token.id}
-                  onUpdate={handleUpdateToken}
-                  onRemove={handleRemoveToken}
-                  onStartEdit={handleStartEdit}
-                  onCommitEdit={handleCommitEdit}
-                  glassStyle={pillGlass}
-                  dynamicSuggestions={dynamicSuggestions}
-                  pendingKey={pendingKey[token.id]}
-                  dropdownPortalRef={dropdownPortalRef}
-                />
-              ))}
-            </SortableContext>
-          </DndContext>
+          <OmnibarPillList
+            tokens={pillTokens}
+            editingId={editingId}
+            pendingKeys={pendingKey}
+            onMove={handleMoveToken}
+            onUpdate={handleUpdateToken}
+            onRemove={handleRemoveToken}
+            onStartEdit={handleStartEdit}
+            onCommitEdit={handleCommitEdit}
+            glassStyle={pillGlass}
+            dynamicSuggestions={dynamicSuggestions}
+            dropdownPortalRef={dropdownPortalRef}
+          />
 
           <div className="flex-1 min-w-[180px]">
             <OmnibarInput
@@ -312,6 +349,7 @@ export function Omnibar({
               onParse={handleParse}
               onKeyDown={handleKeyDropdownKeys}
               onFocus={handleFocus}
+              expanded={isFocused && suggestionCount > 0 && !editingId}
               glassStyle={glassStyle ? { isLight: glassStyle.isLight, text: glassStyle.text, textSecondary: glassStyle.textSecondary } : undefined}
             />
           </div>
@@ -321,16 +359,23 @@ export function Omnibar({
               {totalCount} links
             </span>
           )}
+          {active && (
+            <OmnibarDisplayControls display={compiled.display} onSet={handleSetDisplay} onSetShown={handleSetShown} sort={sort} onSetSort={handleSetSort} isLight={glassStyle?.isLight} />
+          )}
         </div>
         <div ref={dropdownPortalRef} />
-        {isFocused && keySuggestions.length > 0 && !editingId && (
-          <OmnibarKeyDropdown
-            options={keySuggestions}
-            selectedIndex={keySel}
-            onSelect={insertKey}
-            onHover={setKeySel}
-            glassStyle={pillGlass ? { ...pillGlass, blur: glassStyle?.blur, shadow: glassStyle?.cardShadow } : undefined}
-          />
+        {suggestionsOpen && (
+          <OmnibarDropdownPortal rect={suggestionRect} testId="omnibar-suggestions">
+            <OmnibarKeyDropdown
+              options={keySuggestions}
+              values={valueSuggestions}
+              onSelectValue={insertValue}
+              selectedIndex={keySel}
+              onSelect={insertKey}
+              onHover={setKeySel}
+              glassStyle={pillGlass ? { ...pillGlass, blur: glassStyle?.blur, shadow: glassStyle?.cardShadow } : undefined}
+            />
+          </OmnibarDropdownPortal>
         )}
       </div>
     </div>

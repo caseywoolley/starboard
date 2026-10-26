@@ -2,20 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { valueInterfaces, valueInterfaceOptions } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const iface = db
+  const iface = await db
     .select()
     .from(valueInterfaces)
     .where(eq(valueInterfaces.id, id))
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (!iface) {
     return NextResponse.json(
@@ -24,11 +26,11 @@ export async function GET(
     );
   }
 
-  const options = db
+  const options = await db
     .select()
     .from(valueInterfaceOptions)
     .where(eq(valueInterfaceOptions.valueInterfaceId, id))
-    .all();
+    .execute();
 
   return NextResponse.json({ ...iface, options });
 }
@@ -37,15 +39,18 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const existing = db
+  const existing = await db
     .select()
     .from(valueInterfaces)
     .where(
-      and(eq(valueInterfaces.id, id), eq(valueInterfaces.userId, TEMP_USER_ID))
+      and(eq(valueInterfaces.id, id), eq(valueInterfaces.userId, userId))
     )
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json(
@@ -54,11 +59,12 @@ export async function DELETE(
     );
   }
 
-  db.delete(valueInterfaces)
+  await db
+    .delete(valueInterfaces)
     .where(
-      and(eq(valueInterfaces.id, id), eq(valueInterfaces.userId, TEMP_USER_ID))
+      and(eq(valueInterfaces.id, id), eq(valueInterfaces.userId, userId))
     )
-    .run();
+    .execute();
 
   return NextResponse.json({ deleted: true });
 }

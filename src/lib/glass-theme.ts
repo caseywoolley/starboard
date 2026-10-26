@@ -76,7 +76,7 @@ export function getGlassTheme(input: GlassThemeInput): GlassTheme {
     cardHoverBg: isLight ? `rgba(0,0,0,0.03)` : `rgba(255,255,255,0.05)`,
     text: isLight ? "#1a1a2e" : "#fff",
     textSecondary: isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
-    textMuted: isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.3)",
+    textMuted: isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)",
     btnBg: isLight ? `rgba(255,255,255,${o * 0.5})` : `rgba(11,14,20,${o * 0.5})`,
     btnBorder: isLight ? `rgba(0,0,0,${Math.min(0.12, o * 0.12)})` : `rgba(255,255,255,${Math.min(0.1, o * 0.13)})`,
     btnText: isLight ? "rgba(0,0,0,0.7)" : "rgba(255,255,255,0.8)",
@@ -100,8 +100,8 @@ export function getGlassTheme(input: GlassThemeInput): GlassTheme {
 
     // Item-level colors (used inside cards, lists, etc.) — now fully centralized
     titleColor: isLight ? "#1a1a2e" : "rgba(255,255,255,0.95)",
-    descColor: isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.4)",
-    metaColor: isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.3)",
+    descColor: isLight ? "rgba(0,0,0,0.62)" : "rgba(255,255,255,0.64)",
+    metaColor: isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.5)",
     dividerColor: isLight ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.1)",
     hoverBg: isLight ? "rgba(0,0,0,0.03)" : "rgba(255,255,255,0.05)",
     cardItemBg: isLight
@@ -117,7 +117,7 @@ export function getGlassTheme(input: GlassThemeInput): GlassTheme {
     panelBorder: isLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.08)",
     panelText: isLight ? "#1a1a2e" : "#e2e8f0",
     panelTextSecondary: isLight ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.6)",
-    panelTextMuted: isLight ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.35)",
+    panelTextMuted: isLight ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.45)",
     panelInputBg: isLight ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.04)",
     panelInputBorder: isLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.08)",
   };

@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { valueInterfaces, valueInterfaceOptions } from "@/db/schema";
 import { eq, or } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
-const SYSTEM_USER_ID = "system";
+import { getAuthUserId } from "@/lib/current-user";
+import { SYSTEM_USER_ID } from "@/lib/db";
 
 export async function POST(request: NextRequest) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const body = await request.json();
   const { name, options, isPublic } = body;
 
@@ -32,19 +34,20 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const iface = db
+  const iface = await db
     .insert(valueInterfaces)
     .values({
-      userId: TEMP_USER_ID,
+      userId,
       name,
       isPublic: isPublic ?? false,
     })
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
-  const insertedOptions = options.map(
-    (opt: { label: string; icon: string; value: number }, idx: number) =>
-      db
+  const insertedOptions = [];
+  for (const [idx, opt] of options.entries()) {
+    insertedOptions.push(
+      await db
         .insert(valueInterfaceOptions)
         .values({
           valueInterfaceId: iface.id,
@@ -54,8 +57,10 @@ export async function POST(request: NextRequest) {
           sortOrder: idx + 1,
         })
         .returning()
-        .get()
-  );
+        .execute()
+        .then((rows) => rows[0])
+    );
+  }
 
   return NextResponse.json(
     { ...iface, options: insertedOptions },
@@ -64,26 +69,31 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET() {
-  const interfaces = db
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const interfaces = await db
     .select()
     .from(valueInterfaces)
     .where(
       or(
-        eq(valueInterfaces.userId, TEMP_USER_ID),
+        eq(valueInterfaces.userId, userId),
         eq(valueInterfaces.userId, SYSTEM_USER_ID),
         eq(valueInterfaces.isPublic, true)
       )
     )
-    .all();
+    .execute();
 
-  const withOptions = interfaces.map((iface) => {
-    const options = db
-      .select()
-      .from(valueInterfaceOptions)
-      .where(eq(valueInterfaceOptions.valueInterfaceId, iface.id))
-      .all();
-    return { ...iface, options };
-  });
+  const withOptions = await Promise.all(
+    interfaces.map(async (iface) => {
+      const options = await db
+        .select()
+        .from(valueInterfaceOptions)
+        .where(eq(valueInterfaceOptions.valueInterfaceId, iface.id))
+        .execute();
+      return { ...iface, options };
+    })
+  );
 
   return NextResponse.json({ valueInterfaces: withOptions });
 }

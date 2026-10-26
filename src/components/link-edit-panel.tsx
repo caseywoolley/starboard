@@ -128,7 +128,7 @@ export function LinkEditPanel({
         <div className="fixed inset-0 z-30" onClick={onClose} />
       )}
       <div
-        className="fixed top-0 right-0 h-full z-40 w-80 flex flex-col transition-transform duration-300 ease-out"
+        className="fixed top-0 right-0 h-full z-40 w-80 flex flex-col transition-transform duration-300 ease-out motion-reduce:transition-none"
         style={{
           transform: open ? "translateX(0)" : "translateX(100%)",
           background: glass.panelBg,

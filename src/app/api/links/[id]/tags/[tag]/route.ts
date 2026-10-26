@@ -2,33 +2,35 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { linkFacets, facetDefinitions } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string; tag: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id: linkId, tag: tagName } = await params;
   const decodedTag = decodeURIComponent(tagName);
 
-  const tagDef = db
+  const tagDef = await db
     .select()
     .from(facetDefinitions)
     .where(
       and(
-        eq(facetDefinitions.userId, TEMP_USER_ID),
+        eq(facetDefinitions.userId, userId),
         eq(facetDefinitions.name, decodedTag),
         eq(facetDefinitions.type, "tag")
       )
     )
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (!tagDef) {
     return NextResponse.json({ error: "Tag not found" }, { status: 404 });
   }
 
-  const existing = db
+  const existing = await db
     .select()
     .from(linkFacets)
     .where(
@@ -37,7 +39,7 @@ export async function DELETE(
         eq(linkFacets.facetDefinitionId, tagDef.id)
       )
     )
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json(
@@ -46,14 +48,14 @@ export async function DELETE(
     );
   }
 
-  db.delete(linkFacets)
+  await db.delete(linkFacets)
     .where(eq(linkFacets.id, existing.id))
-    .run();
+    .execute();
 
-  db.update(facetDefinitions)
+  await db.update(facetDefinitions)
     .set({ useCount: sql`${facetDefinitions.useCount} - 1` })
     .where(eq(facetDefinitions.id, tagDef.id))
-    .run();
+    .execute();
 
   return NextResponse.json({ deleted: true, tag: decodedTag });
 }

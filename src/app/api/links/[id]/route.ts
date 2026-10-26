@@ -2,20 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { links } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const link = db
+  const link = await db
     .select()
     .from(links)
-    .where(and(eq(links.id, id), eq(links.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(links.id, id), eq(links.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!link) {
     return NextResponse.json({ error: "Link not found" }, { status: 404 });
@@ -28,14 +30,17 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
   const body = await request.json();
 
-  const existing = db
+  const existing = await db
     .select()
     .from(links)
-    .where(and(eq(links.id, id), eq(links.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(links.id, id), eq(links.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json({ error: "Link not found" }, { status: 404 });
@@ -63,15 +68,15 @@ export async function PATCH(
     );
   }
 
-  const updated = db
+  const updated = await db
     .update(links)
     .set({
       ...updates,
-      lastModifiedAt: sql`(unixepoch())`,
+      lastModifiedAt: sql`now()`,
     })
-    .where(and(eq(links.id, id), eq(links.userId, TEMP_USER_ID)))
+    .where(and(eq(links.id, id), eq(links.userId, userId)))
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
   return NextResponse.json(updated);
 }
@@ -80,21 +85,24 @@ export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id } = await params;
 
-  const existing = db
+  const existing = await db
     .select()
     .from(links)
-    .where(and(eq(links.id, id), eq(links.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(links.id, id), eq(links.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!existing) {
     return NextResponse.json({ error: "Link not found" }, { status: 404 });
   }
 
-  db.delete(links)
-    .where(and(eq(links.id, id), eq(links.userId, TEMP_USER_ID)))
-    .run();
+  await db.delete(links)
+    .where(and(eq(links.id, id), eq(links.userId, userId)))
+    .execute();
 
   return NextResponse.json({ deleted: true });
 }

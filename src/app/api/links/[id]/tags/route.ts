@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { links, linkFacets, facetDefinitions } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-
-const TEMP_USER_ID = "dev-user";
+import { getAuthUserId } from "@/lib/current-user";
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const userId = await getAuthUserId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
   const { id: linkId } = await params;
   const body = await request.json();
   const { tagName } = body;
@@ -20,41 +22,41 @@ export async function POST(
     );
   }
 
-  const link = db
+  const link = await db
     .select()
     .from(links)
-    .where(and(eq(links.id, linkId), eq(links.userId, TEMP_USER_ID)))
-    .get();
+    .where(and(eq(links.id, linkId), eq(links.userId, userId)))
+    .execute().then((rows) => rows[0]);
 
   if (!link) {
     return NextResponse.json({ error: "Link not found" }, { status: 404 });
   }
 
-  let tagDef = db
+  let tagDef = await db
     .select()
     .from(facetDefinitions)
     .where(
       and(
-        eq(facetDefinitions.userId, TEMP_USER_ID),
+        eq(facetDefinitions.userId, userId),
         eq(facetDefinitions.name, tagName),
         eq(facetDefinitions.type, "tag")
       )
     )
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (!tagDef) {
-    tagDef = db
+    tagDef = await db
       .insert(facetDefinitions)
       .values({
-        userId: TEMP_USER_ID,
+        userId,
         name: tagName,
         type: "tag",
       })
       .returning()
-      .get();
+      .execute().then((rows) => rows[0]);
   }
 
-  const existing = db
+  const existing = await db
     .select()
     .from(linkFacets)
     .where(
@@ -63,7 +65,7 @@ export async function POST(
         eq(linkFacets.facetDefinitionId, tagDef.id)
       )
     )
-    .get();
+    .execute().then((rows) => rows[0]);
 
   if (existing) {
     return NextResponse.json(
@@ -72,20 +74,20 @@ export async function POST(
     );
   }
 
-  const attachment = db
+  const attachment = await db
     .insert(linkFacets)
     .values({
       linkId,
       facetDefinitionId: tagDef.id,
-      userId: TEMP_USER_ID,
+      userId,
     })
     .returning()
-    .get();
+    .execute().then((rows) => rows[0]);
 
-  db.update(facetDefinitions)
+  await db.update(facetDefinitions)
     .set({ useCount: sql`${facetDefinitions.useCount} + 1` })
     .where(eq(facetDefinitions.id, tagDef.id))
-    .run();
+    .execute();
 
   return NextResponse.json(
     {

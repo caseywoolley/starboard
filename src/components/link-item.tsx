@@ -2,498 +2,407 @@
 
 import { memo, useMemo, useSyncExternalStore } from "react";
 import type { EnrichedLink, LinkRecord } from "@/lib/starboard-db";
-import {
-  enrichLink,
-  getLinkVersion,
-  subscribeLinkFacetChanges,
-} from "@/lib/starboard-db";
+import { enrichLink, getLinkVersion, recordVisit, subscribeLinkFacetChanges } from "@/lib/starboard-db";
 import type { DisplaySettings } from "@/types";
-import { getSize } from "@/types";
 import type { GlassTheme } from "@/lib/glass-theme";
 import { StarRating } from "@/components/star-rating";
 import { FaviconImage } from "@/components/favicon";
-
-// ─── Size Scales ─────────────────────────────────────────────────────────────
-
-export const SIZE_SCALES = {
-  sm: {
-    favicon: 16, title: 11, desc: 9, meta: 9, tag: 8,
-    star: 20, starGap: 1,
-    listPadV: 5, listPadH: 10, gridPadV: 6, gridPadH: 8,
-    gap: 4, faviconRadius: 3,
-    ratingColMin: 56, visitsColMin: 44, dateColMin: 48,
-  },
-  md: {
-    favicon: 32, title: 13, desc: 10, meta: 10, tag: 9,
-    star: 28, starGap: 1,
-    listPadV: 7, listPadH: 12, gridPadV: 8, gridPadH: 10,
-    gap: 6, faviconRadius: 4,
-    ratingColMin: 80, visitsColMin: 50, dateColMin: 52,
-  },
-  lg: {
-    favicon: 64, title: 14, desc: 11, meta: 11, tag: 10,
-    star: 36, starGap: 1.5,
-    listPadV: 9, listPadH: 14, gridPadV: 10, gridPadH: 12,
-    gap: 8, faviconRadius: 6,
-    ratingColMin: 100, visitsColMin: 56, dateColMin: 56,
-  },
-} as const;
-
-type Scale = (typeof SIZE_SCALES)[keyof typeof SIZE_SCALES];
-
-// ─── Props ───────────────────────────────────────────────────────────────────
+import { CHIP_GAP, chipWidth, layoutFromDisplay, rowColumns, type LinkLayout, type MetaField, type TextSlot } from "@/lib/link-layout";
 
 type LinkItemProps = {
-  /** Raw link record — enrichment (rating/tags) happens lazily inside LinkItem,
-   *  so list-level memos never pay for enriching off-screen rows. Already-enriched
-   *  links are also accepted and re-enriched cheaply (O(1) map lookups). */
+  /** Raw record — enrichment (rating/tags) happens per rendered item, so list
+   *  memos never pay for enriching off-screen rows. */
   link: LinkRecord;
-  display: DisplaySettings;
+  layout: LinkLayout;
   glass: GlassTheme;
   onRatingChange: (linkId: string, rating: number) => void;
   onEdit?: (linkId: string) => void;
   onContextMenu?: (e: React.MouseEvent, linkId: string, linkUrl: string) => void;
+  /** Render `link` as already enriched (rating/tags) — static previews only. */
+  preEnriched?: boolean;
 };
 
-type InternalProps = Omit<LinkItemProps, "link"> & { link: EnrichedLink; scale: Scale };
+// ─── Content helpers ─────────────────────────────────────────────────────────
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function buildGridTemplate(display: DisplaySettings, scale: Scale): string {
-  const cols: string[] = [];
-  if (display.showFavicon) cols.push(`${scale.favicon}px`);
-  cols.push("1fr"); // title+desc column always present
-  if (display.showRating) cols.push("auto");
-  if (display.showVisitCount) cols.push("auto");
-  if (display.showDates) cols.push("auto");
-  cols.push("auto"); // edit icon column
-  return cols.join(" ");
+export function prettyUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname === "/" ? "" : u.pathname.replace(/\/$/, "");
+    return u.hostname.replace(/^www\./, "") + path;
+  } catch {
+    return url;
+  }
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
+export function formatShortDate(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.getFullYear() === now.getFullYear()
+    ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    : d.toLocaleDateString("en-US", { month: "short", year: "2-digit" }).replace(" ", " ’");
 }
 
-// Pencil edit icon – small inline SVG
-function PencilIcon({ size = 12, color }: { size?: number; color: string }) {
+const SOURCE_LABELS: Record<string, string> = {
+  manual: "Manual", api: "API", extension: "Extension",
+  import_twitter: "Twitter", import_reddit: "Reddit", import_starmarks: "Starmarks",
+};
+
+const FACT_LABEL: Record<Exclude<MetaField, "rating">, string> = {
+  added: "Added", visited: "Last visited", visits: "Visits", source: "Source",
+};
+
+function FactIcon({ field, size }: { field: Exclude<MetaField, "rating">; size: number }) {
+  const common = { width: size, height: size, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true, style: { flexShrink: 0, opacity: 0.8 } };
+  switch (field) {
+    case "added": return <svg {...common}><rect x="2.5" y="3.5" width="11" height="10" rx="2" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></svg>;
+    case "visited": return <svg {...common}><circle cx="8" cy="8" r="5.5" /><path d="M8 5v3l2 1.5" /></svg>;
+    case "visits": return <svg {...common}><path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="1.8" /></svg>;
+    case "source": return <svg {...common}><path d="M3 10.5v2h10v-2M8 2.5v7M5 6.5l3 3 3-3" /></svg>;
+  }
+}
+
+function factText(field: Exclude<MetaField, "rating">, link: EnrichedLink): string {
+  switch (field) {
+    case "added": return formatShortDate(link.capturedAt);
+    case "visited": return formatShortDate(link.lastVisitedAt);
+    case "visits": return link.visitCount > 0 ? String(link.visitCount) : "—";
+    case "source": return SOURCE_LABELS[link.source] ?? link.source;
+  }
+}
+
+// ─── Slots ───────────────────────────────────────────────────────────────────
+
+function textValue(slot: TextSlot, link: EnrichedLink): string {
+  if (slot.field === "title") return link.title || prettyUrl(link.url);
+  if (slot.field === "url") return prettyUrl(link.url);
+  return link.description ?? "";
+}
+
+function TextSlotView({ slot, link, glass, align }: { slot: TextSlot; link: EnrichedLink; glass: GlassTheme; align: "start" | "center" }) {
+  const value = textValue(slot, link);
+  if (!value) return null;
+  const color = slot.tone === "primary" ? glass.titleColor : slot.tone === "secondary" ? glass.descColor : glass.metaColor;
+  const clamp: React.CSSProperties = slot.lines === 1
+    ? { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }
+    : { display: "-webkit-box", WebkitLineClamp: slot.lines, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" };
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke={color}
-      strokeWidth="1.5"
+    <div
+      data-slot={slot.field}
+      title={slot.field === "title" ? value : undefined}
+      style={{
+        ...clamp,
+        fontSize: slot.fontSize,
+        lineHeight: `${slot.lineHeight}px`,
+        fontWeight: slot.weight,
+        color,
+        minWidth: 0,
+        textAlign: align === "center" ? "center" : "left",
+      }}
     >
+      {value}
+    </div>
+  );
+}
+
+function Rating({ layout, link, onRatingChange }: { layout: LinkLayout; link: EnrichedLink; onRatingChange: LinkItemProps["onRatingChange"] }) {
+  return (
+    <div
+      data-slot="rating"
+      style={{ display: "inline-flex", alignItems: "center", height: layout.metrics.star, flexShrink: 0 }}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}
+    >
+      <StarRating value={link.rating} size={layout.metrics.star} gap={layout.metrics.starGap} onChange={(v) => onRatingChange(link.id, v)} />
+    </div>
+  );
+}
+
+function Fact({ field, layout, link, glass, width }: { field: Exclude<MetaField, "rating">; layout: LinkLayout; link: EnrichedLink; glass: GlassTheme; width?: number }) {
+  const { metaFont, metaLine } = layout.metrics;
+  return (
+    <span
+      data-slot={field}
+      title={FACT_LABEL[field]}
+      style={{
+        display: "inline-flex", alignItems: "center", gap: 3, fontSize: metaFont, lineHeight: `${metaLine}px`,
+        color: glass.metaColor, whiteSpace: "nowrap", flexShrink: 0,
+        ...(width ? { width, justifyContent: "flex-end" } : null),
+      }}
+    >
+      <FactIcon field={field} size={metaFont + 1} />
+      <span style={{ fontVariantNumeric: "tabular-nums" }}>{factText(field, link)}</span>
+    </span>
+  );
+}
+
+/** One line of facts. Items that don't fit wrap onto a hidden second line, so
+ *  facts drop whole from the end instead of being cut mid-word. */
+function FactsLine({ height, gap, justify = "start", grow, children }: { height: number; gap: number; justify?: "start" | "center" | "end"; grow?: boolean; children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        display: "flex", flexWrap: "wrap", alignItems: "center", alignContent: "flex-start", columnGap: gap, rowGap: 0,
+        height, overflow: "hidden", minWidth: 0, maxWidth: "100%",
+        justifyContent: justify === "center" ? "center" : justify === "end" ? "flex-end" : "flex-start",
+        ...(grow ? { flex: 1 } : null),
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Chips({ layout, link, glass, justify }: { layout: LinkLayout; link: EnrichedLink; glass: GlassTheme; justify: "start" | "center" }) {
+  const chips = layout.chips!;
+  const tags = link.tags.slice(0, chips.max);
+  const extra = link.tags.length - tags.length;
+  if (tags.length === 0) return null;
+  const chip: React.CSSProperties = {
+    fontSize: layout.metrics.chipFont, lineHeight: `${layout.metrics.chipLine - 2}px`, padding: "1px 6px", borderRadius: 999,
+    color: glass.textSecondary, background: glass.isLight ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.08)",
+    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flexShrink: 0,
+    maxWidth: chips.wrap ? "100%" : chipWidth(layout.metrics.chipFont), boxSizing: "border-box",
+  };
+  return (
+    <div
+      data-slot="tags"
+      style={{
+        display: "flex", gap: CHIP_GAP, minWidth: 0, overflow: "hidden", alignItems: "center",
+        flexWrap: chips.wrap ? "wrap" : "nowrap", justifyContent: justify === "center" ? "center" : "flex-start",
+        ...(chips.wrap ? null : { height: layout.metrics.chipLine }),
+      }}
+    >
+      {tags.map((t) => <span key={t} style={chip}>{t}</span>)}
+      {extra > 0 && <span style={{ ...chip, flexShrink: 0 }}>+{extra}</span>}
+    </div>
+  );
+}
+
+function PencilIcon({ color }: { color: string }) {
+  return (
+    <svg width={12} height={12} viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.5" aria-hidden>
       <path d="M11.5 1.5l3 3L5 14H2v-3L11.5 1.5z" />
     </svg>
   );
 }
 
-// ─── List Mode ───────────────────────────────────────────────────────────────
-
-const LinkItemList = memo(function LinkItemList({
-  link,
-  display,
-  glass,
-  scale,
-  onRatingChange,
-  onEdit,
-  onContextMenu,
-}: InternalProps) {
-  const gridCols = buildGridTemplate(display, scale);
-
+function EditButton({ link, glass, onEdit, floating }: { link: EnrichedLink; glass: GlassTheme; onEdit?: (id: string) => void; floating: boolean }) {
+  if (!onEdit) return floating ? null : <span />;
   return (
-    <a
-      href={link.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      onContextMenu={
-        onContextMenu
-          ? (e) => {
-              e.preventDefault();
-              onContextMenu(e, link.id, link.url);
-            }
-          : undefined
-      }
-      className="group transition-colors"
+    <span
+      role="button"
+      aria-label={`Edit ${link.title}`}
+      className="opacity-0 group-hover:opacity-100 transition-opacity"
       style={{
-        display: "grid",
-        gridTemplateColumns: gridCols,
-        alignItems: "start",
-        padding: `${scale.listPadV}px ${scale.listPadH}px`,
-        gap: 8,
-        borderBottom: `1px solid ${glass.dividerColor}`,
-        textDecoration: "none",
-        color: "inherit",
+        cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", width: 18, height: 18, borderRadius: 4,
+        ...(floating ? { position: "absolute", top: 3, right: 3, background: glass.cardItemBg } : null),
       }}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onEdit(link.id); }}
     >
-      {/* Favicon */}
-      {display.showFavicon && (
-        <div style={{ marginTop: 1, lineHeight: 0 }}>
-          <FaviconImage
-            url={link.url}
-            size={scale.favicon}
-            className={`shrink-0`}
-          />
-        </div>
-      )}
+      <PencilIcon color={glass.metaColor} />
+    </span>
+  );
+}
 
-      {/* Title + description column */}
-      <div style={{ minWidth: 0 }}>
-        {display.showTitle && (
-          <div
-            style={{
-              fontSize: scale.title,
-              color: glass.titleColor,
-              fontWeight: 500,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              lineHeight: 1.3,
-            }}
-          >
-            {link.title}
+// ─── Item ────────────────────────────────────────────────────────────────────
+
+type InnerProps = Omit<LinkItemProps, "link"> & { link: EnrichedLink };
+
+function RowItem({ link, layout, glass, onRatingChange, onEdit }: InnerProps) {
+  const { lead, text, meta, chips, metrics, kind } = layout;
+  const { template, trailing } = rowColumns(layout);
+  const colGap = metrics.gap + 4;
+  const below = !trailing && kind === "text" && !!(meta || chips);
+  const ratingW = metrics.columns.rating;
+  const factFields = meta?.fields.filter((f): f is Exclude<MetaField, "rating"> => f !== "rating") ?? [];
+  const hasRating = !!meta?.fields.includes("rating");
+  const cell: React.CSSProperties = { display: "flex", alignItems: "center", minWidth: 0, overflow: "hidden" };
+
+  const fieldCell = (f: MetaField, justify: "flex-start" | "flex-end") => (
+    <div key={f} data-col={f} style={{ ...cell, justifyContent: justify }}>
+      {f === "rating"
+        ? <Rating layout={layout} link={link} onRatingChange={onRatingChange} />
+        : <Fact field={f} layout={layout} link={link} glass={glass} />}
+    </div>
+  );
+  const chipsCell = chips && (
+    <div data-col="tags" style={cell}><Chips layout={layout} link={link} glass={glass} justify="start" /></div>
+  );
+
+  // Narrow rows put facts under the text, still on fixed columns so they align down the list.
+  let belowLine: React.ReactNode = null;
+  if (below) {
+    const factCols = factFields.map((f) => `${metrics.columns[f]}px`);
+    if (meta?.lines === 2) {
+      belowLine = (
+        <div style={{ display: "flex", flexDirection: "column", gap: Math.round(metrics.gap / 2), minWidth: 0 }}>
+          <div style={{ display: "grid", gridTemplateColumns: [hasRating ? `${ratingW}px` : null, chips ? "minmax(0,1fr)" : null].filter(Boolean).join(" "), columnGap: colGap, alignItems: "center" }}>
+            {hasRating && fieldCell("rating", "flex-start")}
+            {chipsCell}
           </div>
-        )}
-        {display.showDescription && link.description && (
-          <div
-            style={{
-              fontSize: scale.desc,
-              color: glass.descColor,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              marginTop: 1,
-              lineHeight: 1.3,
-            }}
-          >
-            {link.description}
+          <div style={{ display: "grid", gridTemplateColumns: factCols.join(" "), columnGap: colGap, alignItems: "center", height: metrics.metaLine, overflow: "hidden" }}>
+            {factFields.map((f) => fieldCell(f, "flex-start"))}
           </div>
-        )}
-      </div>
-
-      {/* Rating column */}
-      {display.showRating && (
-        <div
-          style={{
-            minWidth: scale.ratingColMin,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-          }}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        >
-          <StarRating
-            value={link.rating}
-            size={scale.star}
-            gap={scale.starGap}
-            onChange={(v) => onRatingChange(link.id, v)}
-          />
         </div>
-      )}
-
-      {/* Visit count column */}
-      {display.showVisitCount && (
-        <div
-          style={{
-            fontSize: scale.meta,
-            color: glass.metaColor,
-            textAlign: "right",
-            minWidth: scale.visitsColMin,
-            whiteSpace: "nowrap",
-            lineHeight: 1.3,
-          }}
-        >
-          {link.visitCount > 0 ? `${link.visitCount} visits` : "\u2014"}
+      );
+    } else {
+      const cols = [hasRating ? `${ratingW}px` : null, ...factCols, chips ? "minmax(0,1fr)" : null].filter(Boolean);
+      belowLine = (
+        <div style={{ display: "grid", gridTemplateColumns: cols.join(" "), columnGap: colGap, alignItems: "center", minWidth: 0, overflow: "hidden" }}>
+          {hasRating && fieldCell("rating", "flex-start")}
+          {factFields.map((f) => fieldCell(f, "flex-start"))}
+          {chipsCell}
         </div>
-      )}
-
-      {/* Date column */}
-      {display.showDates && (
-        <div
-          style={{
-            fontSize: scale.meta,
-            color: glass.metaColor,
-            textAlign: "right",
-            minWidth: scale.dateColMin,
-            whiteSpace: "nowrap",
-            lineHeight: 1.3,
-          }}
-        >
-          {link.lastVisitedAt
-            ? formatDate(link.lastVisitedAt)
-            : link.capturedAt
-              ? formatDate(link.capturedAt)
-              : ""}
-        </div>
-      )}
-
-      {/* Edit icon */}
-      <div
-        className="opacity-0 group-hover:opacity-100 transition-opacity"
-        style={{
-          width: 16,
-          height: 16,
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          onEdit?.(link.id);
-        }}
-      >
-        <PencilIcon size={12} color={glass.metaColor} />
-      </div>
-    </a>
-  );
-});
-
-// ─── Grid / Card Mode ────────────────────────────────────────────────────────
-
-const LinkItemCard = memo(function LinkItemCard({
-  link,
-  display,
-  glass,
-  scale,
-  onRatingChange,
-  onEdit,
-  onContextMenu,
-}: InternalProps) {
-  return (
-    <a
-      href={link.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      onContextMenu={
-        onContextMenu
-          ? (e) => {
-              e.preventDefault();
-              onContextMenu(e, link.id, link.url);
-            }
-          : undefined
-      }
-      className="sb-card-item group block rounded-lg transition-colors min-w-0 relative"
-      style={{
-        height: "100%",
-        boxSizing: "border-box",
-        overflow: "hidden",
-        padding: `${scale.gridPadV}px ${scale.gridPadH}px`,
-        "--hbg": glass.cardItemBg,
-        "--hbg-hover": glass.cardItemHoverBg,
-        border: `1px solid ${glass.cardItemBorder}`,
-        textDecoration: "none",
-        color: "inherit",
-      } as React.CSSProperties}
-    >
-      {/* Row 1: favicon + title */}
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-        {display.showFavicon && (
-          <div style={{ flexShrink: 0, lineHeight: 0 }}>
-            <FaviconImage
-              url={link.url}
-              size={scale.favicon}
-              className="shrink-0"
-            />
-          </div>
-        )}
-        {display.showTitle && (
-          <span
-            style={{
-              fontSize: scale.title,
-              color: glass.titleColor,
-              fontWeight: 500,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              flex: 1,
-              minWidth: 0,
-              lineHeight: 1.3,
-            }}
-          >
-            {link.title}
-          </span>
-        )}
-      </div>
-
-      {/* Row 2: description */}
-      {display.showDescription && link.description && (
-        <p
-          style={{
-            fontSize: scale.desc,
-            color: glass.descColor,
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
-            marginTop: 4,
-            marginBottom: 0,
-            lineHeight: 1.4,
-          }}
-        >
-          {link.description}
-        </p>
-      )}
-
-      {/* Row 3: rating + tags + metadata */}
-      {(display.showRating ||
-        (display.showTags && link.tags.length > 0) ||
-        display.showVisitCount ||
-        display.showDates) && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            flexWrap: "nowrap",
-            overflow: "hidden",
-            marginTop: 4,
-            minWidth: 0,
-          }}
-        >
-          {display.showRating && (
-            <div
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-            >
-              <StarRating
-                value={link.rating}
-                size={scale.star}
-                gap={scale.starGap}
-                onChange={(v) => onRatingChange(link.id, v)}
-              />
-            </div>
-          )}
-          {display.showTags && link.tags.map((tag) => (
-            <span
-              key={tag}
-              style={{
-                fontSize: scale.tag,
-                color: glass.textSecondary,
-                background: glass.isLight
-                  ? "rgba(0,0,0,0.06)"
-                  : "rgba(255,255,255,0.08)",
-                padding: "1px 5px",
-                borderRadius: 3,
-                lineHeight: 1.4,
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                flexShrink: 1,
-                minWidth: 0,
-                maxWidth: "100%",
-              }}
-            >
-              {tag}
-            </span>
-          ))}
-          {(display.showVisitCount || display.showDates) && (
-            <span
-              style={{
-                fontSize: scale.meta,
-                color: glass.metaColor,
-                marginLeft: "auto",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {display.showVisitCount && link.visitCount > 0
-                ? `${link.visitCount}v`
-                : ""}
-              {display.showVisitCount &&
-              link.visitCount > 0 &&
-              display.showDates
-                ? " \u00b7 "
-                : ""}
-              {display.showDates && (link.lastVisitedAt || link.capturedAt)
-                ? formatDate((link.lastVisitedAt || link.capturedAt)!)
-                : ""}
-            </span>
-          )}
-        </div>
-      )}
-
-      {/* Hover edit icon (absolute top-right) */}
-      <div
-        className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity"
-        style={{
-          cursor: "pointer",
-          padding: 2,
-          borderRadius: 4,
-        }}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          onEdit?.(link.id);
-        }}
-      >
-        <PencilIcon size={12} color={glass.metaColor} />
-      </div>
-    </a>
-  );
-});
-
-// ─── Main Export ──────────────────────────────────────────────────────────────
-
-export const LinkItem = memo(function LinkItem(props: LinkItemProps) {
-  const sizeKey = getSize(props.display);
-  const scale = SIZE_SCALES[sizeKey];
-  const isList = props.display.viewMode === "list";
-
-  // Per-link reactivity: re-render only when THIS link's facets change
-  // (rating click, tag add/remove) — not when any other link changes.
-  const version = useSyncExternalStore(
-    subscribeLinkFacetChanges,
-    () => getLinkVersion(props.link.id),
-    () => 0,
-  );
-
-  const enriched = useMemo(
-    () => enrichLink(props.link),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.link, version],
-  );
-
-  if (isList) return <LinkItemList {...props} link={enriched} scale={scale} />;
-  return <LinkItemCard {...props} link={enriched} scale={scale} />;
-});
-
-// ─── Row Height Calculator (for virtualizer) ─────────────────────────────────
-
-export function getLinkItemHeight(display: DisplaySettings): number {
-  const sizeKey = getSize(display);
-  const s = SIZE_SCALES[sizeKey];
-  const isList = display.viewMode === "list";
-
-  if (isList) {
-    const titleH = display.showTitle ? s.title + 4 : 0;
-    const descH = display.showDescription ? s.desc + 2 : 0;
-    const contentH = Math.max(s.favicon, titleH + descH);
-    return contentH + s.listPadV * 2;
+      );
+    }
   }
 
-  // Grid / card mode
-  const row1H = Math.max(
-    display.showFavicon ? s.favicon : 0,
-    display.showTitle ? s.title + 4 : 0,
+  return (
+    <div data-row-template={template.join(" ")} style={{ display: "grid", gridTemplateColumns: template.join(" "), alignItems: "center", columnGap: colGap, height: "100%", padding: `0 ${metrics.padH}px`, boxSizing: "border-box" }}>
+      {lead && <FaviconImage url={link.url} size={lead.size} className="shrink-0" />}
+      {kind === "text" ? (
+        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "center", gap: below ? Math.round(metrics.gap / 2) : 0 }}>
+          <div style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+            {text.map((t) => <TextSlotView key={t.field} slot={t} link={link} glass={glass} align="start" />)}
+          </div>
+          {belowLine}
+        </div>
+      ) : (
+        <>
+          {meta?.fields.map((f) => fieldCell(f, "flex-start"))}
+          {chipsCell}
+          <div />
+        </>
+      )}
+      {trailing && chipsCell}
+      {trailing && meta?.fields.map((f) => fieldCell(f, "flex-end"))}
+      <EditButton link={link} glass={glass} onEdit={onEdit} floating={false} />
+    </div>
   );
-  const row2H = display.showDescription ? s.desc * 2 + 8 : 0;
-  // Row 3 (rating / tags / meta) is a single non-wrapping line. Reserve its
-  // height whenever any of those elements can render — including tags, which
-  // were previously omitted and caused the row to overlap the next card.
-  const row3H =
-    display.showRating || display.showVisitCount || display.showDates || display.showTags
-      ? Math.max(s.meta, display.showRating ? s.star : 0) + 12
-      : 0;
-  return row1H + row2H + row3H + s.gridPadV * 2 + 2; // +2 for border
+}
+
+function TileItem({ link, layout, glass, onRatingChange, onEdit }: InnerProps) {
+  const { lead, text, meta, chips, metrics, kind, align } = layout;
+  const facts = meta?.fields.filter((f): f is Exclude<MetaField, "rating"> => f !== "rating") ?? [];
+  const factNodes = facts.map((f) => <Fact key={f} field={f} layout={layout} link={link} glass={glass} />);
+  const hasRating = !!meta?.fields.includes("rating");
+  const centered = align === "center";
+  const leadNode = lead && <FaviconImage url={link.url} size={lead.size} className="shrink-0" />;
+
+  const textSlots = text.map((t, i) => {
+    const node = <TextSlotView key={t.field} slot={t} link={link} glass={glass} align={align} />;
+    if (i === 0 && lead?.placement === "inline") {
+      return (
+        <div key={t.field} style={{ display: "flex", alignItems: t.lines > 1 ? "flex-start" : "center", gap: metrics.gap + 2, minWidth: 0 }}>
+          {leadNode}
+          <div style={{ minWidth: 0, flex: 1 }}>{node}</div>
+        </div>
+      );
+    }
+    return node;
+  });
+
+  return (
+    <div
+      style={{
+        display: "flex", flexDirection: "column", gap: metrics.gap, minWidth: 0,
+        alignItems: centered ? "center" : "stretch",
+        justifyContent: kind === "text" ? "flex-start" : "center",
+        padding: `${metrics.padV}px ${metrics.padH}px`, boxSizing: "border-box", height: "100%",
+      }}
+    >
+      {lead && lead.placement !== "inline" && (
+        <div style={{ display: "flex", justifyContent: centered ? "center" : "flex-start", lineHeight: 0 }}>{leadNode}</div>
+      )}
+      {textSlots}
+      {kind === "text" && (meta || (chips && link.tags.length > 0)) && (
+        chips?.wrap ? (
+          <>
+            {meta && (
+              <div style={{ display: "flex", alignItems: "center", gap: metrics.gap + 2, minWidth: 0 }}>
+                {hasRating && <Rating layout={layout} link={link} onRatingChange={onRatingChange} />}
+                <FactsLine height={metrics.metaLine} gap={metrics.gap + 2} justify="end" grow>
+                  {factNodes}
+                </FactsLine>
+              </div>
+            )}
+            <Chips layout={layout} link={link} glass={glass} justify="start" />
+          </>
+        ) : meta?.lines === 2 ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: metrics.gap, marginTop: "auto", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: metrics.gap + 2, minWidth: 0, height: Math.max(hasRating ? metrics.star : 0, chips ? metrics.chipLine : 0) }}>
+              {hasRating && <Rating layout={layout} link={link} onRatingChange={onRatingChange} />}
+              {chips && <div style={{ minWidth: 0, flex: 1 }}><Chips layout={layout} link={link} glass={glass} justify="start" /></div>}
+            </div>
+            <FactsLine height={metrics.metaLine} gap={metrics.gap + 2}>{factNodes}</FactsLine>
+          </div>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", gap: metrics.gap + 2, minWidth: 0, height: Math.max(metrics.chipLine, hasRating ? metrics.star : 0, facts.length ? metrics.metaLine : 0), marginTop: "auto" }}>
+            {hasRating && <Rating layout={layout} link={link} onRatingChange={onRatingChange} />}
+            {chips && <div style={{ minWidth: 0, flex: 1 }}><Chips layout={layout} link={link} glass={glass} justify="start" /></div>}
+            {facts.length > 0 && (
+              <div style={{ marginLeft: "auto", minWidth: 0, display: "flex" }}>
+                <FactsLine height={metrics.metaLine} gap={metrics.gap + 2} justify="end">{factNodes}</FactsLine>
+              </div>
+            )}
+          </div>
+        )
+      )}
+      {kind !== "text" && (
+        <>
+          {hasRating && <Rating layout={layout} link={link} onRatingChange={onRatingChange} />}
+          {facts.length > 0 && (
+            <FactsLine height={metrics.metaLine} gap={metrics.gap + 2} justify="center">{factNodes}</FactsLine>
+          )}
+          {chips && <Chips layout={layout} link={link} glass={glass} justify="center" />}
+        </>
+      )}
+      <EditButton link={link} glass={glass} onEdit={onEdit} floating />
+    </div>
+  );
+}
+
+export const LinkItem = memo(function LinkItem(props: LinkItemProps) {
+  // Re-render only when THIS link's facets change (rating click, tag edit).
+  const version = useSyncExternalStore(subscribeLinkFacetChanges, () => getLinkVersion(props.link.id), () => 0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const link = useMemo(
+    () => (props.preEnriched ? (props.link as EnrichedLink) : enrichLink(props.link)),
+    [props.link, props.preEnriched, version],
+  );
+  const { layout, glass, onContextMenu } = props;
+  const isRow = layout.flow === "rows";
+
+  return (
+    <a
+      href={link.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-link-item
+      data-kind={layout.kind}
+      data-flow={layout.flow}
+      data-align={layout.align}
+      onContextMenu={onContextMenu ? (e) => { e.preventDefault(); onContextMenu(e, link.id, link.url); } : undefined}
+      onClick={props.preEnriched ? undefined : () => recordVisit(link.id)}
+      onAuxClick={props.preEnriched ? undefined : (e) => { if (e.button === 1) recordVisit(link.id); }}
+      className={`group block min-w-0 relative transition-colors ${isRow ? "" : "sb-card-item rounded-lg"}`}
+      style={{
+        // Grid tiles stretch to their row, which the flow sizes to the tallest tile.
+        height: layout.flow === "grid" ? "100%" : layout.height ?? undefined,
+        boxSizing: "border-box",
+        overflow: "hidden",
+        textDecoration: "none",
+        color: "inherit",
+        ...(isRow
+          ? { borderBottom: `1px solid ${glass.dividerColor}` }
+          : { "--hbg": glass.cardItemBg, "--hbg-hover": glass.cardItemHoverBg, border: `1px solid ${glass.cardItemBorder}` }),
+      } as React.CSSProperties}
+    >
+      {isRow ? <RowItem {...props} link={link} /> : <TileItem {...props} link={link} />}
+    </a>
+  );
+});
+
+export function getLinkItemHeight(display: DisplaySettings): number {
+  return layoutFromDisplay(display).height ?? 0;
 }
