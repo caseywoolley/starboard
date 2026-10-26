@@ -10,7 +10,7 @@ import {
 import { absoluteStrategy } from "react-grid-layout/core";
 import { CollectionCard } from "@/components/collection-card";
 import { reflowLayout } from "@/lib/grid-reflow";
-import { fitToContent } from "@/lib/card-fit";
+import { fitToContent, rowsForContentHeight } from "@/lib/card-fit";
 import { columnsFor, estimateTileHeight, layoutFromDisplay } from "@/lib/link-layout";
 import {
   CARD_HEADER_HEIGHT,
@@ -317,11 +317,26 @@ export const CollectionGrid = memo(function CollectionGrid({
     const containerWidth = gridWidth || 1200;
     const cellWidth = (containerWidth - gridMargin * (gridCols - 1)) / gridCols;
     const isList = layoutFromDisplay(entry.collection.displaySettings).flow === "rows";
+    // The rendered link list knows its true content height; the estimate can be
+    // off by a whole column (and therefore many rows) near a width breakpoint.
+    // Measure the current width from the DOM and only estimate when widening.
+    const cardEl = typeof document === "undefined"
+      ? null
+      : [...document.querySelectorAll<HTMLElement>("[data-collection-id]")]
+          .find((el) => el.dataset.collectionId === id) ?? null;
+    const scroller = cardEl?.querySelector<HTMLElement>("[data-whole-rows]") ?? null;
+    const measuredContentHeight = scroller?.scrollHeight ?? null;
     const heightForWidth = (w: number) => {
       const cardWidth = Math.round(cellWidth * w + gridMargin * (w - 1));
       const innerWidth = Math.max(0, cardWidth - (isList ? 0 : 2 * cardLinkPadding(level)));
-      const contentHeight = contentHeightFor(entry.previewLinks, entry.collection.displaySettings, innerWidth, level);
-      return Math.ceil((CARD_HEADER_HEIGHT + contentHeight + gridMargin) / (rowHeight + gridMargin));
+      const contentHeight = measuredContentHeight !== null && w === Math.round(item.w)
+        ? measuredContentHeight
+        : contentHeightFor(entry.previewLinks, entry.collection.displaySettings, innerWidth, level);
+      return rowsForContentHeight(contentHeight, {
+        rowHeight,
+        gap: gridMargin,
+        headerHeight: CARD_HEADER_HEIGHT,
+      });
     };
     const result = fitToContent({
       box: { x: item.x, y: item.y, w: item.w, h: item.h },

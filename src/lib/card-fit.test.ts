@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { boxOverlapsAny, fitToContent, type CardBox } from "./card-fit";
+import {
+  boxOverlapsAny,
+  cardViewportHeight,
+  fitToContent,
+  rowsForContentHeight,
+  type CardBox,
+} from "./card-fit";
 
 const C = (x: number, y: number, w: number, h: number): CardBox => ({ x, y, w, h });
 
@@ -95,5 +101,110 @@ describe("fitToContent", () => {
     expectValid(out.box, obstacles, 24, 12);
     expect(out.box.x).toBe(box.x);
     expect(out.box.y).toBe(box.y);
+  });
+});
+
+const ROW = 48;
+const GAP = 16;
+const HEADER = 40;
+const rowsFor = (contentHeight: number) =>
+  rowsForContentHeight(contentHeight, { rowHeight: ROW, gap: GAP, headerHeight: HEADER });
+
+describe("snap to fit regressions", () => {
+  it("grows a card that was resized smaller using its measured content height", () => {
+    // The old width estimate thought 8 small tiles fit in 5 rows; the rendered
+    // list is one column and needs 7.
+    const box = C(0, 0, 6, 2);
+    const needed = rowsFor(352);
+    expect(needed).toBe(7);
+
+    const out = fitToContent({
+      box,
+      obstacles: [C(0, 8, 6, 4)],
+      cols: 24,
+      rows: 12,
+      heightForWidth: () => needed,
+    });
+
+    expect(out.box).toEqual(C(0, 0, 6, 7));
+    expect(out.fits).toBe(true);
+  });
+
+  it("grows a wide card into the free rows before the next card below", () => {
+    const box = C(18, 0, 6, 8);
+    const needed = rowsFor(562);
+    expect(needed).toBe(10);
+
+    const below = C(18, 11, 6, 1);
+    const out = fitToContent({
+      box,
+      obstacles: [below],
+      cols: 24,
+      rows: 12,
+      heightForWidth: () => needed,
+    });
+
+    expect(out.box).toEqual(C(18, 0, 6, 10));
+    expect(out.fits).toBe(true);
+    expectValid(out.box, [below], 24, 12);
+  });
+
+  it("grows a bottom card toward the page edge and leaves the rest to scroll", () => {
+    const box = C(6, 8, 6, 2);
+    const out = fitToContent({
+      box,
+      obstacles: [],
+      cols: 24,
+      rows: 12,
+      heightForWidth: () => rowsFor(562),
+    });
+
+    // Rows 8..12 are available; use all of them even though the content needs more.
+    expect(out.box).toEqual(C(6, 8, 6, 4));
+    expect(out.fits).toBe(false);
+  });
+
+  it("may grow past the viewport when the grid itself extends there", () => {
+    const box = C(6, 8, 6, 2);
+    const out = fitToContent({
+      box,
+      obstacles: [],
+      cols: 24,
+      // The page grid runs past the (12-row) viewport, so rows 12..16 are valid.
+      rows: 16,
+      heightForWidth: () => rowsFor(352),
+    });
+
+    expect(out.box).toEqual(C(6, 8, 6, 7));
+    expect(out.fits).toBe(true);
+  });
+});
+
+describe("card viewport height", () => {
+  it("uses the full box when every link already fits (no fake scrollbar)", () => {
+    expect(cardViewportHeight({
+      available: 454,
+      contentHeight: 352,
+      lastVisibleBottom: 344,
+      allItemsRendered: true,
+    })).toBe(454);
+  });
+
+  it("ignores a trailing virtualizer gap when all items fit", () => {
+    expect(cardViewportHeight({
+      available: 300,
+      contentHeight: 308,
+      lastVisibleBottom: 300,
+      allItemsRendered: true,
+    })).toBe(300);
+  });
+
+  it("clips to the last whole row only when real content continues below", () => {
+    expect(cardViewportHeight({
+      available: 300,
+      contentHeight: 472,
+      lastVisibleBottom: 288,
+      allItemsRendered: false,
+    })).toBe(288);
   });
 });

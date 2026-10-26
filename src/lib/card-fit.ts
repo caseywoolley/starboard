@@ -86,8 +86,16 @@ export function fitToContent({
     const fits = needed <= capacity;
 
     if (fits) return { box: candidate, fits: true };
-    // Widen as far as allowed when the page/card below is the taller limit.
-    fallback = { box: candidate, fits: false };
+    // Nothing fits: keep the box that shows the most content. Prefer the
+    // narrowest width among equals so a cap-limited card is not widened for
+    // free (which would also be an unnecessary change to the user's layout).
+    if (
+      !fallback ||
+      candidate.h > fallback.box.h ||
+      (candidate.h === fallback.box.h && candidate.w < fallback.box.w)
+    ) {
+      fallback = { box: candidate, fits: false };
+    }
   }
 
   const w = Math.min(Math.max(startW, maxW), cols - box.x);
@@ -105,4 +113,59 @@ export function fitToContent({
 
 export function boxOverlapsAny(box: CardBox, obstacles: readonly CardBox[]): boolean {
   return obstacles.some((o) => overlaps(box, o));
+}
+
+/** Card chrome used when turning a measured content height into grid rows. */
+export type CardHeightMetrics = {
+  rowHeight: number;
+  gap: number;
+  headerHeight: number;
+};
+
+/**
+ * Rows needed to show a measured content height (the link list's full
+ * `scrollHeight`, never the clipped viewport). Grid rows are whole units, so
+ * round up and include the gap after the last row, matching react-grid-layout's
+ * `h * rowHeight + (h - 1) * gap` box.
+ */
+export function rowsForContentHeight(
+  contentHeight: number,
+  { rowHeight, gap, headerHeight }: CardHeightMetrics,
+  minRows = 1,
+): number {
+  const pitch = rowHeight + gap;
+  if (!(pitch > 0)) return Math.max(1, Math.round(minRows));
+  const total = Math.max(0, headerHeight) + Math.max(0, contentHeight);
+  return Math.max(1, Math.round(minRows), Math.ceil((total + Math.max(0, gap)) / pitch));
+}
+
+/**
+ * Height the link viewport should actually get.
+ *
+ * Whole-row clipping is only for hiding a partial row when there is real
+ * content below. When every item is rendered and the last one ends inside the
+ * available box, the viewport must use the full box: otherwise the virtual
+ * list's trailing gap (which is part of `scrollHeight` but not of the last
+ * item) creates a scrollbar with empty space below it.
+ */
+export function cardViewportHeight({
+  available,
+  contentHeight,
+  lastVisibleBottom,
+  allItemsRendered,
+}: {
+  available: number;
+  /** Full content height (`scrollHeight`), including any trailing row gap. */
+  contentHeight: number;
+  /** Bottom of the last item that fits, relative to the scroll content origin. */
+  lastVisibleBottom: number;
+  allItemsRendered: boolean;
+}): number {
+  if (available <= 0) return 0;
+  const fitsAll =
+    contentHeight <= available + 0.5 ||
+    (allItemsRendered && lastVisibleBottom <= available + 0.5);
+  if (fitsAll) return available;
+  if (lastVisibleBottom > 0) return Math.min(available, lastVisibleBottom);
+  return available;
 }

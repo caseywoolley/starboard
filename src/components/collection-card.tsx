@@ -6,6 +6,7 @@ import type { GlassTheme } from "@/lib/glass-theme";
 import { LinkFlow } from "@/components/link-flow";
 import { CleanLinkGrid } from "@/components/clean-link-grid";
 import { layoutFromDisplay } from "@/lib/link-layout";
+import { cardViewportHeight } from "@/lib/card-fit";
 import {
   CARD_HEADER_HEIGHT,
   cardLinkPadding,
@@ -181,16 +182,24 @@ export const CollectionCard = memo(function CollectionCard({
       const scrollerRect = scroller.getBoundingClientRect();
       // Origin of the scroll content (scrollTop shifts the visible rect).
       const originTop = scrollerRect.top - scroller.scrollTop;
+      const items = [...scroller.querySelectorAll<HTMLElement>("[data-link-item]")];
       let lastBottom = 0;
-      scroller.querySelectorAll<HTMLElement>("[data-link-item]").forEach((item) => {
+      for (const item of items) {
         const rect = item.getBoundingClientRect();
-        if (rect.height <= 0) return;
+        if (rect.height <= 0) continue;
         const bottom = rect.bottom - originTop;
         if (bottom <= available + 0.5 && bottom > lastBottom) lastBottom = bottom;
-      });
+      }
       // Item positions already include the flow's leading padding; the trailing
       // gap belongs to the next row, so the last item's bottom is the cut line.
-      const next = lastBottom > 0 ? Math.min(available, lastBottom) : available;
+      // When every item already fits, keep the full box instead of clipping to
+      // that line: the trailing virtualizer gap is not visible content.
+      const next = cardViewportHeight({
+        available,
+        contentHeight: scroller.scrollHeight,
+        lastVisibleBottom: lastBottom,
+        allItemsRendered: items.length >= previewLinks.length,
+      });
       setLinkViewportHeight((prev) => (Math.abs(prev - next) < 0.5 ? prev : next));
     };
 
@@ -234,6 +243,7 @@ export const CollectionCard = memo(function CollectionCard({
 
   return (
     <div
+      data-collection-id={collection.id}
       className={`collection-card glass rounded-2xl overflow-hidden flex flex-col h-full${cleanView ? " sb-clean-card" : ""}`}
       style={{
         background: cleanView ? "transparent" : cardBg,
